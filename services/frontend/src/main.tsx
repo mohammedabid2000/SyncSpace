@@ -1,0 +1,66 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Route, Routes } from 'react-router'
+import './index.css'
+import App from './App.tsx'
+import SignIn from './Pages/SignIn.tsx'
+import SignUp from './Pages/SignUp.tsx'
+import Home from './Pages/Home.tsx'
+import Room from './Pages/Room.tsx'
+import Rooms from './Pages/Rooms.tsx'
+import Privacy from './Pages/Privacy.tsx'
+import Terms from './Pages/Terms.tsx'
+import NotFound from './Pages/NotFound.tsx'
+import Friends from './Pages/Friends.tsx'
+import Messages from './Pages/Messages.tsx'
+import DesignSystem from './Pages/DesignSystem.tsx'
+import OfflineBanner from './components/OfflineBanner.tsx'
+import ErrorBoundary from './app/ErrorBoundary.tsx'
+import AuthedLayout from './app/AuthedLayout.tsx'
+import { AuthProvider } from './auth/AuthProvider.tsx'
+import RequireAuth, { RedirectIfSignedIn } from './auth/RequireAuth.tsx'
+
+// PWA: register the service worker (public/sw.js) so the app can be installed and opens offline.
+// Only in the production build: during `npm run dev` a cache would hide your code changes.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'))
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AuthProvider>
+          <OfflineBanner />
+          <Routes>
+            {/* Public */}
+            <Route path="/" element={<App />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/design-system" element={<DesignSystem />} />
+
+            {/* Signing in while already signed in just goes where you were headed */}
+            <Route element={<RedirectIfSignedIn />}>
+              <Route path="/signin" element={<SignIn />} />
+              <Route path="/signup" element={<SignUp />} />
+            </Route>
+
+            {/* Everything behind the sign-in wall */}
+            <Route element={<RequireAuth />}>
+              <Route element={<AuthedLayout />}>
+                <Route path="/home" element={<Home />} />
+                <Route path="/rooms" element={<Rooms />} />
+                <Route path="/room/:roomId" element={<Room />} />
+                <Route path="/friends" element={<Friends />} />
+                <Route path="/messages" element={<Messages />} />
+              </Route>
+            </Route>
+
+            {/* "*" = any other URL → 404 page (keep it LAST) */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </AuthProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
+  </StrictMode>,
+)
