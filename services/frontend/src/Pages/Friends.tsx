@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router";
 import { Search, UserPlus, UserMinus, Check, X } from "lucide-react";
 import AppNav from "../components/AppNav";
 import PopUp from "../components/PopUp";
@@ -9,62 +8,50 @@ import IconButton from "../components/IconButton";
 import Card from "../components/Card";
 import StatusDot from "../components/StatusDot";
 import Toast from "../components/Toast";
-import { users, findUser } from "../people/previewPeople";
+import { listPeople } from "../data/people";
+import type { FriendshipStatus, Person } from "../data/types";
+import { useSocial } from "../social/socialContext";
 
 function Friends() {
-  const { relationships, setRelationships } = useOutletContext();
+  const { relationships, friends, requests, setRelationship } = useSocial();
   const [query, setQuery] = useState("");
 
-  const [profile, setProfile] = useState(null);      // friend whose profile popup is open
-  const [toRemove, setToRemove] = useState(null);    // friend waiting for "remove" confirmation
-  const [toast, setToast] = useState("");            // confirmation message ("Request sent to…")
+  const [profile, setProfile] = useState<Person | null>(null);  // friend whose profile popup is open
+  const [toRemove, setToRemove] = useState<string | null>(null); // friend waiting for "remove" confirmation
+  const [toast, setToast] = useState("");                        // confirmation message ("Request sent to…")
 
-  const friends = [];
-  const requests = [];
-  for (const [name, status] of relationships) {
-    if (status === "friend") friends.push(findUser(name));
-    if (status === "incoming") requests.push(findUser(name));
-  }
   const onlineCount = friends.filter((friend) => friend.online).length;
   const search = query.trim().toLowerCase();
-  const results = search ? users.filter((user) => user.name.toLowerCase().includes(search)) : [];
+  const results = search ? listPeople().filter((user) => user.name.toLowerCase().includes(search)) : [];
 
-  function updateRelationship(name, status) {
-    setRelationships((previous) => {
-      const next = new Map(previous);
-      next.delete(name);
-      if (status) next.set(name, status);
-      return next;
-    });
+  function updateRelationship(name: string, status: FriendshipStatus | null) {
+    setRelationship(name, status);
   }
 
-  function sendRequest(name) {
+  function sendRequest(name: string) {
     updateRelationship(name, "outgoing");
     setToast(`Request sent to ${name}`);
-    // TODO: send the friend request to the backend
   }
 
-  function acceptRequest(name) {
+  function acceptRequest(name: string) {
     updateRelationship(name, "friend");
     setToast(`You and ${name} are now friends`);
-    // TODO: tell the backend the request was accepted
   }
 
-  function declineRequest(name) {
+  function declineRequest(name: string) {
     updateRelationship(name, null);
-    // TODO: tell the backend the request was declined
   }
 
   function confirmRemove() {
+    if (!toRemove) return;
     updateRelationship(toRemove, null);
     setToast(`${toRemove} was removed from your friends`);
     setToRemove(null);
     setProfile(null);
-    // TODO: tell the backend to remove this friend
   }
 
   // The right button for a search result, depending on the relationship
-  function searchAction(name) {
+  function searchAction(name: string) {
     if (relationships.get(name) === "friend") {
       return <span className="text-sm text-muted-foreground">Friends</span>;
     }
