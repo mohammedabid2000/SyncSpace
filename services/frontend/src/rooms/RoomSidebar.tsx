@@ -1,71 +1,62 @@
 import { useEffect, useRef, useState } from "react";
-import { Smile, SendHorizontal } from "lucide-react";
+import { RotateCw, SendHorizontal, Smile } from "lucide-react";
 import PopUp from "../components/PopUp";
 import Avatar from "../components/Avatar";
 import Badge from "../components/Badge";
 import IconButton from "../components/IconButton";
 import StatusDot from "../components/StatusDot";
 import { Tabs, TabPanel } from "../components/Tabs";
-import { currentUser } from "../people/previewPeople";
-import { participants } from "./previewRoom";
+import { findPerson } from "../data/people";
+import { ROOM_ROLE_LABEL, formatTime } from "../data/types";
+import type { Participant, RoomRole } from "../data/types";
+import type { RoomChannel } from "../realtime/useRoomChannel";
 
-const firstMessages = [
-  { id: 1, author: currentUser.name, text: "Ready for movie night?", time: "8:30 PM" },
-  { id: 2, author: "Lina", text: "Ready when you are!", time: "8:31 PM" },
-  { id: 3, author: "Adam", text: "Just joined!", time: "8:31 PM" },
-];
+// Chat and people for a room. Both read from the live channel, so a message or a
+// role change made in one tab appears here without a reload.
 
-// Emojis shown in the chat emoji panel — clicking one sends it right away
 const EMOJIS = ["😂", "😍", "😮", "😢", "😡", "👍", "👏", "🔥", "🎉", "❤️", "🍿", "🎬"];
 
-const findPerson = (name) => participants.find((p) => p.name === name);
+interface RoomSidebarProps {
+  channel: RoomChannel;
+  /** The local user's name, to mark their own messages and hide self-actions. */
+  me: string;
+}
 
-export default function RoomSidebar() {
-  const [tab, setTab] = useState("chat");        // "chat" or "people"
-  const [messages, setMessages] = useState(firstMessages);
+export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
+  const { state, canGrant, typing } = channel;
+  const [tab, setTab] = useState("chat");
   const [newMessage, setNewMessage] = useState("");
-  const [profile, setProfile] = useState(null);  // name of the person whose profile popup is open
+  const [profile, setProfile] = useState<string | null>(null);
 
-  // Keep the chat scrolled to the newest message
-  const chatEndRef = useRef(null);
+  const chatEndRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, tab]);
-  // Adds one message to the chat (used by the Send button AND the emoji panel)
-  function addMessage(text) {
-    const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    setMessages((previous) => [
-      ...previous,
-      { id: (previous.at(-1)?.id ?? 0) + 1, author: currentUser.name, text, time },
-    ]);
-    // TODO: send the message to the backend (WebSocket) so everyone in the room sees it
-  }
+  }, [state.messages, tab]);
 
-  function sendMessage(event) {
+  function sendMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const text = newMessage.trim();
-    if (text === "") return; // don't send empty messages
-    addMessage(text);
+    if (!newMessage.trim()) return;
+    channel.sendChat(newMessage);
     setNewMessage("");
   }
 
-  // Emoji panel: open/closed. Clicking an emoji sends it immediately and closes the panel
   const [showEmojis, setShowEmojis] = useState(false);
-  const emojiPanelRef = useRef(null);
+  const emojiPanelRef = useRef<HTMLDivElement>(null);
 
-  function sendEmoji(emoji) {
-    addMessage(emoji);
+  function sendEmoji(emoji: string) {
+    channel.sendChat(emoji);
     setShowEmojis(false);
   }
 
-  // Close the emoji panel with Escape, or when clicking anywhere outside it
   useEffect(() => {
     if (!showEmojis) return;
-    function handleKey(event) {
+    function handleKey(event: KeyboardEvent) {
       if (event.key === "Escape") setShowEmojis(false);
     }
-    function handleClickOutside(event) {
-      if (emojiPanelRef.current && !emojiPanelRef.current.contains(event.target)) setShowEmojis(false);
+    function handleClickOutside(event: MouseEvent) {
+      if (emojiPanelRef.current && !emojiPanelRef.current.contains(event.target as Node)) {
+        setShowEmojis(false);
+      }
     }
     document.addEventListener("keydown", handleKey);
     document.addEventListener("mousedown", handleClickOutside);
@@ -75,12 +66,17 @@ export default function RoomSidebar() {
     };
   }, [showEmojis]);
 
-  const profilePerson = profile ? findPerson(profile) : null;
+  const participants = state.participants;
+  const profilePerson = profile ? participants.find((person) => person.name === profile) : null;
+
+  /** Host and controllers hold control; the next role is the opposite of that. */
+  function nextRole(person: Participant): RoomRole {
+    return person.role === "controller" ? "spectator" : "controller";
+  }
 
   return (
     <>
       <aside className="flex h-[32rem] flex-col border-t border-border bg-card lg:h-auto lg:min-h-0 lg:border-l lg:border-t-0">
-        {/* Tabs: click, or use the ← → keys */}
         <Tabs
           idPrefix="room"
           value={tab}
@@ -94,27 +90,56 @@ export default function RoomSidebar() {
 
         {tab === "chat" ? (
           <TabPanel idPrefix="room" id="chat" className="flex min-h-0 flex-1 flex-col">
-            {/* Messages */}
             <ul className="flex-1 space-y-4 overflow-y-auto p-4">
-              {messages.map((m) => (
-                <li key={m.id} className="flex gap-3">
-                  <Avatar src={findPerson(m.author)?.photo} name={m.author} className="size-9 text-sm" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex h-5 items-center gap-2">
-                      <span className="text-sm font-medium text-secondary">{m.author}</span>
-                      {findPerson(m.author)?.host && <Badge>Host</Badge>}
-                      <span className="ml-auto text-xs tabular-nums text-muted-foreground">{m.time}</span>
+              {state.messages.map((message) => {
+                const author = participants.find((person) => person.name === message.author);
+                const photo = author?.photo ?? findPerson(message.author)?.photo;
+                const failed = message.status === "failed";
+                return (
+                  <li key={message.id} className="flex gap-3">
+                    <Avatar src={photo} name={message.author} className="size-9 text-sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex h-5 items-center gap-2">
+                        <span className="text-sm font-medium text-secondary">{message.author}</span>
+                        {author?.role === "host" && <Badge>Host</Badge>}
+                        <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                          {formatTime(message.sentAt)}
+                        </span>
+                      </div>
+                      <p
+                        className={`mt-1 w-fit max-w-full break-words rounded-xl rounded-tl-[4px] px-3 py-2 text-sm ${
+                          failed
+                            ? "border border-destructive/40 bg-destructive/5 text-secondary"
+                            : "bg-background text-secondary"
+                        } ${message.status === "pending" ? "opacity-60" : ""}`}
+                      >
+                        {message.text}
+                      </p>
+                      {/* A send that never got through is recoverable, not lost */}
+                      {failed && (
+                        <button
+                          type="button"
+                          onClick={() => channel.retryChat(message.id)}
+                          className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-destructive underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <RotateCw className="size-3" aria-hidden="true" />
+                          Not sent — try again
+                        </button>
+                      )}
                     </div>
-                    <p className="mt-1 w-fit max-w-full break-words rounded-xl rounded-tl-[4px] bg-background px-3 py-2 text-sm text-secondary">
-                      {m.text}
-                    </p>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
               <li ref={chatEndRef} aria-hidden="true" />
             </ul>
 
-            {/* Message input */}
+            {/* Who is typing, announced politely rather than on every keystroke */}
+            <p aria-live="polite" className="h-5 px-4 text-xs text-muted-foreground">
+              {typing.length === 1 && `${typing[0]} is typing…`}
+              {typing.length === 2 && `${typing[0]} and ${typing[1]} are typing…`}
+              {typing.length > 2 && "Several people are typing…"}
+            </p>
+
             <form onSubmit={sendMessage} className="flex items-center gap-2 border-t border-border p-4">
               <div className="flex h-11 flex-1 items-center rounded-xl border border-input bg-background pr-2 transition-colors duration-150 focus-within:border-secondary/40 focus-within:ring-2 focus-within:ring-ring/20">
                 <label htmlFor="chat-message" className="sr-only">Message</label>
@@ -123,10 +148,12 @@ export default function RoomSidebar() {
                   type="text"
                   placeholder="Message"
                   value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
+                  onChange={(event) => {
+                    setNewMessage(event.target.value);
+                    channel.notifyTyping();
+                  }}
                   className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-secondary outline-none placeholder:text-muted-foreground/80"
                 />
-                {/* Emoji button + panel. The panel floats ABOVE the input (bottom-full) */}
                 <div ref={emojiPanelRef} className="relative">
                   <button
                     type="button"
@@ -134,7 +161,9 @@ export default function RoomSidebar() {
                     aria-label="Send an emoji"
                     aria-expanded={showEmojis}
                     aria-controls="emoji-panel"
-                    className={`flex size-8 items-center justify-center rounded-lg transition-colors duration-150 hover:text-secondary focus-visible:outline-2 focus-visible:outline-ring ${showEmojis ? "text-secondary" : "text-muted-foreground"}`}
+                    className={`flex size-8 items-center justify-center rounded-lg transition-colors duration-150 hover:text-secondary focus-visible:outline-2 focus-visible:outline-ring ${
+                      showEmojis ? "text-secondary" : "text-muted-foreground"
+                    }`}
                   >
                     <Smile className="size-[18px]" aria-hidden="true" />
                   </button>
@@ -168,23 +197,37 @@ export default function RoomSidebar() {
           </TabPanel>
         ) : (
           <TabPanel idPrefix="room" id="people" className="min-h-0 flex-1 overflow-y-auto p-4">
-            {/* People list — click a person to see their profile */}
             <ul className="space-y-0.5">
-              {participants.map((p) => (
-                <li key={p.name}>
+              {participants.map((person) => (
+                <li key={person.name} className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setProfile(p.name)}
-                    aria-label={`View ${p.name}'s profile`}
-                    className="flex h-12 w-full items-center gap-3 rounded-lg px-2 text-left transition-colors duration-150 hover:bg-background focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={() => setProfile(person.name)}
+                    aria-label={`View ${person.name}'s profile`}
+                    className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left transition-colors duration-150 hover:bg-background focus-visible:outline-2 focus-visible:outline-ring"
                   >
-                    <Avatar src={p.photo} name={p.name} className="size-9 text-sm" />
-                    <span className="text-sm font-medium text-secondary">{p.name}</span>
-                    {p.host && <Badge>Host</Badge>}
+                    <Avatar src={person.photo} name={person.name} className="size-9 text-sm" />
+                    <span className="min-w-0 truncate text-sm font-medium text-secondary">{person.name}</span>
+                    {person.role !== "spectator" && (
+                      <Badge tone={person.role === "host" ? "secondary" : "primary"}>
+                        {ROOM_ROLE_LABEL[person.role]}
+                      </Badge>
+                    )}
                     <span className="ml-auto">
-                      <StatusDot online={p.online} showText={false} />
+                      <StatusDot online={person.online} showText={false} />
                     </span>
                   </button>
+
+                  {/* The host grants and revokes control — nobody else sees this */}
+                  {canGrant && person.name !== me && person.role !== "host" && (
+                    <button
+                      type="button"
+                      onClick={() => channel.grantRole(person.name, nextRole(person))}
+                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-secondary underline-offset-4 transition-colors hover:bg-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      {person.role === "controller" ? "Revoke" : "Give control"}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -192,16 +235,30 @@ export default function RoomSidebar() {
         )}
       </aside>
 
-      {/* ===== PERSON PROFILE POPUP (click someone in the People tab) ===== */}
-      <PopUp showPopUp={profilePerson !== null} closePopUp={() => setProfile(null)} title="Profile">
+      <PopUp showPopUp={profilePerson != null} closePopUp={() => setProfile(null)} title="Profile">
         {profilePerson && (
           <div className="mt-5 flex flex-col items-center gap-2 text-center">
             <Avatar src={profilePerson.photo} name={profilePerson.name} className="size-24 text-3xl" />
             <p className="mt-2 flex items-center gap-2 text-xl font-medium text-secondary">
               {profilePerson.name}
-              {profilePerson.host && <Badge>Host</Badge>}
+              <Badge tone={profilePerson.role === "controller" ? "primary" : "secondary"}>
+                {ROOM_ROLE_LABEL[profilePerson.role]}
+              </Badge>
             </p>
             <StatusDot online={profilePerson.online} />
+
+            {canGrant && profilePerson.name !== me && profilePerson.role !== "host" && (
+              <button
+                type="button"
+                onClick={() => {
+                  channel.grantRole(profilePerson.name, nextRole(profilePerson));
+                  setProfile(null);
+                }}
+                className="mt-4 rounded-lg border border-border px-3 py-2 text-sm font-medium text-secondary transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {profilePerson.role === "controller" ? "Revoke control" : "Give control of the browser"}
+              </button>
+            )}
           </div>
         )}
       </PopUp>
