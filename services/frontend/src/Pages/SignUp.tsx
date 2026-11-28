@@ -1,8 +1,9 @@
 import { validateEmail } from "../account/validation";
 import AuthLayout from "../auth/AuthLayout";
 import CredentialForm from "../auth/CredentialForm";
+import type { CredentialField } from "../auth/CredentialForm";
 
-const fields = [
+const fields: CredentialField[] = [
   {
     id: "username", label: "Username", type: "text", autoComplete: "username",
     validate: (value) => value.trim() ? "" : "Enter a username",
@@ -28,6 +29,7 @@ export default function SignUp() {
       linkText="Sign in"
     >
       <CredentialForm
+        mode="signup"
         fields={fields}
         submitLabel="Create account"
         googleLabel="Sign up with Google"
