@@ -72,16 +72,32 @@ export default function VirtualBrowser({
     };
   }, [stream]);
 
-  // Follow the frame's size through layout changes, not just window resizes
+  // The frame's size in CSS pixels, which every coordinate here is relative to.
+  //
+  // Measured directly rather than only observed: a ResizeObserver reports
+  // *changes*, so on its own it leaves the overlay at 0x0 until something moves —
+  // and in embedded viewers that never deliver observer callbacks, forever.
+  // Without a size the cursor layer draws nothing and pointer lock cannot move.
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      setBox({ width, height });
-    });
+
+    const measure = () => {
+      const { width, height } = frame.getBoundingClientRect();
+      setBox((previous) =>
+        previous.width === width && previous.height === height ? previous : { width, height },
+      );
+    };
+
+    measure();
+
+    const observer = new ResizeObserver(measure);
     observer.observe(frame);
-    return () => observer.disconnect();
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, []);
 
   // Pointer lock is released by the browser too (Escape, losing focus)
