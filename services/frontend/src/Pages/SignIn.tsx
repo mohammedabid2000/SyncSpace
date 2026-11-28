@@ -1,7 +1,8 @@
 import AuthLayout from "../auth/AuthLayout";
 import CredentialForm from "../auth/CredentialForm";
+import type { CredentialField } from "../auth/CredentialForm";
 
-const fields = [
+const fields: CredentialField[] = [
   {
     id: "username", label: "Username", type: "text", autoComplete: "username",
     validate: (value) => value.trim() ? "" : "Enter your username",
@@ -21,7 +22,7 @@ export default function SignIn() {
       linkTo="/signup"
       linkText="Create an account"
     >
-      <CredentialForm fields={fields} submitLabel="Sign in" dividerText="or use your username" />
+      <CredentialForm mode="signin" fields={fields} submitLabel="Sign in" dividerText="or use your username" />
     </AuthLayout>
   );
 }
