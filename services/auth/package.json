@@ -1,0 +1,16 @@
+{
+  "name": "syncspace-auth",
+  "version": "1.0.0",
+  "description": "syncspace Identity, Access & Secrets microservice",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "@fastify/swagger": "^9.9.5",
+    "@fastify/swagger-ui": "^5.2.2",
+    "fastify": "5.2.1",
+    "pg":"^8.13.3"
+  }
+}
