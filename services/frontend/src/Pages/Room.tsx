@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Check, Globe, Info, LogOut, Settings, Share, WifiOff } from "lucide-react";
 import PopUp from "../components/PopUp";
@@ -8,7 +8,7 @@ import Button from "../components/Button";
 import IconButton from "../components/IconButton";
 import Toast from "../components/Toast";
 import Badge from "../components/Badge";
-import { Skeleton } from "../components/Skeleton";
+import { LoadingStatus, Skeleton } from "../components/Skeleton";
 import { TextField } from "../components/TextField";
 import RoomSidebar from "../rooms/RoomSidebar";
 import VirtualBrowser from "../rooms/VirtualBrowser";
@@ -17,7 +17,7 @@ import { MAX_ROOM_NAME, roomNameLength, validRoomName } from "../rooms/roomName"
 import { getRoom, inviteLinkFor, updateRoom } from "../data/rooms";
 import { fixtureChat } from "../data/fixtures";
 import { ROOM_ROLE_LABEL } from "../data/types";
-import type { Participant, Room as RoomRecord } from "../data/types";
+import type { Account, Participant, Room as RoomRecord } from "../data/types";
 import { useAccount } from "../auth/authContext";
 import { useRoomChannel } from "../realtime/useRoomChannel";
 
@@ -28,6 +28,14 @@ import { useRoomChannel } from "../realtime/useRoomChannel";
 
 const MAX_PEOPLE = 20;
 
+/**
+ * Loads the room, then hands it to the body below.
+ *
+ * The split matters: our role depends on who owns the room, and the live channel
+ * seeds its state from that role on its very first render. Mounting the body
+ * before the room has loaded would join us as a spectator and leave us there,
+ * even in a room we host.
+ */
 export default function Room() {
   const { roomId = "" } = useParams();
   const navigate = useNavigate();
@@ -36,22 +44,83 @@ export default function Room() {
   /** The loaded room, tagged with the id it was loaded for. */
   const [loaded, setLoaded] = useState<{ roomId: string; room: RoomRecord | null } | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    getRoom(roomId)
+      .then((result) => {
+        if (active) setLoaded({ roomId, room: result });
+      })
+      .catch(() => {
+        if (active) setLoaded({ roomId, room: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [roomId]);
+
   // A result for a different id is a stale answer: the new one is still loading
   const current = loaded?.roomId === roomId ? loaded : null;
-  const room = current?.room ?? null;
-  const loadFailed = current !== null && current.room === null;
 
-  // Who we are inside this room. The host of a room we created keeps the host
-  // role; everyone else arrives as a spectator until the host grants control.
-  const me = useMemo<Participant>(
-    () => ({
-      name: account.name,
-      photo: account.photo,
-      online: true,
-      role: room?.hostName === account.name ? "host" : "spectator",
-    }),
-    [account.name, account.photo, room?.hostName],
+  if (current === null) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border px-4 md:px-6">
+          <Logo to="/home" compact />
+          <span className="hidden h-6 w-px shrink-0 bg-secondary/15 md:block" aria-hidden="true" />
+          <Skeleton className="h-5 w-40" />
+        </header>
+        <LoadingStatus label="Opening the room" />
+        <div className="flex flex-1 flex-col gap-4 p-4 md:p-6">
+          <Skeleton className="h-10 w-48 rounded-t-xl" />
+          <Skeleton className="min-h-96 flex-1 rounded-2xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (current.room === null) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
+        <h1 className="text-[32px] font-normal tracking-[-0.02em] text-secondary">
+          This room could not be <span className="accent-word">opened</span>
+        </h1>
+        <p className="mt-4 max-w-md text-muted-foreground">
+          The invite link may have expired, or the room was closed.
+        </p>
+        <Button onClick={() => navigate("/rooms")} className="mt-8">Browse rooms</Button>
+      </main>
+    );
+  }
+
+  return (
+    <RoomView
+      key={roomId}
+      roomId={roomId}
+      room={current.room}
+      account={account}
+      onRoomChange={(room) => setLoaded({ roomId, room })}
+    />
   );
+}
+
+interface RoomViewProps {
+  roomId: string;
+  room: RoomRecord;
+  account: Account;
+  onRoomChange: (room: RoomRecord) => void;
+}
+
+function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
+  const navigate = useNavigate();
+
+  // Who we are inside this room. Whoever owns it is the host; everyone else
+  // arrives as a spectator until the host grants control.
+  const me: Participant = {
+    name: account.name,
+    photo: account.photo,
+    online: true,
+    role: room.hostName === account.name ? "host" : "spectator",
+  };
 
   const channel = useRoomChannel(roomId, me, fixtureChat);
   const { state, role, canControl, canGrant } = channel;
@@ -71,23 +140,8 @@ export default function Room() {
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
 
-  // Load the room behind the id in the URL
-  useEffect(() => {
-    let active = true;
-    getRoom(roomId)
-      .then((result) => {
-        if (active) setLoaded({ roomId, room: result });
-      })
-      .catch(() => {
-        if (active) setLoaded({ roomId, room: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [roomId]);
-
-  const roomName = room?.name ?? "";
-  const peopleLimit = room?.peopleLimit ?? MAX_PEOPLE;
+  const roomName = room.name;
+  const peopleLimit = room.peopleLimit;
   const participants = state.participants;
   const minPeople = Math.max(2, participants.length);
 
@@ -105,7 +159,6 @@ export default function Room() {
 
   async function saveSettings(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!room) return;
 
     const name = draftName.trim();
     const limit = Number(draftLimit);
@@ -121,7 +174,7 @@ export default function Room() {
     setSaving(true);
     try {
       await updateRoom(room.id, { name, peopleLimit: limit });
-      setLoaded({ roomId, room: { ...room, name, peopleLimit: limit } });
+      onRoomChange({ ...room, name, peopleLimit: limit });
       closeSettings();
       setToast("Room settings saved");
     } catch {
@@ -153,20 +206,6 @@ export default function Room() {
     // TODO(orchestrator): forward to the Neko container's input endpoint
   }
 
-  if (loadFailed) {
-    return (
-      <main className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
-        <h1 className="text-[32px] font-normal tracking-[-0.02em] text-secondary">
-          This room could not be <span className="accent-word">opened</span>
-        </h1>
-        <p className="mt-4 max-w-md text-muted-foreground">
-          The invite link may have expired, or the room was closed.
-        </p>
-        <Button onClick={() => navigate("/rooms")} className="mt-8">Browse rooms</Button>
-      </main>
-    );
-  }
-
   const connectionLost = state.status === "reconnecting" || state.status === "closed";
 
   return (
@@ -175,11 +214,7 @@ export default function Room() {
         <div className="flex min-w-0 items-center gap-4">
           <Logo to="/home" compact />
           <span className="hidden h-6 w-px shrink-0 bg-secondary/15 md:block" aria-hidden="true" />
-          {room ? (
-            <h1 className="hidden truncate text-base font-medium text-secondary md:block">{roomName}</h1>
-          ) : (
-            <Skeleton className="hidden h-5 w-40 md:block" />
-          )}
+          <h1 className="hidden truncate text-base font-medium text-secondary md:block">{roomName}</h1>
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
