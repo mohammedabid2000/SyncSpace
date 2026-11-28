@@ -1,3 +1,5 @@
+import type { ButtonHTMLAttributes } from "react";
+
 // Round button that only shows an icon. "label" is required: it's what screen readers say
 // (aria-label) and the tooltip on hover (title), since there is no visible text.
 
@@ -8,12 +10,18 @@ const VARIANTS = {
   light: "bg-card text-secondary shadow-[0_2px_8px_rgb(13_36_52/16%)] hover:bg-accent", // white circle (on photos)
   primary: "bg-primary text-white hover:bg-primary-hover",                 // red circle
   danger: "text-muted-foreground hover:bg-destructive/10 hover:text-destructive", // grey, red on hover
-};
+} as const;
 
 // Icons inside: size-4 for sm, size-[18px] for md / lg
-const SIZES = { sm: "size-8", md: "size-10", lg: "size-11" };
+const SIZES = { sm: "size-8", md: "size-10", lg: "size-11" } as const;
 
-function IconButton({ label, variant = "ghost", size = "md", className = "", type = "button", ...props }) {
+export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title"> {
+  label: string;
+  variant?: keyof typeof VARIANTS;
+  size?: keyof typeof SIZES;
+}
+
+function IconButton({ label, variant = "ghost", size = "md", className = "", type = "button", ...props }: IconButtonProps) {
   return (
     <button
       type={type}

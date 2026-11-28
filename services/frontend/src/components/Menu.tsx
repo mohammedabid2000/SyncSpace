@@ -1,21 +1,37 @@
 import { useEffect, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+export interface MenuItem {
+  label: string;
+  icon?: LucideIcon;
+  onSelect: () => void;
+}
+
+interface MenuProps {
+  /** What screen readers say for the button. */
+  label: string;
+  /** What is shown (e.g. an <Avatar />). */
+  button: ReactNode;
+  items: MenuItem[];
+}
 
 // Dropdown menu opened by a button (e.g. the avatar in the top bar).
 // Keyboard: opens with the first item focused, ↑ ↓ move, Escape closes and goes back to the button.
 // label: what screen readers say for the button — button: what is shown (e.g. an <Avatar />)
 // items: [{ label, icon: LucideIcon, onSelect }]
-function Menu({ label, button, items }) {
+function Menu({ label, button, items }: MenuProps) {
   const [open, setOpen] = useState(false);
-  const wrapperRef = useRef(null);
-  const buttonRef = useRef(null);
-  const itemRefs = useRef([]);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // When the menu opens: focus the first item. While open: close on a click outside.
   useEffect(() => {
     if (!open) return;
     itemRefs.current[0]?.focus();
-    function handleClickOutside(event) {
-      if (!wrapperRef.current.contains(event.target)) setOpen(false);
+    function handleClickOutside(event: MouseEvent) {
+      if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
@@ -26,8 +42,8 @@ function Menu({ label, button, items }) {
     buttonRef.current?.focus(); // keyboard users land back on the button
   }
 
-  function handleKeyDown(event) {
-    const current = itemRefs.current.indexOf(document.activeElement);
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const current = itemRefs.current.indexOf(document.activeElement as HTMLButtonElement);
     if (event.key === "Escape") {
       event.preventDefault();
       close();
@@ -60,7 +76,9 @@ function Menu({ label, button, items }) {
           {items.map((item, index) => (
             <button
               key={item.label}
-              ref={(el) => (itemRefs.current[index] = el)}
+              ref={(element) => {
+                itemRefs.current[index] = element;
+              }}
               type="button"
               role="menuitem"
               tabIndex={-1}
