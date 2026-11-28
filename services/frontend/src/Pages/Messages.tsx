@@ -1,26 +1,35 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useOutletContext, useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ChevronLeft, MessageCircle, SendHorizontal } from "lucide-react";
 import AppNav from "../components/AppNav";
 import Avatar from "../components/Avatar";
 import Card from "../components/Card";
 import IconButton from "../components/IconButton";
 import StatusDot from "../components/StatusDot";
-import { findUser } from "../people/previewPeople";
+import { formatTime } from "../data/types";
+import type { DirectMessage, Person } from "../data/types";
+import { useSocial } from "../social/socialContext";
 
 const focusRing = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
-function Conversation({ friend, messages, onSend, className }) {
+interface ConversationProps {
+  friend: Person;
+  messages: DirectMessage[];
+  onSend: (name: string, text: string) => void;
+  className?: string;
+}
+
+function Conversation({ friend, messages, onSend, className }: ConversationProps) {
   const [draft, setDraft] = useState("");
-  const log = useRef(null);
-  const input = useRef(null);
+  const log = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const history = log.current;
     if (history) history.scrollTop = history.scrollHeight;
   }, [messages.length]);
 
-  function submitMessage(event) {
+  function submitMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
@@ -51,7 +60,7 @@ function Conversation({ friend, messages, onSend, className }) {
                   <span className="sr-only">{message.outgoing ? "You: " : `${friend.name}: `}</span>
                   {message.text}
                 </p>
-                <span className="px-1 text-xs tabular-nums text-muted-foreground">{message.time}</span>
+                <span className="px-1 text-xs tabular-nums text-muted-foreground">{formatTime(message.sentAt)}</span>
               </li>
             ))}
           </ul>
@@ -82,20 +91,22 @@ function Conversation({ friend, messages, onSend, className }) {
 }
 
 export default function Messages() {
-  const { relationships, threads, sendMessage } = useOutletContext();
+  const { friends, threads, sendMessage, unreadCount, markRead } = useSocial();
   const [params] = useSearchParams();
-  const friends = [...relationships]
-    .filter(([, status]) => status === "friend")
-    .map(([name]) => findUser(name));
   const selected = friends.find((friend) => friend.name === params.get("with"));
   const active = selected ?? friends[0];
+
+  // Opening a conversation clears its unread badge
+  useEffect(() => {
+    if (active) markRead(active.name);
+  }, [active, markRead]);
 
   return (
     <div className="min-h-screen">
       <AppNav />
       <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">
         <h1 className="text-[32px] font-medium leading-tight tracking-[-0.01em] text-secondary">Messages</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Preview messages stay on this device until you leave the preview or refresh.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Messages stay on this device until the messaging service is connected.</p>
         <Card className="mt-6 grid overflow-hidden sm:h-[clamp(25rem,65dvh,42rem)] sm:grid-cols-[14rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
           <nav aria-labelledby="conversations-title" className={`min-h-0 overflow-y-auto sm:block sm:border-r sm:border-border ${selected ? "hidden" : ""}`}>
             <h2 id="conversations-title" className="border-b border-border px-4 py-5 font-medium text-secondary">Conversations</h2>
@@ -104,6 +115,7 @@ export default function Messages() {
                 {friends.map((friend) => {
                   const isActive = active?.name === friend.name;
                   const latest = threads[friend.name]?.at(-1);
+                  const unread = unreadCount(friend.name);
                   return (
                     <li key={friend.name}>
                       <Link
@@ -118,6 +130,12 @@ export default function Messages() {
                             {latest ? `${latest.outgoing ? "You: " : ""}${latest.text}` : "No messages yet"}
                           </span>
                         </span>
+                        {unread > 0 && (
+                          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium tabular-nums text-white">
+                            {unread}
+                            <span className="sr-only"> unread</span>
+                          </span>
+                        )}
                       </Link>
                     </li>
                   );
