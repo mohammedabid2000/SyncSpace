@@ -4,11 +4,19 @@ const SIZES = {
   sm: { gap: "gap-2", img: "h-7", text: "text-lg" },
   md: { gap: "gap-2", img: "h-8", text: "text-lg" },
   lg: { gap: "gap-2.5", img: "h-9", text: "text-[22px]" },
-};
+} as const;
 
-// SyncSpace logo + name. With "to", it's a link (e.g. back to the home page).
-// compact: on phones only the logo image is shown (the name comes back from 640px), to save space.
-function Logo({ size = "md", to, compact = false, className = "" }) {
+interface LogoProps {
+  size?: keyof typeof SIZES;
+  /** With "to", the logo is a link (e.g. back to the home page). */
+  to?: string;
+  /** On phones only the logo image is shown (the name comes back from 640px). */
+  compact?: boolean;
+  className?: string;
+}
+
+// SyncSpace logo + name.
+function Logo({ size = "md", to, compact = false, className = "" }: LogoProps) {
   const s = SIZES[size];
   const content = (
     <>

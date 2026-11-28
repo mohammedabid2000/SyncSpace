@@ -1,11 +1,22 @@
 import AuthIllustrationPanel from "./AuthIllustrationPanel";
 import Logo from "../components/Logo";
 import { Link } from "react-router";
+import type { ReactNode } from "react";
+
+interface AuthLayoutProps {
+  title: string;
+  subtitle: string;
+  children: ReactNode;
+  /** Quiet line under the form, e.g. "New to SyncSpace?". */
+  footer: string;
+  linkTo: string;
+  linkText: string;
+}
 
 // Card shared by the Sign in and Sign up pages:
 // illustration on the left (desktop only), logo + title + the form (children) on the right,
 // and a quiet line under the form to switch page (footer).
-function AuthLayout({ title, subtitle, children, footer, linkTo, linkText }) {
+function AuthLayout({ title, subtitle, children, footer, linkTo, linkText }: AuthLayoutProps) {
   return (
     <div className="flex min-h-screen items-center justify-center p-4 md:p-8">
       <div className="grid w-full max-w-5xl overflow-hidden rounded-[20px] border border-border bg-card shadow-[0_16px_48px_-16px_rgb(13_36_52/18%)] md:min-h-[44rem] md:grid-cols-2">

@@ -1,13 +1,27 @@
 import { useState } from "react";
+import type { InputHTMLAttributes, ReactNode } from "react";
 import { Eye, EyeOff } from "lucide-react";
 
 const LABEL = "text-sm font-medium text-secondary";
 const INPUT =
   "h-10 w-full rounded-lg border border-input bg-background text-sm text-secondary outline-none transition-colors duration-150 placeholder:text-muted-foreground/80 focus-visible:border-secondary/40 focus-visible:ring-2 focus-visible:ring-ring/20 aria-invalid:border-destructive";
 
+export interface TextFieldProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "value" | "onChange" | "className"> {
+  id: string;
+  label: string;
+  value: string;
+  /** Receives the new value, not the event. */
+  onChange: (value: string) => void;
+  error?: string;
+  hint?: string;
+  /** Rendered inside the field, at its end — e.g. the password eye button. */
+  endAdornment?: ReactNode;
+}
+
 // Label + input + error message under it.
 // Any extra prop (type, placeholder, autoComplete, maxLength, autoFocus…) goes to the <input>.
-export function TextField({ id, label, value, onChange, error, hint, endAdornment, ...inputProps }) {
+export function TextField({ id, label, value, onChange, error, hint, endAdornment, ...inputProps }: TextFieldProps) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   const input = (
     <input
@@ -33,7 +47,7 @@ export function TextField({ id, label, value, onChange, error, hint, endAdornmen
 }
 
 // Same as TextField, for passwords: adds the eye button to show / hide the password
-export function PasswordField(props) {
+export function PasswordField(props: Omit<TextFieldProps, "endAdornment">) {
   const [show, setShow] = useState(false);
   return (
     <TextField

@@ -1,4 +1,4 @@
-function GoogleIcon({ className = "size-[18px]" }) {
+function GoogleIcon({ className = "size-[18px]" }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 18 18"

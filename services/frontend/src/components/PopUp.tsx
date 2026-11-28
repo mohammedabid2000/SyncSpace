@@ -1,36 +1,45 @@
 import { useEffect, useEffectEvent, useId, useRef } from "react";
+import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import IconButton from "./IconButton";
 
 // Everything that can receive keyboard focus inside the popup
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
+interface PopUpProps {
+  showPopUp: boolean;
+  closePopUp: () => void;
+  title?: string;
+  children: ReactNode;
+}
+
 // Reusable popup (modal): a dark overlay + a centered card.
-// showPopUp: true/false — closePopUp: function to close it — title: heading — children: what goes inside
-function PopUp({ showPopUp, closePopUp, title, children }) {
-  const cardRef = useRef(null);
+function PopUp({ showPopUp, closePopUp, title, children }: PopUpProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
 
   const titleId = useId();
   const handleClose = useEffectEvent(closePopUp);
 
   useEffect(() => {
     if (!showPopUp) return;
-    const opener = document.activeElement; // the button that opened the popup
+    const opener = document.activeElement as HTMLElement | null; // the button that opened the popup
     const card = cardRef.current;
+    if (!card) return;
+
 
     // 1. Move focus inside: the first field if there is one, otherwise the first button
     //    (popups don't use autoFocus, so "opener" above is still the button that opened it)
-    (card.querySelector("input, select, textarea") ?? card.querySelector(FOCUSABLE))?.focus();
+    (card.querySelector<HTMLElement>("input, select, textarea") ?? card.querySelector<HTMLElement>(FOCUSABLE))?.focus();
 
     // 2. Don't let the page behind scroll
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     // 3. Escape closes — Tab / Shift+Tab loop inside the popup (focus trap)
-    function handleKey(event) {
+    const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") handleClose();
       if (event.key !== "Tab") return;
-      const focusable = [...card.querySelectorAll(FOCUSABLE)];
+      const focusable = [...card.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -40,7 +49,7 @@ function PopUp({ showPopUp, closePopUp, title, children }) {
         event.preventDefault();
         first.focus();
       }
-    }
+    };
     document.addEventListener("keydown", handleKey);
 
     // When the popup closes: undo everything and give focus back to the opener

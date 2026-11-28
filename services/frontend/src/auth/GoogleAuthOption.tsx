@@ -4,7 +4,12 @@ import GoogleIcon from "./GoogleIcon";
 const API_URL = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 const GOOGLE_AUTH_URL = import.meta.env.VITE_GOOGLE_AUTH_URL || `${API_URL}/auth/google`;
 
-function GoogleAuthOption({ label = "Continue with Google", dividerText }) {
+interface GoogleAuthOptionProps {
+  label?: string;
+  dividerText: string;
+}
+
+function GoogleAuthOption({ label = "Continue with Google", dividerText }: GoogleAuthOptionProps) {
   function handleGoogleAuth() {
     window.location.assign(GOOGLE_AUTH_URL);
   }

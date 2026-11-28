@@ -1,17 +1,34 @@
 import { useRef } from "react";
+import type { HTMLAttributes } from "react";
+
+export interface TabDescriptor {
+  id: string;
+  label: string;
+  /** Shown as quiet text after the label. */
+  count?: number;
+}
+
+interface TabsProps {
+  tabs: TabDescriptor[];
+  /** Id of the selected tab. */
+  value: string;
+  onChange: (id: string) => void;
+  /** Unique name used to build the aria ids. */
+  idPrefix: string;
+  className?: string;
+}
 
 // Accessible tabs (WAI-ARIA "tabs" pattern):
 // - click a tab, or use ← → (and Home / End) to move between tabs
 // - only the selected tab is reachable with Tab (tabIndex 0), the others are -1
-// tabs: [{ id, label, count? }] — count is shown as quiet text after the label — value: selected id — onChange(id) — idPrefix: unique name for the ids
-export function Tabs({ tabs, value, onChange, idPrefix, className = "" }) {
-  const refs = useRef({});
+export function Tabs({ tabs, value, onChange, idPrefix, className = "" }: TabsProps) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  function handleKeyDown(event) {
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex((tab) => tab.id === value);
-    const next = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    let newIndex = null;
-    if (next) newIndex = (index + next + tabs.length) % tabs.length;
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    let newIndex: number | null = null;
+    if (step) newIndex = (index + step + tabs.length) % tabs.length;
     if (event.key === "Home") newIndex = 0;
     if (event.key === "End") newIndex = tabs.length - 1;
     if (newIndex === null) return;
@@ -29,7 +46,9 @@ export function Tabs({ tabs, value, onChange, idPrefix, className = "" }) {
         return (
           <button
             key={tab.id}
-            ref={(el) => (refs.current[tab.id] = el)}
+            ref={(element) => {
+              refs.current[tab.id] = element;
+            }}
             type="button"
             role="tab"
             id={`${idPrefix}-tab-${tab.id}`}
@@ -50,8 +69,13 @@ export function Tabs({ tabs, value, onChange, idPrefix, className = "" }) {
   );
 }
 
+interface TabPanelProps extends HTMLAttributes<HTMLDivElement> {
+  idPrefix: string;
+  id: string;
+}
+
 // The content of one tab. Linked to its tab button for screen readers.
-export function TabPanel({ idPrefix, id, className = "", ...props }) {
+export function TabPanel({ idPrefix, id, className = "", ...props }: TabPanelProps) {
   return (
     <div
       role="tabpanel"
