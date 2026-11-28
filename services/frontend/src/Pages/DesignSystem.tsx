@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { Plus, LogIn, Share, Settings, Trash2, UserRound, LogOut, Globe, MessagesCircle, Check, X } from "lucide-react";
 import Logo from "../components/Logo";
 import Button from "../components/Button";
@@ -32,7 +33,7 @@ const COLORS = [
 const ICONS = { Plus, LogIn, Share, Settings, Trash2, UserRound, LogOut, Globe, MessagesCircle, Check, X };
 
 // One block of the page: a title and a card with the examples
-function Block({ title, children }) {
+function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
       <h2 className="mb-3 text-lg font-medium text-secondary">{title}</h2>

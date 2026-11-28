@@ -1,10 +1,17 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import Logo from "./Logo";
 
+interface LegalLayoutProps {
+  title: string;
+  /** The "last updated" date. */
+  updated: string;
+  children: ReactNode;
+}
+
 // Shared layout for the legal pages (Privacy Policy, Terms of Service):
 // logo header, a readable text column, and links between the two pages.
-// title: page title — updated: "last updated" date — children: the page content
-function LegalLayout({ title, updated, children }) {
+function LegalLayout({ title, updated, children }: LegalLayoutProps) {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="flex h-16 items-center border-b border-border px-6">

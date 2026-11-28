@@ -3,12 +3,13 @@ import imghero from "./assets/hero.webp";
 import image from "./assets/image.webp";
 import startnow from "./assets/gsnow.webp";
 import { Link as RouterLink, useNavigate } from "react-router";
+import type { LucideIcon } from "lucide-react";
 import Logo from "./components/Logo";
 import Menu from "./components/Menu";
 import { buttonClasses } from "./components/buttonStyles";
 import "./landing.css";
 
-const features = [
+const features: Feature[] = [
   {
     icon: Globe,
     title: "Virtual browser",
@@ -26,7 +27,7 @@ const features = [
   },
 ];
 
-const features2 = [
+const features2: Feature[] = [
   {
     icon: MessagesCircle,
     title: "Chat",
@@ -44,8 +45,14 @@ const features2 = [
   },
 ];
 
+interface Feature {
+  icon: LucideIcon;
+  title: string;
+  text: string;
+}
+
 // A row of features: a hairline, icon, title and text for each item (3 columns on desktop, stacked on phones)
-function FeatureGrid({ items }) {
+function FeatureGrid({ items }: { items: Feature[] }) {
   return (
     <section className="px-6 py-20">
       <div className="mx-auto grid max-w-6xl gap-x-12 gap-y-10 md:grid-cols-3">

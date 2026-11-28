@@ -77,4 +77,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-pop { animation: none; }
+  /* Loading placeholders stop breathing too */
+  .animate-pulse { animation: none; }
 }
