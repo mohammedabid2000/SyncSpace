@@ -680,9 +680,25 @@ If Yasser, `aelbouss`, Hamza, or Mohammed asks *"What have you built so far?"*, 
 
 1. **Where is `main()`?** Which file runs first when the Docker container starts, and what are the exact 4 things it sets up in order before calling `fastify.listen()`?
 
+answer:
+the file is server.js
+it loads the config
+it creates the database
+it inits the schema
+it build the app (I do not know what is really in build app)
+
 2. **How does `health.js` talk to PostgreSQL?** `health.js` never imports `db.js` directly! How does `health.js` get access to `fastify.db.ping()`? *(Hint: look at `app.js`!)*
+
+answer
+it is through decorating db. I understand the decoration is like pluging another feature or utility into our fastify.
 
 3. **Future Reuse:** Next in Task 2, we will add `src/routes/auth.js` (`POST /auth/register`, `POST /auth/login`). Which **2 existing files** from Task 1 will we reuse/touch so Fastify actually knows those new routes exist and can query PostgreSQL?
 
+answer:
+we will use db.js to querry and ping the database
+and package.json to add our npm plugins and libraries and packages
+
 4. **Bug Hunt:** Suppose tomorrow `syncspace-auth` crashes on startup with `Error: Missing required environment variable: DATABASE_URL`. Which exact file and function threw that error?
 
+answer:
+the function loadConfig() from config.js 
