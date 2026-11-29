@@ -266,17 +266,17 @@ services:
       NODE_ENV: development
       PORT: 4000
       DATABASE_URL: postgressql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
-      ports:
-        - "127.0.0.1:4000:4000"
-      networks:
-        - database
-        - backend
-      healthcheck:
-        test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-        internal: 10s
-        timeout: 5s
-        retries: 5
-        start_period: 15s
+    ports:
+      - "127.0.0.1:4000:4000"
+    networks:
+      - database
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 
   # ---------- ORCHESTRATOR (Uncomment when Hamza creates the folder) ----------
