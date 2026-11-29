@@ -4,7 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 
-describe('AppController (e2e)', () => {
+describe('App & Rooms (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
@@ -35,11 +35,9 @@ describe('AppController (e2e)', () => {
     const newUser = {
       username: `test_${uniqueSuffix}`,
       email: `test_${uniqueSuffix}@example.com`,
-      passwordHash: 'hashed_password_abc',
       displayName: 'Prisma Test User',
     };
 
-    // Programmatic write (create)
     const postRes = await request(app.getHttpServer())
       .post('/users')
       .send(newUser)
@@ -49,7 +47,6 @@ describe('AppController (e2e)', () => {
     expect(postRes.body.username).toBe(newUser.username);
     expect(postRes.body.email).toBe(newUser.email);
 
-    // Programmatic read (findMany)
     const getRes = await request(app.getHttpServer())
       .get('/users')
       .expect(200);
@@ -64,7 +61,6 @@ describe('AppController (e2e)', () => {
     const invalidUser = {
       username: 'ab', // < 3 chars
       email: 'invalid-email-format',
-      passwordHash: '123', // < 6 chars
       extraField: 'not-allowed', // forbidden non-whitelisted
     };
 
@@ -89,7 +85,6 @@ describe('AppController (e2e)', () => {
       .send({
         username: `update_${uniqueSuffix}`,
         email: `update_${uniqueSuffix}@example.com`,
-        passwordHash: 'secret_hash_123',
         displayName: 'Original Name',
       })
       .expect(201);
@@ -100,6 +95,103 @@ describe('AppController (e2e)', () => {
       .expect(200);
 
     expect(updateRes.body.displayName).toBe('Updated Name');
+  });
+
+  describe('/rooms (Phase 4 RBAC & Access Control)', () => {
+    const ownerId = '11111111-1111-1111-1111-111111111111';
+    const memberId = '22222222-2222-2222-2222-222222222222';
+    const outsiderId = '33333333-3333-3333-3333-333333333333';
+
+    it('creates a room and assigns OWNER role to creator', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/rooms')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'Watch Party',
+          description: 'Streaming movies',
+          isPrivate: false,
+        })
+        .expect(201);
+
+      expect(res.body).toHaveProperty('id');
+      expect(res.body.name).toBe('Watch Party');
+      expect(res.body.members).toHaveLength(1);
+      expect(res.body.members[0].role).toBe('OWNER');
+      expect(res.body.members[0].userId).toBe(ownerId);
+    });
+
+    it('enforces private room gating with 403 Forbidden for non-members', async () => {
+      // Create private room as owner
+      const created = await request(app.getHttpServer())
+        .post('/rooms')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'Secret Strategy Room',
+          isPrivate: true,
+        })
+        .expect(201);
+
+      const roomId = created.body.id;
+
+      // Owner can access
+      await request(app.getHttpServer())
+        .get(`/rooms/${roomId}`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      // Outsider is blocked
+      await request(app.getHttpServer())
+        .get(`/rooms/${roomId}`)
+        .set('x-mock-user-id', outsiderId)
+        .expect(403);
+    });
+
+    it('allows joining public rooms and enforces OWNER-only updates', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/rooms')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'Open Lounge',
+          isPrivate: false,
+        })
+        .expect(201);
+
+      const roomId = created.body.id;
+
+      // Member joins public room
+      await request(app.getHttpServer())
+        .post(`/rooms/${roomId}/join`)
+        .set('x-mock-user-id', memberId)
+        .expect(201);
+
+      // Member cannot update room (only OWNER)
+      await request(app.getHttpServer())
+        .patch(`/rooms/${roomId}`)
+        .set('x-mock-user-id', memberId)
+        .send({ name: 'Hacked Name' })
+        .expect(403);
+
+      // Owner can update room
+      const updated = await request(app.getHttpServer())
+        .patch(`/rooms/${roomId}`)
+        .set('x-mock-user-id', ownerId)
+        .send({ name: 'Renamed Lounge' })
+        .expect(200);
+
+      expect(updated.body.name).toBe('Renamed Lounge');
+
+      // Member cannot delete room
+      await request(app.getHttpServer())
+        .delete(`/rooms/${roomId}`)
+        .set('x-mock-user-id', memberId)
+        .expect(403);
+
+      // Owner can delete room
+      await request(app.getHttpServer())
+        .delete(`/rooms/${roomId}`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+    });
   });
 
   afterEach(async () => {
