@@ -12,7 +12,7 @@ export async function healthRoutes(fastify) {
               status: { type: 'string' },
               service: { type: 'string' },
               database: { type: 'string' },
-              timestsmp: { type: 'string' },
+              timestamp: { type: 'string' },
             },
           },
           503: {
@@ -33,7 +33,7 @@ export async function healthRoutes(fastify) {
           status: 'ok',
           service: 'syncspace-auth',
           database: 'connected',
-          timestsmp: new Date().toISOString(),
+          timestamp: new Date().toISOString(),
         });
       } catch (err) {
         fastify.log.error({ err }, 'Database health check failed');
