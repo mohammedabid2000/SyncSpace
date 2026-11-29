@@ -426,3 +426,18 @@ answer: I scrooled up and it took more time than others to find and figure out
    - `roomId` -> `request.params`
    - `silent` -> `request.query`
    - `username` -> `request.body`
+
+
+---
+
+## Grading & Corrections (Re-Graded!)
+
+**Final Score: `4.0 / 5` (`5 / 5` on understanding — only lost 0.5 each for the 2 honest scroll-ups!) — PASSED!**
+
+| Q# | Score | Verdict & Key Takeaway |
+| :-: | :-: | :--- |
+| **1** | **1.0 / 1** | **Nailed it!** Exact right fix (`await`). **One tiny precision:** `fastify.db.query(...)` returns a **pending** Promise (not "empty") — so `result.rows` is `undefined`, and `result.rows[0]` actually **crashes** with `TypeError: Cannot read properties of undefined (reading '0')`. Whenever you see that crash in Node.js, check for a missing `await` first! |
+| **2** | **0.5 / 1** | *(Half credit for scrolling up)* — **100% exact translation!** Now `{ username, password }` and `{ username, ok: true }` won't ever confuse you again. |
+| **3** | **1.0 / 1** | **Spot on!** `x = 0` (`??` only replaces `null`/`undefined`) and `y = 10` (`\|\|` wrongly treats `0` and `""` as false!). |
+| **4** | **1.0 / 1** | **Spot on!** Without `() =>`, `shutdown('SIGINT')` executes immediately at startup! With `() =>`, you hand Node a callback function pointer to run *only* when `SIGINT` arrives (just like `signal(SIGINT, handler)` in C!). |
+| **5** | **0.5 / 1** | *(Half credit for scrolling up)* — **All 3 exact right!** Easy memory trick: **P**ath (`/rooms/:roomId`) = `params`, **Q**uestion mark (`?silent=true`) = `query`, JSON **B**ox (`{"username":...}`) = `body`! |
