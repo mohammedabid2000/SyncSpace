@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
-const { pool } = pg;
+const { Pool } = pg;
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 

@@ -1,6 +1,6 @@
-export function loaConfig() {
-  const port = Number(ProcessingInstruction.env.PORT ?? 4000);
-  const databaseUrl = ProcessingInstruction.env.DATABASE_URL;
+export function loadConfig() {
+  const port = Number(process.env.PORT ?? 4000);
+  const databaseUrl = process.env.DATABASE_URL;
 
   if (!databaseUrl) {
     throw new Error('Missing required environment variable: DATABASE_URL');
