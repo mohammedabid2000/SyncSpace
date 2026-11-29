@@ -1,12 +1,70 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RoomsService } from './rooms.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RoomRole } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { vi, describe, beforeEach, it, expect } from 'vitest';
 
 describe('RoomsService', () => {
   let service: RoomsService;
+  let prisma: {
+    room: {
+      create: ReturnType<typeof vi.fn>;
+      findMany: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
+    };
+    roomMember: {
+      create: ReturnType<typeof vi.fn>;
+      findUnique: ReturnType<typeof vi.fn>;
+      update: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
+      count: ReturnType<typeof vi.fn>;
+    };
+    user: {
+      findUnique: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
+    $transaction: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
+    prisma = {
+      room: {
+        create: vi.fn(),
+        findMany: vi.fn(),
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+      roomMember: {
+        create: vi.fn(),
+        findUnique: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+        count: vi.fn(),
+      },
+      user: {
+        findUnique: vi.fn(),
+        create: vi.fn(),
+      },
+      $transaction: vi.fn(async (cb) => {
+        if (typeof cb === 'function') {
+          return cb(prisma);
+        }
+        return Promise.all(cb);
+      }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
-      providers: [RoomsService],
+      providers: [
+        RoomsService,
+        {
+          provide: PrismaService,
+          useValue: prisma,
+        },
+      ],
     }).compile();
 
     service = module.get<RoomsService>(RoomsService);
@@ -14,5 +72,145 @@ describe('RoomsService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('create', () => {
+    it('should create room and assign OWNER role to creator', async () => {
+      const userId = 'user-123';
+      const dto = { name: 'Gaming Room', description: 'Fun room', isPrivate: false };
+      prisma.user.findUnique.mockResolvedValue({ id: userId });
+      prisma.room.create.mockResolvedValue({
+        id: 'room-1',
+        name: dto.name,
+        isPrivate: false,
+        members: [{ userId, role: RoomRole.OWNER }],
+      });
+
+      const result = await service.create(userId, dto);
+      expect(prisma.room.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            name: dto.name,
+            members: {
+              create: {
+                userId,
+                role: RoomRole.OWNER,
+              },
+            },
+          }),
+        }),
+      );
+      expect(result.id).toBe('room-1');
+    });
+  });
+
+  describe('findOne', () => {
+    it('should throw NotFoundException if room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
+      await expect(service.findOne('invalid-id')).rejects.toThrow(NotFoundException);
+    });
+
+    it('should return room if found', async () => {
+      const room = { id: 'room-1', name: 'Room 1' };
+      prisma.room.findUnique.mockResolvedValue(room);
+      const res = await service.findOne('room-1');
+      expect(res).toEqual(room);
+    });
+  });
+
+  describe('joinRoom', () => {
+    it('should reject joining private room without invite', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
+      prisma.room.findUnique.mockResolvedValue({
+        id: 'room-priv',
+        isPrivate: true,
+        members: [],
+      });
+
+      await expect(service.joinRoom('room-priv', 'user-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should reject if already a member', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
+      prisma.room.findUnique.mockResolvedValue({
+        id: 'room-pub',
+        isPrivate: false,
+        members: [{ userId: 'user-1', role: RoomRole.MEMBER }],
+      });
+
+      await expect(service.joinRoom('room-pub', 'user-1')).rejects.toThrow(ConflictException);
+    });
+
+    it('should successfully join a public room', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-2' });
+      prisma.room.findUnique.mockResolvedValue({
+        id: 'room-pub',
+        isPrivate: false,
+        members: [],
+      });
+      prisma.roomMember.create.mockResolvedValue({
+        id: 'mem-1',
+        roomId: 'room-pub',
+        userId: 'user-2',
+        role: RoomRole.MEMBER,
+      });
+
+      const res = await service.joinRoom('room-pub', 'user-2');
+      expect(res.role).toBe(RoomRole.MEMBER);
+    });
+  });
+
+  describe('leaveRoom', () => {
+    it('should prevent owner from leaving without transferring ownership if members exist', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        roomId: 'room-1',
+        userId: 'owner-id',
+        role: RoomRole.OWNER,
+      });
+      prisma.roomMember.count.mockResolvedValue(3);
+
+      await expect(service.leaveRoom('room-1', 'owner-id')).rejects.toThrow(BadRequestException);
+    });
+
+    it('should delete room if owner leaves and was the only member', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        roomId: 'room-1',
+        userId: 'owner-id',
+        role: RoomRole.OWNER,
+      });
+      prisma.roomMember.count.mockResolvedValue(1);
+      prisma.room.delete.mockResolvedValue({ id: 'room-1' });
+
+      await service.leaveRoom('room-1', 'owner-id');
+      expect(prisma.room.delete).toHaveBeenCalledWith({ where: { id: 'room-1' } });
+    });
+  });
+
+  describe('kickMember', () => {
+    it('should prevent kicking the owner', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        roomId: 'room-1',
+        userId: 'owner-id',
+        role: RoomRole.OWNER,
+      });
+
+      await expect(service.kickMember('room-1', 'owner-id', 'mod-id')).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should remove member if not owner', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({
+        id: 'mem-target',
+        roomId: 'room-1',
+        userId: 'target-id',
+        role: RoomRole.MEMBER,
+      });
+      prisma.roomMember.delete.mockResolvedValue({ id: 'mem-target' });
+
+      await service.kickMember('room-1', 'target-id', 'mod-id');
+      expect(prisma.roomMember.delete).toHaveBeenCalledWith({ where: { id: 'mem-target' } });
+    });
   });
 });

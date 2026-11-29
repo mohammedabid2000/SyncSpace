@@ -1,12 +1,59 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RoomsController } from './rooms.controller.js';
+import { RoomsService } from './rooms.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RoomRole } from '@prisma/client';
+import { describe, beforeEach, it, expect, vi } from 'vitest';
+import { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 
 describe('RoomsController', () => {
   let controller: RoomsController;
+  let service: {
+    create: ReturnType<typeof vi.fn>;
+    findAll: ReturnType<typeof vi.fn>;
+    findOne: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+    remove: ReturnType<typeof vi.fn>;
+    joinRoom: ReturnType<typeof vi.fn>;
+    leaveRoom: ReturnType<typeof vi.fn>;
+    updateMemberRole: ReturnType<typeof vi.fn>;
+    kickMember: ReturnType<typeof vi.fn>;
+  };
+
+  const mockUser: AuthenticatedUser = {
+    sub: '00000000-0000-0000-0000-000000000001',
+    username: 'flex',
+    email: 'flex@syncspace.local',
+    globalRole: 'USER',
+  };
 
   beforeEach(async () => {
+    service = {
+      create: vi.fn(),
+      findAll: vi.fn(),
+      findOne: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+      joinRoom: vi.fn(),
+      leaveRoom: vi.fn(),
+      updateMemberRole: vi.fn(),
+      kickMember: vi.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RoomsController],
+      providers: [
+        {
+          provide: RoomsService,
+          useValue: service,
+        },
+        {
+          provide: PrismaService,
+          useValue: {
+            room: { findUnique: vi.fn() },
+          },
+        },
+      ],
     }).compile();
 
     controller = module.get<RoomsController>(RoomsController);
@@ -14,5 +61,71 @@ describe('RoomsController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('create delegates to service.create with user.sub', async () => {
+    const dto = { name: 'Test Room', isPrivate: false };
+    service.create.mockResolvedValue({ id: 'r1', ...dto });
+
+    const res = await controller.create(mockUser, dto);
+    expect(service.create).toHaveBeenCalledWith(mockUser.sub, dto);
+    expect(res).toEqual({ id: 'r1', ...dto });
+  });
+
+  it('findAll delegates to service.findAll with user.sub', async () => {
+    service.findAll.mockResolvedValue([{ id: 'r1' }]);
+    const res = await controller.findAll(mockUser);
+    expect(service.findAll).toHaveBeenCalledWith(mockUser.sub);
+    expect(res).toEqual([{ id: 'r1' }]);
+  });
+
+  it('findOne delegates to service.findOne', async () => {
+    service.findOne.mockResolvedValue({ id: 'r1' });
+    const res = await controller.findOne('r1');
+    expect(service.findOne).toHaveBeenCalledWith('r1');
+    expect(res).toEqual({ id: 'r1' });
+  });
+
+  it('update delegates to service.update', async () => {
+    const dto = { name: 'Updated' };
+    service.update.mockResolvedValue({ id: 'r1', name: 'Updated' });
+    const res = await controller.update('r1', dto);
+    expect(service.update).toHaveBeenCalledWith('r1', dto);
+    expect(res.name).toBe('Updated');
+  });
+
+  it('remove delegates to service.remove', async () => {
+    service.remove.mockResolvedValue({ id: 'r1' });
+    const res = await controller.remove('r1');
+    expect(service.remove).toHaveBeenCalledWith('r1');
+    expect(res.id).toBe('r1');
+  });
+
+  it('join delegates to service.joinRoom', async () => {
+    service.joinRoom.mockResolvedValue({ id: 'm1', role: RoomRole.MEMBER });
+    const res = await controller.join('r1', mockUser);
+    expect(service.joinRoom).toHaveBeenCalledWith('r1', mockUser.sub);
+    expect(res.role).toBe(RoomRole.MEMBER);
+  });
+
+  it('leave delegates to service.leaveRoom', async () => {
+    service.leaveRoom.mockResolvedValue({ id: 'm1' });
+    const res = await controller.leave('r1', mockUser);
+    expect(service.leaveRoom).toHaveBeenCalledWith('r1', mockUser.sub);
+    expect(res.id).toBe('m1');
+  });
+
+  it('updateMemberRole delegates to service.updateMemberRole', async () => {
+    service.updateMemberRole.mockResolvedValue({ id: 'm2', role: RoomRole.MODERATOR });
+    const res = await controller.updateMemberRole('r1', 'u2', { role: RoomRole.MODERATOR }, mockUser);
+    expect(service.updateMemberRole).toHaveBeenCalledWith('r1', 'u2', RoomRole.MODERATOR, mockUser.sub);
+    expect(res.role).toBe(RoomRole.MODERATOR);
+  });
+
+  it('kickMember delegates to service.kickMember', async () => {
+    service.kickMember.mockResolvedValue({ id: 'm2' });
+    const res = await controller.kickMember('r1', 'u2', mockUser);
+    expect(service.kickMember).toHaveBeenCalledWith('r1', 'u2', mockUser.sub);
+    expect(res.id).toBe('m2');
   });
 });
