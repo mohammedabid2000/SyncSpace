@@ -18,7 +18,7 @@
 7. [Critical Landmines & Quirks Already Sitting in the Repo](#7-critical-landmines--quirks-already-sitting-in-the-repo)
 8. [The Best & Easiest Tech Stack for You (Honest Comparison)](#8-the-best--easiest-tech-stack-for-you-honest-comparison)
 9. [Your Exact API & Integration Contracts (How You Connect to Dev 1, 2, 3, 5)](#9-your-exact-api--integration-contracts-how-you-connect-to-dev-1-2-3-5)
-10. [The Strict 5-Day Execution Plan (Task 0 → Task 14)](#10-the-strict-5-day-execution-plan-task-0--task-14)
+10. [The Lean 7-Task 19/19 Execution Plan (Task 1 → Task 7)](#10-the-lean-7-task-1919-execution-plan-task-1--task-7)
 11. [Evaluation Defense Readiness: The 12 Questions Evaluators Will Ask You](#11-evaluation-defense-readiness-the-12-questions-evaluators-will-ask-you)
 
 ---
@@ -477,242 +477,78 @@ flowchart LR
 
 ---
 
-## 10. The Strict 5-Day Execution Plan (Task 0 → Task 14)
+## 10. The Lean 7-Task 19/19 Execution Plan (Task 1 → Task 7)
 
-**Golden Rules for These 5 Days:**
-1. **No skipping verification.** Every single task ends with a concrete command (`curl`, `docker compose`, `npm test`) that *proves* it works before moving on.
-2. **No blind copy-paste.** Before we write each task's code, we will spend 5 minutes on the *why* (mapping it to C/Webserv/Inception), then build it cleanly in small files you can read from top to bottom in 2 minutes.
-3. **Commit after every 1–2 tasks** on your `auth` branch with clean messages (and NEVER commit `.env` or secrets!).
+> **Optimized for 100% of the 19/19 Official Points with Minimum Code & Zero Fluff!**  
+> Every task below directly earns mandatory or bonus points in `ft_transcendence.pdf` (v21.2). Extra zero-point weight (2nd/3rd OAuth providers, full unit-test suites, complex rate-limiting, complex reuse-detection families) was cut so you deliver functional code fast to your teammates, then spend all remaining time mastering every line for defense!
 
----
-
-### Pre-Flight — Day 1 Morning (30 mins)
-
-#### Task 0: Team Sync & Tech Stack Lock-In
-- **Goal:** Align the 3 tiny integration contracts so you and Dev 3 work in parallel with zero friction.
-- **Actions (5-minute Discord message to Dev 3 `aelbouss` & Dev 5 `Mohammed`):**
-  1. Tell them: *"I'm building `services/auth` as a standalone microservice on port `4000` (Node.js 22 + Fastify) on the `backend` + `database` Docker networks, owning its own isolated PostgreSQL `auth` schema so I never conflict with Prisma!"*
-  2. Tell `aelbouss` (Dev 3): *"Don't spend time on JWT, passwords, refresh tokens, OAuth, or RBAC — I own all of those in `services/auth`. Keep your `public.users` table purely for public profiles keyed by our shared User UUID (`sub` in the JWT), and focus 100% on Rooms, Friends, Chat, and WebSockets! You can mock `req.user` locally until I push `/internal/verify` and `/internal/rbac/check`."*
-  3. Ask `Mohammed` (Dev 5): *"When you merge `devops`, please add `location /api/auth/` and `location /api/rbac/` proxying to `http://auth:4000` in Nginx (and let's sync on Day 5 to move Vault out of dev mode)."*
-- **Definition of Done:** Stack locked to **Node.js 22 + Fastify** with isolated **`auth` schema** — ready for Task 1!
+**Our Learning Loop ("Plan A+"):**
+1. **Short Theory (~15 min)** + **Quick Quiz** (answer right inside the `.md` file!).
+2. **High-View Practice Tutorial** (File & Function Wiring Map + `[REUSED]` callouts + clean code + live Break-It-Then-Secure-It test!).
+3. **Quick Post-Practice Wiring Check** (proves you own the architecture — zero blind vibe-coding!).
+4. **Commit cleanly** on your `auth` branch (NEVER commit `.env` or secrets!).
 
 ---
 
-### Day 1 — Microservice Foundation + Core Auth (Register, Login, JWT) (~6–7 hours)
+### Task 1: Auth Service Foundation *(DONE!)*
+- **Points Unlocked:** Foundation for **Backend as Microservices (2 mandatory pts)**
+- **Built:** Dockerized `services/auth` (`node:22-alpine`, non-root `USER node`), `pg.Pool` (max 10), isolated `auth` PostgreSQL schema (`auth.users`), Fastify + strict `ajv` validation + Swagger UI (`/docs`), `GET /health` (`SELECT 1`), graceful `SIGTERM`/`SIGINT` shutdown.
+- **Lessons:** `dev4_lessons/00_js_fastify_syntax_bootcamp.md`, `01_auth_service_foundation_theory.md`, `01_auth_service_foundation_practice.md`.
 
-*Goal of Day 1: By tonight, your Dockerized `syncspace-auth` Fastify microservice is running, connected to PostgreSQL, hashing passwords with Argon2id, and issuing real JWTs — ALREADY unblocking Frontend & Backend!*
+### Task 2: Passwords, Register, Login & JWT *(Unblocks Frontend & Backend!)*
+- **Points Unlocked:** Mandatory Auth Core (p. 9) + Microservices REST contract
+- **Build:**
+  - `src/security/hashing.js` (`argon2` password hashing + verification)
+  - `src/hooks/auth.js` (`authenticate` `preHandler` guard using `@fastify/jwt`)
+  - `src/routes/auth.js` (`POST /auth/register`, `POST /auth/login` accepting username OR email, `GET /auth/me`)
+  - `src/routes/internal.js` (`POST /internal/verify` for Dev 3's Backend)
+  - Register `@fastify/jwt` + `@fastify/cors` in `src/app.js`
+- **Done When:** Register hashes password with `$argon2id$`, duplicate email/username -> `409`, login returns signed Access JWT, `/auth/me` works with Bearer token and rejects tampered tokens with `401`.
 
-#### Task 1: Scaffold `services/auth` + Docker + PostgreSQL Connectivity (~1.5 hrs)
-- **Theory to Master:** How Fastify maps HTTP routes & plugins (compared to `webserv`), Node.js event loop (`async`/`await` vs `poll()`), multi-stage `node:22-alpine` Dockerfiles with non-root `node` user, Docker internal DNS (`postgres:5432`), and connection pooling (`pg.Pool`).
-- **Files to Create / Edit:**
-  - `services/auth/Dockerfile`
-  - `services/auth/package.json`
-  - `services/auth/src/server.js`
-  - `services/auth/src/app.js` (registers `@fastify/swagger` + `@fastify/swagger-ui` right away!)
-  - `services/auth/src/config.js`
-  - `services/auth/src/db.js`
-  - `services/auth/src/routes/health.js`
-  - `docker-compose.yml` (add `auth` service on `backend` + `database` networks)
-- **Definition of Done:**
-  - `docker compose up -d --build postgres auth` succeeds cleanly.
-  - `curl http://localhost:4000/health` returns `{"status":"ok","database":"connected"}`.
-  - Opening `http://localhost:4000/docs` in your browser shows the interactive Swagger UI!
+### Task 3: Refresh Sessions & Logout
+- **Points Unlocked:** Secure persistent sessions & clean logout for Frontend (`AppNav.jsx`)
+- **Build:**
+  - Add `auth.refresh_tokens` table to `001_init_auth_schema.sql`
+  - Add `POST /auth/refresh` (validates `HttpOnly; Secure; SameSite=Lax` cookie via `@fastify/cookie`, verifies SHA-256 hash in DB, rotates & issues fresh Access JWT) and `POST /auth/logout` (revokes in DB & clears cookie)
+- **Done When:** `curl -c/-b cookies.txt` logs in, refreshes silently via `HttpOnly` cookie, logs out, and rejects `/auth/refresh` with `401` after logout.
 
-#### Task 2: Password Hashing (Argon2id) + Register & Login Endpoints (~2.5 hrs)
-- **Theory to Master:**
-  - Why you **never** store plaintext passwords or plain SHA-256 (rainbow tables + GPU brute-force).
-  - **Salting + Key Stretching (Argon2id):** Memory-hard hashing that includes a unique random salt per password automatically.
-  - **SQL Injection Defense:** Why parameterized queries (`$1, $2` in `pg`) keep data and SQL syntax strictly separated.
-  - **Fastify JSON Schema Validation:** Declarative `schema: { body: ... }` rejects bad emails / short passwords automatically with `400 Bad Request` BEFORE your handler even runs!
-  - **Timing & Enumeration Defense:** Always return generic `"Invalid credentials"` on login failure (don't tell attackers whether the username exists!) and NEVER include `password_hash` in API responses.
-- **Files to Create:**
-  - `services/auth/src/security/hashing.js`
-  - `services/auth/src/schemas/auth.js`
-  - `services/auth/src/routes/auth.js` (`POST /auth/register`, `POST /auth/login`)
-- **Definition of Done:**
-  - Registering a new user inserts into PostgreSQL `users` table with an `$argon2id$...` hash (verified via `psql`).
-  - Duplicate email/username returns `409 Conflict`.
-  - Short password / invalid email returns `400 Bad Request`.
-  - Login accepts `username` OR `email` + `password`; wrong password returns `401 Unauthorized`.
+### Task 4: Dual-Layer RBAC *(2 Mandatory Points — Advanced Permissions!)*
+- **Points Unlocked:** **Advanced Permissions System (IV.3 Major — 2 mandatory pts)**
+- **Build:**
+  - Add `auth.room_permissions` (`room_id`, `user_id`, `role` `HOST | CONTROLLER | SPECTATOR`) to `001_init_auth_schema.sql`
+  - Add `requireGlobalRole('ADMIN')` hook in `src/hooks/auth.js`
+  - Add `src/routes/rbac.js`:
+    - **Layer 1 (Global Admin CRUD):** `GET /rbac/admin/users`, `PATCH /rbac/admin/users/:userId`, `DELETE /rbac/admin/users/:userId`
+    - **Layer 2 (Per-Room Roles):** `GET /rbac/rooms/:roomId/members`, `POST /rbac/rooms/:roomId/join`, `PATCH /rbac/rooms/:roomId/members/:userId` (Host grants/revokes `CONTROLLER`)
+  - Add `POST /internal/rooms/:roomId/assign-host` & `POST /internal/rbac/check` in `src/routes/internal.js`
+  - Hand Dev 1 (`Yasser`) the role flags (`globalRole`, `roomRole`) so the UI shows different views/actions per role!
+- **Done When:** Regular `USER` gets `403` on Admin routes; `ADMIN` gets `200`; `SPECTATOR` denied Neko control -> `HOST` promotes to `CONTROLLER` -> allowed!
 
-#### Task 3: JWT Access Tokens + `/auth/me` + `/internal/verify` (~2 hrs)
-- **Theory to Master:**
-  - **Anatomy of a JWT (`Header.Payload.Signature`):** Base64URL-encoded JSON + HMAC-SHA256 signature. **Critical concept for evaluators:** JWTs are *signed*, NOT encrypted — anyone can Base64-decode the payload, so NEVER put secrets/passwords inside a JWT! Security comes from the cryptographic signature (`exp`, `iat`, `sub`, `role`, `type`).
-  - Why Access Tokens MUST be **short-lived** (e.g., 15 minutes): because JWTs are stateless, you can't easily revoke them before they expire.
-  - **Fastify `preHandler` Hook (`authenticate`):** Our bouncer using `@fastify/jwt` (`request.jwtVerify()`) that extracts `Authorization: Bearer <token>`, verifies signature + expiration, and attaches `request.user` before any protected route runs.
-- **Files to Create / Edit:**
-  - `services/auth/src/security/tokens.js`
-  - `services/auth/src/hooks/auth.js`
-  - `services/auth/src/routes/auth.js` (add `GET /auth/me`)
-  - `services/auth/src/routes/internal.js` (add `POST /internal/verify`)
-- **Definition of Done:**
-  - `POST /auth/login` returns `{ accessToken, tokenType: "bearer", expiresIn: 900, user: {...} }`.
-  - `GET /auth/me` with valid Bearer token returns the user JSON; with missing/tampered/expired token returns `401`.
-  - `POST /internal/verify` validates the token for Dev 3's Backend.
+### Task 5: Google OAuth 2.0 *(1 Bonus Point!)*
+- **Points Unlocked:** **Remote Authentication with OAuth 2.0 (IV.3 Minor — 1 bonus pt)**
+- **Build:**
+  - Add `auth.oauth_accounts` table to `001_init_auth_schema.sql`
+  - Add `src/routes/oauth.js` (`GET /auth/google` + `GET /auth/google/callback`) using Node 22 native `fetch()` + CSRF `state` cookie (matches Yasser's existing `Continue with Google` button!)
+- **Done When:** Clicking *"Continue with Google"* logs in via real Google consent, creates/links the user in `auth.users` + `auth.oauth_accounts`, sets the SyncSpace refresh cookie, and rejects tampered `?state=` with `403`.
 
----
+### Task 6: HashiCorp Vault *(2 Bonus Points Combined With Dev 5's WAF!)*
+- **Points Unlocked:** **WAF/ModSecurity + HashiCorp Vault (IV.5 Major — 2 bonus pts)**
+- **Build:**
+  - `infra/vault/config/vault.hcl` (real file-backed AES-256-GCM encrypted storage — NO dev mode!)
+  - `infra/vault/policies/{auth,backend,orchestrator}-policy.hcl` (least-privilege HCL policies)
+  - `infra/vault/scripts/init-vault.sh` (idempotent init, unseal, KV v2, AppRole bootstrap)
+  - `services/auth/src/vaultClient.js` (25-line native `fetch()` AppRole client — drop-in reusable by Dev 2 & Dev 3!)
+  - Plug `vaultClient.js` into `src/config.js` & remove plaintext secrets from `auth` env in `docker-compose.yml`
+- **Done When:** Vault runs in production file mode, survives container restart, enforces `403` across policies, and `docker inspect syncspace-auth` shows **ZERO** DB passwords / JWT keys / OAuth client secrets!
 
-### Day 2 — Refresh Token Rotation, Cookies & Session Security (~6 hours)
-
-*Goal of Day 2: Upgrade your Auth from "toy tutorial JWT" to production-grade security with Refresh Token Rotation, theft detection, HttpOnly cookies, and logout!*
-
-#### Task 4: Refresh Token Rotation + Reuse Detection (~3 hrs)
-- **Theory to Master (Evaluators ALWAYS ask this!):**
-  - Why we use **two tokens**: short-lived Access JWT (15m, in memory) + long-lived Refresh Token (7d, opaque random 512-bit string via `crypto.randomBytes(64)`, stored as **SHA-256 hash** in PostgreSQL `refresh_tokens`).
-  - **What is Rotation?** Every time the client calls `POST /auth/refresh`, an atomic SQL query marks the old refresh token `revoked_at = NOW()` (`WHERE token_hash = $1 AND revoked_at IS NULL RETURNING ...`) and issues a brand-new refresh token + new access JWT.
-  - **What is Reuse Detection (Token Theft Alarm)?** If someone tries to use a refresh token that was *already revoked*, it means either a hacker stole an old token OR stole the new one and the real user tried to refresh! Response: **immediately revoke ALL refresh tokens for that user** and return `401`, forcing re-login!
-- **Files to Edit:**
-  - `services/auth/src/security/hashing.js` (add `hashToken()` using `node:crypto` SHA-256)
-  - `services/auth/src/security/tokens.js` (add `generateRefreshToken()` using `crypto.randomBytes(64).toString('base64url')`)
-  - `services/auth/src/routes/auth.js` (add `POST /auth/refresh` + atomic DB rotation logic)
-- **Definition of Done:**
-  - Login stores a hashed row in `refresh_tokens` (raw token is NEVER in DB!).
-  - Calling `/auth/refresh` once succeeds, revokes token #1, and returns token #2 + fresh Access JWT.
-  - Replaying revoked token #1 triggers reuse detection -> returns `401` AND revokes token #2 too!
-
-#### Task 5: HttpOnly Cookies, Logout & Security Hardening (~2 hrs)
-- **Theory to Master:**
-  - Why storing Refresh Tokens in **`HttpOnly; Secure; SameSite=Lax`** cookies (via `@fastify/cookie`) beats `localStorage` (prevents XSS JavaScript from stealing your 7-day session!).
-  - What `CORS` actually is (browser security rule matching Origin/Credentials via `@fastify/cors`) — and why `credentials: true` requires explicit origins, NEVER `*`.
-  - Brute-force protection on `/auth/login` & `/auth/register` in 5 lines using `@fastify/rate-limit`!
-- **Files to Edit:**
-  - `services/auth/src/routes/auth.js` (set/read/clear `refresh_token` cookie; add `POST /auth/logout` and `POST /auth/logout-all`)
-  - `services/auth/src/app.js` (register `@fastify/cookie`, `@fastify/cors`, `@fastify/rate-limit`)
-- **Definition of Done:**
-  - `curl -c cookies.txt` on `/auth/login` saves an `HttpOnly` cookie.
-  - `curl -b cookies.txt -X POST /auth/refresh` works seamlessly without putting the refresh token in the JSON body.
-  - `POST /auth/logout` revokes the token in DB and clears the cookie; subsequent `/auth/refresh` fails with `401`.
-
-#### Task 6: Day-2 Automated Tests & Handoff Contract for Dev 1 & Dev 3 (~1 hr)
-- **Goal:** Lock in everything built on Days 1–2 with automated tests using `node --test` + `fastify.inject()`, and hand Yasser & `aelbouss` a 1-page curl/API guide so they can start wiring immediately!
-- **Files to Create:**
-  - `services/auth/test/auth.test.js`
-  - `services/auth/test/refresh.test.js`
-- **Definition of Done:** `npm test` (`node --test`) passes 100% green inside the container, covering register, login, `/me`, refresh rotation, reuse detection, concurrent refresh race test, and logout!
-
----
-
-### Day 3 — Dual-Layer RBAC (2 Mandatory Points!) (~6 hours)
-
-*Goal of Day 3: Complete the entire **Advanced Permissions (2 pts)** module — both Global Platform Roles and Dynamic Per-Room Roles — with crystal-clear enforcement!*
-
-#### Task 7: Isolated `auth` Schema Extension (RBAC + OAuth Tables) (~1 hr)
-- **Theory to Master:** SQL schema evolution inside YOUR isolated `auth` PostgreSQL schema (`ENUM` types, foreign keys, `UNIQUE` constraints, composite keys) — with ZERO impact on Dev 3's `public` Prisma schema!
-- **Tables in Your `auth` Schema:**
-  - `auth.users`: already has `global_role` (`USER` / `ADMIN`), nullable `password_hash` (for OAuth-only users!), `id` UUID, `username`, `email`, `display_name`.
-  - `auth.oauth_accounts`: (`id`, `user_id`, `provider`, `provider_user_id`, `email`, `created_at`, `UNIQUE(provider, provider_user_id)`).
-  - `auth.room_permissions`: (`room_id`, `user_id`, `role` `HOST | CONTROLLER | SPECTATOR`, `assigned_at`, `PRIMARY KEY (room_id, user_id)`).
-  - Bootstrap option to promote the first admin (via env/Vault).
-- **Files to Create / Edit:**
-  - `services/auth/src/migrations/002_rbac_oauth.sql` (clean, idempotent SQL inside `auth` schema)
-- **Definition of Done:** Fresh database boots cleanly with all `auth.*` tables present while Dev 3's `public.*` Prisma tables remain 100% untouched!
-
-#### Task 8: Global RBAC (`ADMIN` vs `USER`) + User CRUD & UI Role Contract (~2 hrs)
-- **Theory to Master:**
-  - **Authentication (`401 Unauthorized`) vs Authorization (`403 Forbidden`)** — evaluators LOVE catching students mixing these two up! (`401` = *"I don't know who you are"*; `403` = *"I know who you are, and you're not allowed here."*).
-  - Role hierarchy & least privilege.
-  - Why role changes should be checked fresh in DB on sensitive admin actions (so a demoted admin doesn't keep admin powers for 15 minutes until their JWT expires!).
-  - **Subject v21.2 Requirement (p. 14):** `Advanced permissions` requires **View, Edit, and Delete users (CRUD)** + **Roles management** + **Different views and actions based on user role**. Hand Yasser (Dev 1) the exact `globalRole` + room `role` fields returned by `/auth/me` and `/rbac/rooms/:roomId/members` so the Frontend conditionally renders Admin Panel & Host Controls!
-- **Files to Create / Edit:**
-  - `services/auth/src/schemas/rbac.js`
-  - `services/auth/src/hooks/auth.js` (`requireGlobalRole('ADMIN')`)
-  - `services/auth/src/routes/rbac.js` (`GET /rbac/admin/users`, `PATCH /rbac/admin/users/:userId` *(edit user + role)*, `DELETE /rbac/admin/users/:userId`)
-- **Definition of Done:**
-  - Regular `USER` calling `GET /rbac/admin/users` gets **`403 Forbidden`**.
-  - `ADMIN` calling `GET /rbac/admin/users` gets **`200 OK`**, can edit/promote/demote, and can delete a user.
-
-#### Task 9: Dynamic Per-Room RBAC (`HOST` / `CONTROLLER` / `SPECTATOR`) + Internal Check (~2.5 hrs)
-- **Theory to Master:**
-  - How SyncSpace enforces room control in real time:
-    - Room creator -> `HOST` (can grant/revoke `CONTROLLER`, kick users, transfer host, close room, and control browser).
-    - Joining user -> `SPECTATOR` by default (can watch + chat, **cannot** click/type in Neko!).
-    - `HOST` promotes a user to `CONTROLLER` -> now `/internal/rbac/check` returns `allowed: true` for browser input!
-    - Global `ADMIN` -> can moderate any room.
-  - Preventing privilege escalation (a `CONTROLLER` CANNOT promote themselves to `HOST`; a `HOST` cannot demote themselves without transferring host or leaving!).
-- **Files to Create / Edit:**
-  - `services/auth/src/routes/rbac.js` (`GET /rbac/rooms/:roomId/members`, `POST /rbac/rooms/:roomId/join`, `PATCH /rbac/rooms/:roomId/members/:userId`)
-  - `services/auth/src/routes/internal.js` (`POST /internal/rooms/:roomId/assign-host`, `POST /internal/rbac/check`)
-  - `services/auth/test/rbac.test.js`
-- **Definition of Done:**
-  - Automated `npm test` suite proves the full matrix: Spectator denied control (`allowed: false`), Host grants control -> Controller allowed (`allowed: true`), Host revokes control -> denied again, Controller trying to promote someone -> `403 Forbidden`, Global Admin override -> `allowed: true`!
-
----
-
-### Day 4 — OAuth 2.0 Remote Login (1 Bonus Point!) (~5–6 hours)
-
-*Goal of Day 4: Working OAuth 2.0 login with **Google** (wired to Yasser's existing button!) + **42 Intra** (or **GitHub**), written cleanly with Node 22's native `fetch()` so you can draw the entire OAuth dance on a whiteboard from memory!*
-
-#### Task 10: OAuth 2.0 Core Engine + Google Login (`/api/auth/google`) (~3.5 hrs)
-- **Theory to Master (The 4-Step OAuth 2.0 Authorization Code Flow):**
-  1. **Step 1 (Redirect):** User clicks *"Continue with Google"* -> `GET /api/auth/google` generates a random CSRF `state` token (`crypto.randomBytes(32)`), stores it in a short-lived `HttpOnly` cookie (5 min), and returns `302 Found` redirecting the browser to Google's authorization URL (`client_id`, `redirect_uri`, `scope=openid email profile`, `state`).
-  2. **Step 2 (Callback & CSRF Check):** User approves on Google -> Google redirects browser to `GET /api/auth/google/callback?code=XYZ&state=ABC`. Your server verifies `query.state === cookie.state` (using constant-time `crypto.timingSafeEqual`!) to stop Login CSRF attacks!
-  3. **Step 3 (Back-Channel Token Exchange):** Your server (NOT the browser!) sends a server-to-server `POST` via native `fetch()` to Google's token endpoint with `code` + `client_id` + `client_secret` (from Vault!). Google returns an `access_token`.
-  4. **Step 4 (Profile & Account Linking):** Your server fetches the user's verified email & name from Google's UserInfo API -> finds existing `oauth_accounts` link OR matches verified email OR creates a brand-new `User` (with unique username generation!) -> issues **SyncSpace's own Refresh Cookie** -> redirects to frontend `/home`!
-- **Setup Note:** Create a free Google Cloud OAuth 2.0 Client ID (takes 5 minutes; Authorized Redirect URI = `https://localhost:8443/api/auth/google/callback`).
-- **Files to Create:**
-  - `services/auth/src/routes/oauth.js`
-  - `services/auth/test/oauth.test.js` (tests full flow + invalid `state` rejection with mocked `fetch`!)
-- **Definition of Done:**
-  - Clicking *"Continue with Google"* in the real browser goes to Google, comes back to `/api/auth/google/callback`, creates/links your user in PostgreSQL, sets the SyncSpace refresh cookie, and lands you signed in!
-  - Tampering with `?state=fake` returns `400/403` immediately.
-
-#### Task 11: Second OAuth Provider — 42 Intra (and/or GitHub) (~2 hrs)
-- **Theory to Master:** Because OAuth 2.0 is a **standard protocol (RFC 6749)**, adding 42 Intra (`https://api.intra.42.fr/oauth/authorize` & `/oauth/token` & `/v2/me`) or GitHub (`https://github.com/login/oauth/authorize`) is literally just a **15-line provider config object** reusing the exact same 4-step engine!
-- **Why add 42 Intra or GitHub?**
-  - `sy_idea_subject.pdf` mentions *"42 Intra API or GitHub"*, `work_distribution.pdf` mentions *"42/Google/GitHub"*, and Yasser's UI already has *"Google"*. Having **Google + 42 Intra** (or **Google + GitHub**) makes BOTH your teammate's UI and 42 evaluators 100% happy!
-- **Files to Edit:**
-  - `services/auth/src/routes/oauth.js` (clean provider registry object for `google`, `42`, `github`)
-- **Definition of Done:** Both Google and your 2nd provider work end-to-end and share 90% of the code cleanly without duplication!
-
----
-
-### Day 5 — HashiCorp Vault (2 Bonus Points!) + Final Integration & Defense Prep (~6–7 hours)
-
-*Goal of Day 5: Move HashiCorp Vault from an insecure dev toy to a real, hardened secrets manager injecting runtime credentials into your microservices — then test everything end-to-end through HTTPS Nginx + Trivy!*
-
-#### Task 12: Real HashiCorp Vault Setup (No Dev Mode! KV v2 + AppRole Policies) (~3 hrs)
-- **Theory to Master (Why Dev Mode Fails Evaluation!):**
-  - Right now `docker-compose.yml` runs Vault in **dev mode** (`VAULT_DEV_ROOT_TOKEN_ID: root`), which stores secrets in plaintext RAM, auto-unseals with root token `"root"`, and loses everything on restart. **Evaluators will fail Vault bonus points if you leave it in dev mode!**
-  - **Real Vault Architecture (Simple & Understandable):**
-    1. **Storage Backend (`file` at `/vault/file`):** Secrets are **AES-256-GCM encrypted at rest** on the `vault_data` Docker volume! Even if someone steals the disk, it's encrypted gibberish without the unseal key.
-    2. **Seal / Unseal Lifecycle:** When Vault starts, it starts *sealed* (safe is locked). An unseal key unlocks the encryption master key in RAM.
-    3. **KV v2 Secrets Engine (`secret/data/syncspace/...`):** Structured paths:
-       - `secret/data/syncspace/auth` -> `jwt_secret`, `jwt_refresh_secret`
-       - `secret/data/syncspace/database` -> `database_url`, `postgres_user`, `postgres_password`
-       - `secret/data/syncspace/oauth` -> `google_client_id`, `google_client_secret`, `ft_client_id`, `ft_client_secret`
-       - `secret/data/syncspace/orchestrator` -> `api_token`
-    4. **AppRole Auth + Least-Privilege HCL Policies:** Services do **NOT** use the root token! Each service gets its own scoped **AppRole** (`role_id` + `secret_id`). For example, `orchestrator-policy` can ONLY read `secret/data/syncspace/orchestrator` — even if Hamza's container gets hacked, it CANNOT read your JWT signing keys or OAuth secrets!
-- **Files to Create / Edit:**
-  - `infra/vault/config/vault.hcl`
-  - `infra/vault/policies/auth-policy.hcl`
-  - `infra/vault/policies/backend-policy.hcl`
-  - `infra/vault/policies/orchestrator-policy.hcl`
-  - `infra/vault/scripts/init-vault.sh` (idempotent bootstrap: initializes once, unseals on restart, configures KV v2 + policies + AppRoles, writes scoped AppRole credentials to an internal shared runtime volume, NEVER into Git!)
-  - `docker-compose.yml` (switch `vault` from dev mode to `vault server -config=/vault/config/vault.hcl` + healthcheck)
-- **Definition of Done:**
-  - `docker compose up -d vault` boots Vault in **production server mode**, initializes/unseals cleanly, survives `docker compose restart vault`, and `vault status` shows `Sealed: false`, `Storage Type: file`.
-  - Testing `auth`'s AppRole token proves it CAN read `secret/data/syncspace/auth` and gets **`403 Permission Denied`** if it tries to read `secret/data/syncspace/orchestrator`!
-
-#### Task 13: Runtime Secret Injection Into `services/auth` (+ Shared Helper for Dev 3 & Dev 2!) (~2 hrs)
-- **Theory to Master:**
-  - At container startup (`src/server.js`), `services/auth` authenticates to `http://vault:8200/v1/auth/approle/login` via native `fetch()`, gets a short-lived client token, pulls `JWT_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, and OAuth secrets directly into RAM, and **never** needs those secrets in `docker-compose.yml` environment variables!
-  - **Node.js Synergy Bonus:** Because `src/vaultClient.js` is pure zero-dependency Node.js (`fetch()`), you can hand the **exact same 30-line file** straight to Dev 3 (`backend`) and Dev 2 (`orchestrator`) — drop-in ready for NestJS!
-- **Files to Create / Edit:**
-  - `services/auth/src/vaultClient.js`
-  - `services/auth/src/config.js` (load secrets from Vault at startup)
-  - `docker-compose.yml` (remove plaintext JWT/OAuth/DB secrets from `auth` env!)
-  - `infra/vault/examples/vaultClient.js` (drop-in copy for Dev 3 & Dev 2!)
-- **Definition of Done:**
-  - `docker inspect syncspace-auth` shows **ZERO** JWT secrets, **ZERO** OAuth client secrets, and **ZERO** DB passwords in container environment variables — yet register, login, JWT, RBAC, and OAuth all work 100%!
-
-#### Task 14: Nginx Gateway Integration, Trivy Security Check & Full Demo Rehearsal (~1.5 hrs)
-- **Goal:** Verify the whole pipeline through HTTPS ModSecurity WAF Nginx, confirm CI/Trivy passes with 0 findings, and practice your live 3-minute evaluation demo!
+### Task 7: HTTPS Nginx Integration, Smoke Check & Deep Defense Drill
+- **Goal:** Tie everything together through HTTPS ModSecurity WAF, verify CI/Trivy passes cleanly, and drill every line of code for 42 evaluation!
 - **Checklist:**
-  1. Add `location /api/auth/` and `location /api/rbac/` -> `http://auth:4000/` in `infra/nginx/conf.d/default.conf.template` (coordinating with Dev 5's `devops` branch) — ensuring **ALL external traffic & OAuth callbacks use HTTPS** (required by `ft_transcendence.pdf` p. 9!).
-  2. Test every flow through **`https://localhost:8443/api/auth/...`** (confirming ModSecurity WAF doesn't accidentally block valid OAuth/JSON requests, AND DOES block SQLi payloads like `' OR 1=1 --`!).
-  3. Run `docker compose config --quiet`, full `npm test` suite (including concurrent multi-user refresh race-condition tests!), and verify `git status` / `git diff` contains **ZERO** leaked secrets or untracked `.env`/keys (clean `.env.example` committed!).
-  4. Write your Dev 4 sections for the team's mandatory root `README.md` (your Tech Stack justification for Node.js/Fastify, your Module descriptions for Microservices/RBAC/Vault/OAuth, Individual Contributions, and Resources/AI usage!).
-  5. Rehearse your 3-minute demo AND a 2-minute "live code modification" drill (Chapter VIII): Register -> Login -> Inspect JWT -> Rotate Refresh Token -> Trigger Theft Detection -> RBAC Admin & Host/Controller/Spectator Demo -> Google/42 OAuth Login -> Show Vault Sealed/Unsealed & Zero Secrets in `docker inspect`!
+  1. Coordinate with Dev 5 (`Mohammed`) to proxy `/api/auth/` and `/api/rbac/` -> `http://auth:4000/` over HTTPS (`https://localhost:8443`).
+  2. Write a 5-minute `smoke-test.sh` `curl` script verifying every endpoint end-to-end (including verifying ModSecurity blocks `' OR 1=1 --`).
+  3. Confirm `docker compose config --quiet` passes and `git status` has **zero** leaked secrets (Trivy CI clean!).
+  4. Write Dev 4's sections for the mandatory root `README.md` (Tech Stack, Modules, Individual Contributions, AI usage).
+  5. **Deep Code Mastery & Live Modification Drill (Chapter VIII):** Walk line-by-line through your entire codebase and practice 5-minute live changes!
 
 ---
 

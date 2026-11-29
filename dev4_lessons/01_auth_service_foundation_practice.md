@@ -605,4 +605,84 @@ Before moving to **Task 2: Passwords, Register & Login (Theory)**, confirm ALL 6
 - [ ] You ran **Lab A** (hacked yourself with `' OR '1'='1`, fixed it with `$1`, and cleaned up `/lab/unsafe-lookup`).
 - [ ] You ran **Lab B** (saw `503` when Postgres stopped, then `200` auto-recovery when Postgres restarted).
 
-When you're done (or if you hit any error while building!), tell me right in chat — I'll inspect your files to make sure everything is clean and bug-free, and then we'll unlock **Task 2: Passwords, Register & Login (Theory)**!
+When you're done (or if you hit any error while building!), tell me right in chat — I'll inspect your files to make sure everything is clean and bug-free, and then we'll unlock **Task 2: Passwords, Register, Login & JWT (Theory)**!
+
+---
+
+## High-Level Architecture Map — What You Built & What Calls What
+
+> **Keep this map handy!** If a teammate or 42 evaluator asks *"Show me what you built in Task 1 and how it works"*, this is your complete X-ray view of `services/auth`.
+
+### 1. File-by-File Inventory (Every File, Function, & Who Uses It)
+
+| File | What Lives Inside It | Who Calls / Uses It | Reused Later In... |
+| :--- | :--- | :--- | :--- |
+| **`docker-compose.yml`** (`auth:` block) | Runs your container on `database` (internal) + `backend` networks, passes `PORT=4000` & `DATABASE_URL`, waits for `postgres` healthy, and checks `/health` every 10s with Node's `fetch()`. | Docker Compose | **Tasks 2–7** (every single task runs inside this container!) |
+| **`services/auth/Dockerfile`** | Builds the lean 2-stage `node:22-alpine` image, installs prod packages, switches to non-root **`USER node`**, and runs `node src/server.js`. | Docker Build | **Tasks 2–7** |
+| **`services/auth/package.json`** | Lists your npm libraries (`fastify`, `@fastify/swagger`, `@fastify/swagger-ui`, `pg`) and sets `"type": "module"` (ESM `import`/`export`). | `npm install` & Node | **Tasks 2–6** (we add `argon2`, `@fastify/jwt`, `@fastify/cookie`, `@fastify/cors` here!) |
+| **`services/auth/src/config.js`** | **`loadConfig()`** — reads `PORT`, `NODE_ENV`, `DATABASE_URL` from `process.env` (crashes fast if `DATABASE_URL` is missing!). | Called by `server.js` | **Tasks 2–6** (Task 6 plugs **HashiCorp Vault** right into `loadConfig()`!) |
+| **`services/auth/src/migrations/001_init_auth_schema.sql`** | Pure SQL that creates your isolated **`auth` schema**, `auth.global_role` enum (`USER`/`ADMIN`), and **`auth.users`** table (with `UUID`, unique `username`/`email`, nullable `password_hash`). | Read & executed by `db.js -> initSchema()` | **Tasks 2–5** (Task 2 stores users in `auth.users`; Tasks 3–5 add `refresh_tokens`, `room_permissions`, `oauth_accounts` inside `auth`!) |
+| **`services/auth/src/db.js`** | **`createDatabase(databaseUrl)`** — creates a `pg.Pool` (max 10 connections) and returns `{ pool, query, initSchema, ping, close }`. | Created by `server.js`; attached to Fastify as **`fastify.db`** in `app.js` | **Tasks 2–5** — **EVERY route** calls `fastify.db.query(sql, [params])`! |
+| **`services/auth/src/routes/health.js`** | **`healthRoutes(fastify)`** — registers `GET /health`, calls `fastify.db.ping()` (`SELECT 1`), returns `200 OK` or `503 Service Unavailable`. | Registered by `app.js`; called by Docker healthcheck, `curl`, Swagger UI | **Tasks 6–7** (Task 6 adds Vault status here too!) |
+| **`services/auth/src/app.js`** | **`buildApp({ db, logger })`** — creates the Fastify server, enables strict `ajv` (`removeAdditional: false`), attaches `fastify.db`, registers Swagger (`/docs`) and all route plugins. | Called by `server.js` | **Tasks 2–6** — Every new plugin (`jwt`, `cookie`, `cors`) and route file (`auth.js`, `rbac.js`, `oauth.js`, `internal.js`) gets registered right here! |
+| **`services/auth/src/server.js`** | **`start()`** — the **main() function** of your microservice! Boots config -> DB -> SQL schema -> Fastify app -> registers `SIGTERM`/`SIGINT` graceful shutdown -> listens on `0.0.0.0:4000`. | Executed directly by `node src/server.js` | **Task 6** (adds 1 line to fetch Vault secrets before booting!) |
+
+---
+
+### 2. Startup Call Chain (What Runs When `docker compose up auth` Starts)
+
+```mermaid
+flowchart TD
+    CMD["Docker starts container:\nnode src/server.js"] --> START["server.js :: start()"]
+    START -->|"1. Read env vars"| CFG["config.js :: loadConfig()\nreturns { port: 4000, host: '0.0.0.0', databaseUrl }"]
+    START -->|"2. Create pg.Pool (max 10)"| DB["db.js :: createDatabase(databaseUrl)\nreturns { query, initSchema, ping, close }"]
+    START -->|"3. Ensure auth schema exists"| INIT["db.js :: initSchema()"]
+    INIT -->|"Reads & runs SQL"| SQL["001_init_auth_schema.sql\nCREATE SCHEMA auth + auth.users"]
+    START -->|"4. Build Fastify server"| APP["app.js :: buildApp({ db })"]
+    APP -->|"Attaches fastify.db"| DEC["fastify.decorate('db', db)"]
+    APP -->|"Registers plugins"| SWAG["@fastify/swagger + /docs UI"]
+    APP -->|"Registers routes"| HEALTH["routes/health.js :: healthRoutes()"]
+    START -->|"5. Hook SIGTERM / SIGINT"| SIG["Graceful shutdown:\nfastify.close() + db.close()"]
+    START -->|"6. Open TCP socket"| LISTEN["fastify.listen({ port: 4000, host: '0.0.0.0' })\nREADY FOR TRAFFIC!"]
+```
+
+---
+
+### 3. Live Request Call Chain (What Runs When Someone Hits `GET /health`)
+
+```mermaid
+flowchart LR
+    CLIENT["Browser / curl /\nDocker healthcheck"] -->|"GET http://localhost:4000/health"| FAST["Fastify Server\n(app.js)"]
+    FAST -->|"Matches '/health'"| ROUTE["routes/health.js\nhandler(_request, reply)"]
+    ROUTE -->|"await fastify.db.ping()"| POOL["db.js :: pg.Pool\n(borrows 1 of 10 connections)"]
+    POOL -->|"TCP postgres:5432\nSELECT 1"| PG["syncspace-postgres"]
+    PG -->|"OK"| R200["reply.code(200)\n{ status: 'ok', database: 'connected' }"]
+    PG -. "Error / Down" .-> R503["catch (err)\nreply.code(503)\n{ status: 'error', database: 'disconnected' }"]
+```
+
+---
+
+### 4. Your 60-Second Teammate Walkthrough Script
+
+If Yasser, `aelbouss`, Hamza, or Mohammed asks *"What have you built so far?"*, say this:
+
+> *"I built `services/auth` as a standalone Node.js 22 + Fastify microservice running in Docker on port `4000` as non-root `USER node`, bridged across both the internal `database` network and the `backend` network.*
+> *`server.js` is my entry point: it loads config from `config.js`, opens a PostgreSQL connection pool (max 10 connections) in `db.js`, and automatically initializes my own isolated `auth` PostgreSQL schema (`auth.users`) so I never clash with Dev 3's Prisma tables in `public`.*
+> *Then `app.js` wires up Fastify with strict JSON Schema validation, auto-generated Swagger docs at `/docs`, and `routes/health.js` which runs a live `SELECT 1` ping against PostgreSQL (`200` when healthy, `503` if the DB drops). Now that the foundation is live, next I'm plugging in Argon2id registration, login, and JWT tokens so Frontend and Backend can start authenticating!"*
+
+*(Remember to fix the tiny typo `timestsmp` -> `timestamp` on lines 15 and 36 of `services/auth/src/routes/health.js` before your next commit!)*
+
+---
+
+### 5. Quick Post-Practice Wiring Check (4 Fast Questions — Answer Here!)
+
+*(Answer right below each question when you want me to verify you own the Task 1 map!)*
+
+1. **Where is `main()`?** Which file runs first when the Docker container starts, and what are the exact 4 things it sets up in order before calling `fastify.listen()`?
+
+2. **How does `health.js` talk to PostgreSQL?** `health.js` never imports `db.js` directly! How does `health.js` get access to `fastify.db.ping()`? *(Hint: look at `app.js`!)*
+
+3. **Future Reuse:** Next in Task 2, we will add `src/routes/auth.js` (`POST /auth/register`, `POST /auth/login`). Which **2 existing files** from Task 1 will we reuse/touch so Fastify actually knows those new routes exist and can query PostgreSQL?
+
+4. **Bug Hunt:** Suppose tomorrow `syncspace-auth` crashes on startup with `Error: Missing required environment variable: DATABASE_URL`. Which exact file and function threw that error?
+
