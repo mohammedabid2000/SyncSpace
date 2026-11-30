@@ -14,7 +14,7 @@ RUN npm run build
 # ---------- Step 2: serve the built files with nginx ----------
 FROM nginx:alpine
 
-# Our config: port 3000 + every URL (/signin, /home, /stream...) returns index.html
+# Our config: port 3000 + every URL (/signin, /home, /room/...) returns index.html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Only the built files go into the final image (no node_modules, no source code)
