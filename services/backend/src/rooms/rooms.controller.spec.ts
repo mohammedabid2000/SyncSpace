@@ -18,6 +18,7 @@ describe('RoomsController', () => {
     leaveRoom: ReturnType<typeof vi.fn>;
     updateMemberRole: ReturnType<typeof vi.fn>;
     kickMember: ReturnType<typeof vi.fn>;
+    getRoomMessages: ReturnType<typeof vi.fn>;
   };
 
   const mockUser: AuthenticatedUser = {
@@ -38,7 +39,9 @@ describe('RoomsController', () => {
       leaveRoom: vi.fn(),
       updateMemberRole: vi.fn(),
       kickMember: vi.fn(),
+      getRoomMessages: vi.fn(),
     };
+
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RoomsController],
@@ -128,4 +131,13 @@ describe('RoomsController', () => {
     expect(service.kickMember).toHaveBeenCalledWith('r1', 'u2', mockUser.sub);
     expect(res.id).toBe('m2');
   });
+
+  it('getMessages delegates to service.getRoomMessages', async () => {
+    const messages = [{ id: 'm1', text: 'Hi', author: 'Alice', sentAt: 12345 }];
+    service.getRoomMessages.mockResolvedValue(messages);
+    const res = await controller.getMessages('r1');
+    expect(service.getRoomMessages).toHaveBeenCalledWith('r1');
+    expect(res).toEqual(messages);
+  });
 });
+
