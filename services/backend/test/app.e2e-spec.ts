@@ -456,6 +456,171 @@ describe('App & Rooms (e2e)', () => {
     });
   });
 
+  describe('/workspaces (Phase 9 Workspaces & Invites)', () => {
+    const ownerId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const memberId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+    beforeEach(async () => {
+      const prisma = app.get(PrismaService);
+      // Clean up workspaces, rooms, users
+      await prisma.room.deleteMany({
+        where: {
+          OR: [
+            { workspace: { ownerId } },
+            { workspace: { ownerId: memberId } },
+          ],
+        },
+      });
+      await prisma.workspace.deleteMany({
+        where: {
+          OR: [
+            { ownerId },
+            { ownerId: memberId },
+            { slug: 'e2e-workspace' },
+            { slug: 'updated-workspace' },
+          ],
+        },
+      });
+      await prisma.user.deleteMany({
+        where: {
+          OR: [
+            { id: ownerId },
+            { id: memberId },
+            { username: 'owner_ws' },
+            { username: 'member_ws' },
+            { email: 'owner_ws@syncspace.local' },
+            { email: 'member_ws@syncspace.local' },
+          ],
+        },
+      });
+
+      await prisma.user.create({
+        data: {
+          id: ownerId,
+          username: 'owner_ws',
+          email: 'owner_ws@syncspace.local',
+          displayName: 'Workspace Owner',
+        },
+      });
+      await prisma.user.create({
+        data: {
+          id: memberId,
+          username: 'member_ws',
+          email: 'member_ws@syncspace.local',
+          displayName: 'Workspace Member',
+        },
+      });
+    });
+
+    it('completes full workspace lifecycle: create, list, find by slug, create room in ws, update, delete', async () => {
+      // 1. Create workspace with custom slug
+      const createRes = await request(app.getHttpServer())
+        .post('/workspaces')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'E2E Workspace',
+          slug: 'e2e-workspace',
+          description: 'A test workspace',
+        })
+        .expect(201);
+
+      const wsId = createRes.body.id;
+      expect(wsId).toBeDefined();
+      expect(createRes.body.slug).toBe('e2e-workspace');
+
+      // 2. Duplicate slug throws 409 Conflict
+      await request(app.getHttpServer())
+        .post('/workspaces')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'E2E Workspace 2',
+          slug: 'e2e-workspace',
+        })
+        .expect(409);
+
+      // 3. List workspaces for owner
+      const listRes = await request(app.getHttpServer())
+        .get('/workspaces')
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(listRes.body).toHaveLength(1);
+      expect(listRes.body[0].id).toBe(wsId);
+
+      // 4. Find workspace by slug
+      const slugRes = await request(app.getHttpServer())
+        .get('/workspaces/e2e-workspace')
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(slugRes.body.id).toBe(wsId);
+      expect(slugRes.body.owner.id).toBe(ownerId);
+
+      // 5. Create room inside workspace
+      const roomRes = await request(app.getHttpServer())
+        .post(`/workspaces/${wsId}/rooms`)
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'General Discussion',
+          isPrivate: false,
+        })
+        .expect(201);
+
+      expect(roomRes.body.workspaceId).toBe(wsId);
+
+      // 6. List workspace rooms
+      const wsRooms = await request(app.getHttpServer())
+        .get(`/workspaces/${wsId}/rooms`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(wsRooms.body).toHaveLength(1);
+      expect(wsRooms.body[0].name).toBe('General Discussion');
+
+      // 7. Get invite link
+      const inviteRes = await request(app.getHttpServer())
+        .get(`/workspaces/e2e-workspace/invite`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(inviteRes.body.inviteUrl).toBe('/w/e2e-workspace');
+
+      // 8. Non-owner cannot update or delete workspace (403 Forbidden)
+      await request(app.getHttpServer())
+        .patch(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', memberId)
+        .send({ name: 'Hacked' })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .delete(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', memberId)
+        .expect(403);
+
+      // 9. Owner updates workspace
+      const updateRes = await request(app.getHttpServer())
+        .patch(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', ownerId)
+        .send({ name: 'Updated Workspace', slug: 'updated-workspace' })
+        .expect(200);
+
+      expect(updateRes.body.name).toBe('Updated Workspace');
+      expect(updateRes.body.slug).toBe('updated-workspace');
+
+      // 10. Owner deletes workspace
+      await request(app.getHttpServer())
+        .delete(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', ownerId)
+        .expect(204);
+
+      // 11. Verify workspace is deleted (404)
+      await request(app.getHttpServer())
+        .get(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', ownerId)
+        .expect(404);
+    });
+  });
+
   afterEach(async () => {
     await app.close();
   });
