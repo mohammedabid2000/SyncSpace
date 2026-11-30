@@ -110,4 +110,34 @@ export class PresenceService {
       }
     }
   }
+
+  getOnlineUsernames(): Set<string> {
+    const online = new Set<string>();
+    for (const room of this.rooms.values()) {
+      for (const [socket, participant] of room.entries()) {
+        if (socket.readyState === WebSocket.OPEN && participant.name) {
+          online.add(participant.name.toLowerCase());
+        }
+      }
+    }
+    return online;
+  }
+
+  isUserOnline(username: string): boolean {
+    if (!username) return false;
+    const lower = username.toLowerCase();
+    for (const room of this.rooms.values()) {
+      for (const [socket, participant] of room.entries()) {
+        if (
+          socket.readyState === WebSocket.OPEN &&
+          participant.name &&
+          participant.name.toLowerCase() === lower
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 }
+

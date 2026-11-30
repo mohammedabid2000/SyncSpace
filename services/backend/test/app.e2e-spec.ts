@@ -4,6 +4,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { RoomWsAdapter } from '../src/realtime/ws.adapter.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
 import { WebSocket } from 'ws';
 
 describe('App & Rooms (e2e)', () => {
@@ -324,6 +325,134 @@ describe('App & Rooms (e2e)', () => {
 
       client1.close();
       client2.close();
+    });
+  });
+
+  describe('/friends (Phase 7 Friendships & Social)', () => {
+    const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+
+    beforeEach(async () => {
+      // Ensure User A and User B exist in database
+      const prisma = app.get(PrismaService);
+      await prisma.friendship.deleteMany({
+        where: {
+          OR: [
+            { requesterId: userA },
+            { addresseeId: userA },
+            { requesterId: userB },
+            { addresseeId: userB },
+          ],
+        },
+      });
+      await prisma.user.deleteMany({
+        where: {
+          OR: [
+            { id: userA },
+            { id: userB },
+            { username: 'user_a_friend' },
+            { username: 'user_b_friend' },
+            { email: 'user_a@syncspace.local' },
+            { email: 'user_b@syncspace.local' },
+          ],
+        },
+      });
+      await prisma.user.create({
+        data: {
+          id: userA,
+          username: 'user_a_friend',
+          email: 'user_a@syncspace.local',
+          displayName: 'User A',
+        },
+      });
+      await prisma.user.create({
+        data: {
+          id: userB,
+          username: 'user_b_friend',
+          email: 'user_b@syncspace.local',
+          displayName: 'User B',
+        },
+      });
+    });
+
+
+    it('completes the full friendship lifecycle: request, accept, view, and unfriend', async () => {
+      // 1. User A sends request to User B
+      const requestRes = await request(app.getHttpServer())
+        .post('/friends/request')
+        .set('x-mock-user-id', userA)
+        .send({ targetUserId: userB });
+
+      if (requestRes.status !== 201) {
+        console.error('Request failed with body:', requestRes.body);
+      }
+      expect(requestRes.status).toBe(201);
+
+
+      const friendshipId = requestRes.body.id;
+      expect(friendshipId).toBeDefined();
+
+      // 2. User B checks pending requests
+      const bRequests = await request(app.getHttpServer())
+        .get('/friends/requests')
+        .set('x-mock-user-id', userB)
+        .expect(200);
+
+      expect(bRequests.body.incoming).toHaveLength(1);
+      expect(bRequests.body.incoming[0].id).toBe(friendshipId);
+
+      // 3. User A cannot self-accept
+      await request(app.getHttpServer())
+        .patch(`/friends/${friendshipId}/accept`)
+        .set('x-mock-user-id', userA)
+        .expect(403);
+
+      // 4. User B accepts
+      await request(app.getHttpServer())
+        .patch(`/friends/${friendshipId}/accept`)
+        .set('x-mock-user-id', userB)
+        .expect(200);
+
+      // 5. Both users see each other on /friends
+      const aFriends = await request(app.getHttpServer())
+        .get('/friends')
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      expect(aFriends.body).toHaveLength(1);
+      expect(aFriends.body[0].user.id).toBe(userB);
+
+      const bFriends = await request(app.getHttpServer())
+        .get('/friends')
+        .set('x-mock-user-id', userB)
+        .expect(200);
+
+      expect(bFriends.body).toHaveLength(1);
+      expect(bFriends.body[0].user.id).toBe(userA);
+
+      // 6. User search
+      const searchRes = await request(app.getHttpServer())
+        .get('/friends/search?q=user_b_friend')
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      expect(searchRes.body).toHaveLength(1);
+      expect(searchRes.body[0].username).toBe('user_b_friend');
+
+
+      // 7. Unfriend
+      await request(app.getHttpServer())
+        .delete(`/friends/${friendshipId}`)
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      const aFriendsAfter = await request(app.getHttpServer())
+        .get('/friends')
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      expect(aFriendsAfter.body).toHaveLength(0);
     });
   });
 

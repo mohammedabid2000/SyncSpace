@@ -7,6 +7,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
+import { FriendsModule } from './friends/friends.module.js';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { RealtimeModule } from './realtime/realtime.module.js';
     UsersModule,
     RoomsModule,
     RealtimeModule,
+    FriendsModule,
   ],
   controllers: [AppController],
   providers: [
