@@ -235,23 +235,38 @@ flowchart LR
 1. **The 4 Password Levels:** Suppose hackers steal a copy of a database's `users` table. Briefly explain why **(a)** plaintext is catastrophic, **(b)** unsalted SHA-256 is still easily broken, and **(c)** what **two** superpowers Argon2id has that stop GPU cracking and rainbow tables.
 
 answer:
+a: if passwords are leaked from my database, they are in a golden dish! for hackers and non hackers! they have plain text ready to be used.
+b: hackers can crack billions in one second (I did not really understand cracking what, a hash is one way, what will the hacker brute force to create or discover? the hashing key? or just finding a way back? How and what I am still confused), I understand also that two users having the same password will have the same hash without salt,
+c: I really need to understand I do not want to tell what I memorize. saying words like slow and 60ms without understand is not how I work
 
 2. **Same Password, Random Salt:** Alice and Bob both register with `"MySecret123"`. Will their `password_hash` values in `auth.users` match? And if Argon2id uses a random salt every time, how does `POST /auth/login` know which salt to use when Alice logs in tomorrow?
 
 answer:
+They will match only if we do not have salt on them
+salt is made of the username and user id I think that is how still my rout knows, it recreates the salt everytime
+
 
 3. **Login Security (2 Attacks):** Why is returning `"Email not found"` vs `"Wrong password"` dangerous? What should we return instead, AND what 3-line trick stops a hacker from using a **stopwatch** to tell real users from fake users?
 
 answer:
+we simply say wrong credintials always, and we always send a request to argon2id to verify the password even if the email is not correct.
+this way the hacker cannot know if an email exist or not even through time!
 
 4. **The Forged Wristband (JWT):** Alice decodes her JWT, edits `"role": "USER"` to `"role": "ADMIN"`, and sends it to `GET /auth/me`. **(a)** Can Alice read what's inside her JWT? **(b)** What happens when she sends the edited JWT, and *why*? **(c)** Because of `(a)`, what should we NEVER store inside a JWT?
 
 answer:
+a: She can read it. (But where is it stored? Is the JWT stored in her browser or what? you said in js memory! you mean frontend js memory or my fastify memory?)
+b: I have the valid JWT I compare it with hers and say that it is wrong. (But where is mine and where is hers?)
+c: This question made me certain that I understand nothing at all
 
 5. **15-Minute Expiry:** Why do we make Access JWTs expire in **15 minutes** instead of **30 days**? *(Use the concept of **stateless** in your explanation!)*
 
 answer:
+if a hacker found a valid JWT he will be using it to access our system the whole month. at least with 15min we minimize the window.
+stateless means that something is not to be stored forever statefully in a database.
 
 6. **Double Validation & DoS:** Yasser's React signup page already rejects passwords shorter than 8 characters. Why must our Fastify backend validate password length again — AND why do we also enforce a **maximum** password length (128 characters)?
 
 answer:
+because a hacker would bypass the frontend using curl and write what he wants.
+a hacker would send me dozens of 1mb long passwords or longer, and make my argon2id run over them for decades. my server falls with DoS
