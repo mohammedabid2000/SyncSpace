@@ -26,8 +26,12 @@ describe('RoomsService', () => {
       findUnique: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
     };
+    message: {
+      findMany: ReturnType<typeof vi.fn>;
+    };
     $transaction: ReturnType<typeof vi.fn>;
   };
+
 
   beforeEach(async () => {
     prisma = {
@@ -48,6 +52,9 @@ describe('RoomsService', () => {
       user: {
         findUnique: vi.fn(),
         create: vi.fn(),
+      },
+      message: {
+        findMany: vi.fn(),
       },
       $transaction: vi.fn(async (cb) => {
         if (typeof cb === 'function') {
@@ -213,4 +220,33 @@ describe('RoomsService', () => {
       expect(prisma.roomMember.delete).toHaveBeenCalledWith({ where: { id: 'mem-target' } });
     });
   });
+
+  describe('getRoomMessages', () => {
+    it('returns formatted messages for room', async () => {
+      const now = new Date();
+      prisma.message.findMany.mockResolvedValue([
+        {
+          id: 'msg-1',
+          content: 'Hello world',
+          createdAt: now,
+          sender: { username: 'alice', displayName: 'Alice' },
+        },
+      ]);
+
+      const res = await service.getRoomMessages('room-1');
+      expect(res).toEqual([
+        {
+          id: 'msg-1',
+          author: 'Alice',
+          text: 'Hello world',
+          sentAt: now.getTime(),
+          status: 'sent',
+        },
+      ]);
+      expect(prisma.message.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { roomId: 'room-1' } }),
+      );
+    });
+  });
 });
+

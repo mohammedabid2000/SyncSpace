@@ -3,6 +3,8 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { RoomWsAdapter } from '../src/realtime/ws.adapter.js';
+import { WebSocket } from 'ws';
 
 describe('App & Rooms (e2e)', () => {
   let app: INestApplication<App>;
@@ -13,8 +15,11 @@ describe('App & Rooms (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    await app.init();
+    app.useWebSocketAdapter(new RoomWsAdapter(app));
+    await app.listen(0);
   });
+
+
 
   it('/ (GET)', () => {
     return request(app.getHttpServer())
@@ -191,6 +196,134 @@ describe('App & Rooms (e2e)', () => {
         .delete(`/rooms/${roomId}`)
         .set('x-mock-user-id', ownerId)
         .expect(200);
+    });
+
+    it('fetches room chat history via GET /rooms/:id/messages', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/rooms')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'Chat Room',
+          isPrivate: false,
+        })
+        .expect(201);
+
+      const roomId = created.body.id;
+
+      const res = await request(app.getHttpServer())
+        .get(`/rooms/${roomId}/messages`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(Array.isArray(res.body)).toBe(true);
+    });
+  });
+
+  describe('Real-Time WebSocket Gateway (Phase 6)', () => {
+    it('manages real-time presence and chat broadcasting over WebSocket', async () => {
+      const address = app.getHttpServer().address();
+
+      const port = typeof address === 'object' && address ? address.port : 3000;
+      const roomId = 'ws-test-room-1';
+
+      const wsUrl = `ws://127.0.0.1:${port}/rooms/${roomId}`;
+
+      // Connect Client 1
+      const client1 = new WebSocket(wsUrl);
+      const c1Events: any[] = [];
+      client1.on('message', (data) => {
+        c1Events.push(JSON.parse(data.toString()));
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        client1.on('open', () => resolve());
+        client1.on('error', (err) => reject(err));
+      });
+
+      // Client 1 sends join
+      client1.send(
+        JSON.stringify({
+          kind: 'join',
+          participant: { name: 'Alice', online: true, role: 'host' },
+        }),
+      );
+
+      // Wait for presence event on Client 1
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (c1Events.some((e) => e.kind === 'presence')) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 20);
+      });
+
+      const presenceEvent = c1Events.find((e) => e.kind === 'presence');
+      expect(presenceEvent.participants).toHaveLength(1);
+      expect(presenceEvent.participants[0].name).toBe('Alice');
+
+      // Connect Client 2
+      const client2 = new WebSocket(wsUrl);
+      const c2Events: any[] = [];
+      client2.on('message', (data) => {
+        c2Events.push(JSON.parse(data.toString()));
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        client2.on('open', () => resolve());
+        client2.on('error', (err) => reject(err));
+      });
+
+      // Client 2 sends join
+      client2.send(
+        JSON.stringify({
+          kind: 'join',
+          participant: { name: 'Bob', online: true, role: 'spectator' },
+        }),
+      );
+
+      // Wait for Client 1 to receive Bob's join event
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (c1Events.some((e) => e.kind === 'join' && e.participant.name === 'Bob')) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 20);
+      });
+
+      // Send chat from Client 1
+      const uniqueMsgId = `msg-${Date.now()}`;
+      client1.send(
+        JSON.stringify({
+          kind: 'chat',
+          message: {
+            id: uniqueMsgId,
+            author: 'Alice',
+            text: 'Hello from Client 1!',
+            sentAt: Date.now(),
+          },
+        }),
+      );
+
+      // Wait for Client 2 to receive the chat message
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (c2Events.some((e) => e.kind === 'chat' && e.message.id === uniqueMsgId)) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 20);
+      });
+
+      const receivedChat = c2Events.find(
+        (e) => e.kind === 'chat' && e.message.id === uniqueMsgId,
+      );
+      expect(receivedChat.message.text).toBe('Hello from Client 1!');
+      expect(receivedChat.message.status).toBe('sent');
+
+      client1.close();
+      client2.close();
     });
   });
 

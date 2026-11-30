@@ -292,4 +292,29 @@ export class RoomsService {
       where: { id: target.id },
     });
   }
+
+  async getRoomMessages(roomId: string, limit = 50) {
+    const messages = await this.prisma.message.findMany({
+      where: { roomId },
+      include: {
+        sender: {
+          select: {
+            username: true,
+            displayName: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    });
+
+    return messages.map((m) => ({
+      id: m.id,
+      author: m.sender.displayName || m.sender.username,
+      text: m.content,
+      sentAt: m.createdAt.getTime(),
+      status: 'sent' as const,
+    }));
+  }
 }
+
