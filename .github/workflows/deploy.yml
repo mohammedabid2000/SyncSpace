@@ -2,14 +2,32 @@ name: CD Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
+    # Skip cleanly until the server secrets are configured in the repository.
+    env:
+      HAS_SERVER: ${{ secrets.VPS_HOST != '' }}
     steps:
+      - name: Server not configured
+        if: env.HAS_SERVER != 'true'
+        run: echo "VPS_HOST is not set; skipping deployment."
+
+      # Requires secrets VPS_HOST, VPS_USER, SSH_PRIVATE_KEY and VPS_APP_DIR
+      # (the clone of this repository on the server, with its own .env).
       - name: Deploy to VPS via SSH
+        if: env.HAS_SERVER == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -17,8 +35,11 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
           script: |
-            cd /path/to/SyncSpace
-            git pull origin main
-            docker compose down
-            docker compose up -d --build
-            docker system prune -f
+            set -e
+            cd "${{ secrets.VPS_APP_DIR }}"
+            git fetch origin main
+            git checkout main
+            git reset --hard origin/main
+            make up
+            make test
+            docker image prune -f
