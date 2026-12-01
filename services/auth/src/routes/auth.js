@@ -6,7 +6,7 @@ const publicUserSchema = {
     id: { type: 'string' },
     username: { type: 'string' },
     email: { type: 'string' },
-    desplayName: { type: ['string', 'null'] },
+    displayName: { type: ['string', 'null'] },
     globalRole: { type: 'string' },
     createdAt: { type: 'string' },
   },
@@ -95,9 +95,9 @@ export async function authRoutes(fastify) {
         response: {
           200: {
             type: 'object',
-            prperties: {
-              accessTocken: { type: 'string' },
-              tockenType: { type: 'string' },
+            properties: {
+              accessToken: { type: 'string' },
+              tokenType: { type: 'string' },
               expiresIn: { type: 'number' },
               user: publicUserSchema,
             },
@@ -121,7 +121,7 @@ export async function authRoutes(fastify) {
         `SELECT id, username, email, passwrod_hash, display_name, global_role, created_at
         FROM auth.users
         WHERE username = $1 OR email = Lower($1)
-        LIMIT 1`
+        LIMIT 1`,
         [rawLogin],
       );
 
@@ -133,15 +133,15 @@ export async function authRoutes(fastify) {
         return reply.code(401).send({ error: 'Invalid credentials' });
       }
 
-      const accessTocken = fastify.jwt.sign({
+      const accessToken = fastify.jwt.sign({
         sub: user.id,
         username: user.username,
         role: user.global_role,
       });
 
       return reply.code(200).send({
-        accessTocken,
-        tockenType: 'Bearer',
+        accessToken,
+        tokenType: 'Bearer',
         expiresIn: 900,
         user: toPublicUser(user),
       });
