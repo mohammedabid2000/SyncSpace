@@ -1,0 +1,21 @@
+filebeat.inputs:
+  # One JSON line per HTTPS request (log_format syncspace_json in Nginx).
+  - type: filestream
+    id: syncspace-nginx-access
+    paths:
+      - /var/log/syncspace/access.json
+    prospector.scanner.check_interval: 2s
+    fields:
+      log_type: nginx_access
+
+  # One JSON line per request ModSecurity blocked or flagged.
+  - type: filestream
+    id: syncspace-waf-audit
+    paths:
+      - /var/log/syncspace/modsec_audit.json
+    prospector.scanner.check_interval: 2s
+    fields:
+      log_type: waf_audit
+
+output.logstash:
+  hosts: ["logstash:5044"]
