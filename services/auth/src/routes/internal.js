@@ -9,7 +9,7 @@ export async function internalRoutes(fastify) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            tocken: { type: 'string', miniLength: 1 },
+            tocken: { type: 'string', minLength: 1 },
           },
         },
       },

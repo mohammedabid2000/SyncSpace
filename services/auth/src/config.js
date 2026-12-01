@@ -7,7 +7,9 @@ export function loadConfig() {
     throw new Error('Missing required environment variable: DATABASE_URL');
   }
 
-  if (!jwtSecret || jwtSecret.length < 32)
+  if (!jwtSecret || jwtSecret.length < 32) {
+    throw new Error('JWT_SECRET must be set and at least 32 characters long');
+  }
 
   return {
     nodeEnv: process.env.NODE_ENV ?? 'development',
