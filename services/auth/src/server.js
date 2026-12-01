@@ -8,7 +8,7 @@ async function start() {
 
   await db.initSchema();
 
-  const fastify = await buildApp({ db });
+  const fastify = await buildApp({ db, config });
 
   const shutdown = async (signal) => {
     fastify.log.info(`Received ${signal}, shutting down cleanly...`);
