@@ -16,8 +16,8 @@ export async function hashPassword(plainPassword) {
   return argon2.hash(plainPassword, ARGON2_OPTIONS);
 }
 
-export async function verifyPassword(storeHash, plainPassword) {
-  if (!storeHash) {
+export async function verifyPassword(storedHash, plainPassword) {
+  if (!storedHash) {
     const dummyHash = await dummyHashPromise;
     await argon2.verify(dummyHash, plainPassword);
     return false;
