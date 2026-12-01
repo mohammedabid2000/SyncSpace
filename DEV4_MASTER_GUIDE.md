@@ -495,7 +495,7 @@ flowchart LR
 - **Built:** Dockerized `services/auth` (`node:22-alpine`, non-root `USER node`), `pg.Pool` (max 10), isolated `auth` PostgreSQL schema (`auth.users`), Fastify + strict `ajv` validation + Swagger UI (`/docs`), `GET /health` (`SELECT 1`), graceful `SIGTERM`/`SIGINT` shutdown.
 - **Lessons:** `dev4_lessons/00_js_fastify_syntax_bootcamp.md`, `01_auth_service_foundation_theory.md`, `01_auth_service_foundation_practice.md`.
 
-### Task 2: Passwords, Register, Login & JWT *(Unblocks Frontend & Backend!)*
+### Task 2: Passwords, Register, Login & JWT *(Unblocks Frontend & Backend!)* *(DONE!)*
 - **Points Unlocked:** Mandatory Auth Core (p. 9) + Microservices REST contract
 - **Build:**
   - `src/security/hashing.js` (`argon2` password hashing + verification)
