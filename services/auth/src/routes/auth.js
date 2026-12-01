@@ -177,7 +177,7 @@ export async function authRoutes(fastify) {
 
       const user = result.rows[0];
       if (!user) {
-        return reply.code(401).send({ error: 'User account no longer exist' });
+        return reply.code(401).send({ error: 'User account no longer exists' });
       }
 
       return reply.code(200).send({ user: toPublicUser(user) });

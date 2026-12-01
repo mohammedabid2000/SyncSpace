@@ -20,7 +20,7 @@ export async function internalRoutes(fastify) {
       const token = request.body?.token ?? headerToken;
 
       if (!token) {
-        return reply.code(401).send({ valid: false, error: 'Misssing token' });
+        return reply.code(401).send({ valid: false, error: 'Missing token' });
       }
 
       try {
