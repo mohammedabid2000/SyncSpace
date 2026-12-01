@@ -24,9 +24,7 @@ export async function internalRoutes(fastify) {
       }
 
       try {
-        console.log("yayyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
         const payload = fastify.jwt.verify(token);
-        console.log("Naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaah");
         return reply.code(200).send({
           valid: true,
           userId: payload.sub,
@@ -34,7 +32,6 @@ export async function internalRoutes(fastify) {
           globalRole: payload.role,
         });
       } catch {
-        console.log("Heeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeh");
         return reply.code(401).send({ valid: false, error: 'Invalid or expired token' });
       }
     },

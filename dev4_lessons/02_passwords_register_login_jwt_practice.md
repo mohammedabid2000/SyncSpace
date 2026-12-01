@@ -771,15 +771,26 @@ curl -i -X POST http://localhost:4000/internal/verify \
 1. **The `fastify-plugin` (`fp`) Rule:** In `src/hooks/auth.js`, we wrapped `authPlugin` inside `export default fp(authPlugin)`. What would happen inside `src/routes/auth.js` (`preHandler: [fastify.authenticate]`) if we forgot `fp(...)`?
 
 answer:
+We did decorate authenticate inside fastify in the authPlugin
+but what is fp how we did wrapp authPlugin inside it I do not understand
 
 2. **The Order Trap in `app.js`:** In `src/app.js`, why MUST `await fastify.register(authPlugin, ...)` run **BEFORE** `await fastify.register(authRoutes)`?
 
 answer:
+I do not know why
 
 3. **Trace a Failed Login:** Suppose someone sends `POST /auth/login` with `{"username": "ghost", "password": "123"}`. Trace **which exact files & functions** run in order (start at `routes/auth.js`!), and explain why it takes ~55ms even though `"ghost"` isn't in PostgreSQL.
 
 answer:
+fastify.post('/auth/login')  the request passes the schema rules. then passes rawLogin check. we query the DB to get the users data and password_hash either by email or username. I do not know why you forgote to add the identifier also! we try verifying the password even if the user is not found we generate a tmp password hash for him. we take then the result if user not found or password is not valid we repy with 401 invalid credentials, else we reply with 200 and the users data with a JWT access token
 
 4. **Team Handoff:** Your teammate **aelbouss (Dev 3)** asks: *"When a browser sends a JWT to my NestJS backend to create a room, which exact URL and HTTP method do I call on your container to verify it, and what fields do you give me back?"*
 
 answer:
+you send me POST localhost:8443/internal/verify -> body: {JWT access token}
+I give you 200 with
+          valid: true,
+          userId: payload.sub,
+          username: payload.username,
+          globalRole: payload.role,
+or 401 'Invalid or expired token'
