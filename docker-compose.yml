@@ -1,7 +1,9 @@
 
 networks:
+  # No route in from the host and no route out to the internet; only the
+  # containers attached to it can reach Postgres.
   database:
-    # internal: true
+    internal: true
     driver: bridge
   frontend:
     driver: bridge
@@ -36,6 +38,14 @@ services:
       SERVER_NAME: localhost
       NGINX_ALWAYS_TLS_REDIRECT: "on"
       MODSEC_RULE_ENGINE: "On"
+      # Audit only blocked or failed requests, as one JSON line each, next to
+      # the access log so Filebeat ships both. Parts A, H and Z keep the
+      # client, request line and matched rules. Headers (B) and bodies
+      # (I, J, E) are left out so tokens, cookies and passwords never reach
+      # the disk or Elasticsearch.
+      MODSEC_AUDIT_LOG: /var/log/syncspace/modsec_audit.json
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG_PARTS: AHZ
       SSL_CERT_FILE: /etc/nginx/conf/server.crt
       SSL_CERT_KEY_FILE: /etc/nginx/conf/server.key
       SSL_OCSP_STAPLING: "off"
@@ -47,7 +57,7 @@ services:
       frontend:
         condition: service_healthy
       backend:
-        condition: service_started
+        condition: service_healthy
     networks:
       - frontend
       - backend
@@ -69,8 +79,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in your environment file}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"
     networks:
       - database
     healthcheck:
@@ -111,7 +119,7 @@ services:
     networks:
       - backend
     ports:
-      - "8200:8200"
+      - "127.0.0.1:8200:8200"
 
   # ---------- ELASTICSEARCH ----------
   elasticsearch:
@@ -121,7 +129,6 @@ services:
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=true
-      - ELASTIC_USER=$(ELASTIC_USER)
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme_elastic_password}
       - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
     volumes:
@@ -144,6 +151,7 @@ services:
       LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
     volumes:
       - ./infra/elk/logstash/init.cjs:/usr/local/bin/logstash-init.cjs:ro
+      - ./infra/elk/elasticsearch/ilm-policy.json:/usr/local/share/ilm-policy.json:ro
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -233,7 +241,7 @@ services:
     networks:
       - backend
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
 
   # ---------- GRAFANA ----------
   grafana:
@@ -250,7 +258,7 @@ services:
     networks:
       - backend
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     depends_on:
       - prometheus
 
@@ -283,12 +291,36 @@ services:
       - backend
 
   # ---------- BACKEND ----------
+  # One-off job: apply pending Prisma migrations, then exit 0. Uses the
+  # backend's build stage, which still has the Prisma CLI.
+  backend-migrate:
+    build:
+      context: ./services/backend
+      target: builder
+    restart: "no"
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+
   backend:
     build: ./services/backend
     container_name: syncspace-backend
     depends_on:
       postgres:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/test"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     environment:
       NODE_ENV: production

@@ -64,7 +64,8 @@ Room lifecycle :
 **Three Docker networks** (`docker-compose.yml`):
 - `frontend`: nginx and frontend only.
 - `backend`: nginx, backend, Vault, the ELK containers and monitoring.
-- `database`: meant to be `internal: true`, so it has no route out at all. Only `postgres`, `backend` and `postgres-exporter` are on it. Nginx can't reach the database, because it shares no network with it.
+- `database`: `internal: true`, so it has no route in from the host and no route out to the internet. Only `postgres`, `backend`, `backend-migrate` and `postgres-exporter` are on it. Nginx can't reach the database, because it shares no network with it.
+- `docker-api`: `internal: true`, only the orchestrator and the Docker socket proxy.
 
 Inside a network, containers find each other by service name: `http://backend:3000` and `postgres:5432` are resolved by Docker's DNS.
 
@@ -154,38 +155,26 @@ nginx ─writes→ access.json ─(shared volume, read-only)→ filebeat ─TCP 
    Both use the `elastic` superuser so the long-running services don't need it.
 5. **Kibana** reads from Elasticsearch. Log in as `elastic` and search with KQL, for example `nginx.status: 403` to list everything the WAF blocked.
 
-What's missing: backend logs, WAF audit logs and log retention aren't collected yet (see `docs/kibana.md`).
+The ModSecurity audit log goes through the same pipeline into `syncspace-waf-audit-*`, and both index patterns are deleted after 30 days (see `docs/kibana.md`). Backend application logs aren't collected yet.
 
 ---
 
-## 5. What to do next (DevOps), in priority order
+## 5. DevOps status
 
-**P0: unblock the teammates**
-1. Rebuild the stack with `make up` and check that `make test` passes.
-2. **Add general gateway routes.** Today only `location = /api/test` exists, and every other `/api/*` URL goes to the frontend. Add:
-   - `location /api/` → `http://backend:3000/` (agree with Dev 3 whether NestJS uses `setGlobalPrefix('api')`);
-   - `location /ws/` → the WebSocket service, with the upgrade headers.
-3. **Neko networking and Docker socket hardening.**
-   - Don't mount `docker.sock` into the orchestrator directly. Put `tecnativa/docker-socket-proxy` in between and allow only the container create, start, stop and remove endpoints. Mounting the raw socket is effectively root on the host.
-   - Put the Neko containers on their own network, with memory and CPU limits and `no-new-privileges`.
-   - Plan the UDP port range per room, an Nginx route for each room's signalling, and a TURN server.
+Details: [networking](docs/networking.md) · [security](docs/security.md) · [deployment](docs/deployment.md) · [troubleshooting](docs/troubleshooting.md) · [Kibana](docs/kibana.md)
 
-   Plan this with Dev 2 (the `neko-engine` branch).
-4. **Backend healthcheck.** Nginx waits on `backend: service_started`. Add a healthcheck on `/test` and switch the condition to `service_healthy`.
-5. **Database migrations on startup.** The backend image must run `npx prisma migrate deploy` before `node dist/main.js`, or a fresh database has no tables.
+**Done**
+- One-command deploy (`make`), with healthchecks and a safe start order. Database migrations run automatically (`backend-migrate`).
+- HTTPS gateway with an HTTP → HTTPS redirect, and a ModSecurity + OWASP CRS WAF that blocks requests.
+- Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
+- Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
+- Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
+- ELK: Nginx access log and WAF audit log → Filebeat → Logstash → Elasticsearch → Kibana, with least-privilege accounts, no secrets in the logs, and 30-day retention.
+- CI: Compose validation, build and unit tests for the frontend, backend and orchestrator, Docker image builds, Trivy scan. CD over SSH, skipped until the server secrets exist.
 
-**P1: security and correctness fixes in the current compose file**
-
-6. Vault, Prometheus and Grafana are published on **all network interfaces**. Bind them to `127.0.0.1` or don't publish them.
-7. Vault runs in **dev mode**: data is lost on restart and the root token is `root`. Work with Dev 4 to move it to server mode with file storage, an init/unseal script, and one policy and AppRole per service.
-8. `ELASTIC_USER=$(ELASTIC_USER)` in compose is Makefile syntax, so Compose passes it through literally. Remove it.
-9. Prometheus scrapes an `nginx-exporter` that doesn't exist, and `./infra/grafana/dashboards` doesn't exist either. Either finish monitoring (it's a separate DevOps module in the subject) or remove those services.
-10. `client_max_body_size 0` means uploads have no size limit, which is risky because the WAF has to inspect bodies. Set something like `10m` for avatars.
-11. `postgres-exporter` logs in as the database superuser. Give it a read-only `pg_monitor` role.
-
-**P2: finish the logging and CI/CD bonus work**
-
-12. Collect **ModSecurity audit logs** (the "audit security events" promise in the spec) and **backend JSON logs**. Write them to a shared volume the same way Nginx does, and add a Filebeat input and a Logstash pipeline for each.
-13. Apply `infra/elk/elasticsearch/ilm-policy.json`. Right now nothing loads it, and Logstash has `ilm_enabled => false`. Also export a Kibana dashboard as `.ndjson` and import it from `kibana-init`.
-14. CI only builds the frontend. Add the backend build and a `docker compose build`. `deploy.yml` still has the placeholder path `/path/to/SyncSpace`.
-15. `docs/networking.md`, `security.md`, `deployment.md` and `troubleshooting.md` are **empty**. The evaluation asks each member to explain their own part.
+**Still open**
+- Vault: move from dev mode to server mode, and have the services read their secrets from it (with Dev 4).
+- Auth service (`auth` branch): add it to compose and route `/api/auth/` once it is merged. Agree with Dev 3 and Dev 4 which service owns the `users` tables.
+- Neko on a server: firewall for the UDP range, TURN server, container resource limits (with Dev 2).
+- Backend application logs → ELK; a saved Kibana dashboard.
+- `postgres-exporter` read-only role; finish or drop Prometheus/Grafana (not part of the 19-point plan).

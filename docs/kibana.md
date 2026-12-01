@@ -50,6 +50,28 @@ On startup, `kibana-init` checks or sets the Kibana service password, and `logst
 - **Discover is empty.** Select `syncspace-nginx-access-*`, verify the `@timestamp` field and time range, then generate a fresh request and refresh Discover.
 - **Still missing.** Run `make logs SERVICES=nginx` to confirm the gateway logged the request, then `make logs SERVICES="filebeat logstash"` to check the handoff. Use `Ctrl-C` to stop following logs.
 
-The current pipeline collects Nginx HTTPS access logs. WAF audit logs, log retention, and archives are separate work. `make down` keeps the volumes, while `docker compose down -v` removes them, including the indexed logs.
+## WAF audit events
+
+ModSecurity writes one JSON line for each request it blocks to `/var/log/syncspace/modsec_audit.json`. Filebeat ships it with the access log, and Logstash indexes it as `syncspace-waf-audit-YYYY.MM.dd`.
+
+1. Trigger a block: `curl -ks "https://localhost:8443/?q=<script>alert(1)</script>"` (expect 403).
+2. Create a data view **SyncSpace WAF audit** with the index pattern `syncspace-waf-audit-*` and the timestamp `@timestamp`.
+3. Useful searches:
+
+   ```text
+   waf.transaction.messages.message : "SQL Injection"
+   waf.transaction.messages.details.ruleId : 941100
+   waf.transaction.request.uri : /api/*
+   ```
+
+   Add `waf.transaction.client_ip`, `waf.transaction.request.uri` and `waf.transaction.messages.message` as columns.
+
+Records hold the client, the request line, the status and the matched rules, but no headers or bodies (see [security.md](security.md#audit-log)).
+
+## Retention
+
+Both index patterns use the `syncspace-logs` lifecycle policy, which deletes each daily index 30 days after it is created. Check it with `GET syncspace-*/_ilm/explain` in Dev Tools.
+
+`make down` keeps the volumes, while `make re` or `docker compose down -v` removes them, including the indexed logs.
 
 [Elastic Discover guide](https://www.elastic.co/guide/en/kibana/8.11/discover.html)
