@@ -1,0 +1,150 @@
+import { hashPassword, verifyPassword } from '../security/hashing.js'
+
+const publicUserSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    username: { type: 'string' },
+    email: { type: 'string' },
+    desplayName: { type: ['string', 'null'] },
+    globalRole: { type: 'string' },
+    createdAt: { type: 'string' },
+  },
+};
+
+function toPublicUser(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    displayName: row.display_name,
+    globalRole: row.global_role,
+    createdAt: row.created_at,
+  };
+}
+
+export async function authRoutes(fastify) {
+  fastify.post(
+    '/auth/register',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Create a new SyncSpace account',
+        body: {
+          type: 'object',
+          required: ['username', 'email', 'password'],
+          additionalProperties: false,
+          properties: {
+            username: { type: 'string', minLength: 3, maxLength: 32, pattern:'^[a-zA-Z0-9_]+$' },
+            email: { type: 'string', format: 'email', maxLength: 255 },
+            password: { type: 'string', minLength: 8, maxLength: 128 },
+            displayName: { type: 'string', minLength: 1, maxLength: 100 },
+          },
+        },
+        response: {
+          201: {
+            type: 'object',
+            properties: {
+              user: publicUserSchema,
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const username = request.body.username.trim();
+      const email = request.body.email.trim().toLowerCase();
+      const displayName = request.body.displayName?.trim() || username;
+
+      const passwordHash = await hashPassword(request.body.password);
+
+      try {
+        const result = await fastify.db.query(
+          `INSERT INTO auth.users (username, email, password_hash, display_name)
+          VALUES ($1, $2, $3, $4)
+          RETURNING id, username, email, display_name, global_role, created_at`,
+          [username, email, passwordHash, displayName],
+        );
+        return reply.code(201).send({ user: toPublicUser(result.rows[0]) });
+      } catch (err) {
+        if (err.code === '23505') {
+          return reply.code(409).send({ error: 'Username or email already exists' });
+        }
+        throw err;
+      }
+    },
+  );
+
+  fastify.post(
+    '/auth/login',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Login with username or email and receive a 15-minute Access JWT',
+        body: {
+          type: 'object',
+          required: ['password'],
+          additionalProperties: false,
+          properties: {
+            username: { type: 'string', minLength: 1, maxLength: 255 },
+            email: { type: 'string', minLength: 1, maxLength: 255 },
+            identifier: { type: 'string', minLength: 1, maxLength: 255 },
+            password: { type: 'string', minLength: 1, maxLength: 128 },
+          },
+        },
+        response: {
+          200: {
+            type: 'object',
+            prperties: {
+              accessTocken: { type: 'string' },
+              tockenType: { type: 'string' },
+              expiresIn: { type: 'number' },
+              user: publicUserSchema,
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const rawLogin = (
+        request.body.identifier ??
+        request.body.username ??
+        request.body.email ??
+        ''
+      ).trim();
+
+      if (!rawLogin) {
+        return reply.code(400).send({ error: 'Please provide username or email' });
+      }
+
+      const result = await fastify.db.query(
+        `SELECT id, username, email, passwrod_hash, display_name, global_role, created_at
+        FROM auth.users
+        WHERE username = $1 OR email = Lower($1)
+        LIMIT 1`
+        [rawLogin],
+      );
+
+      const user = result.rows[0];
+
+      const isValid = await verifyPassword(user?.password_hash ?? null, request.body.password);
+
+      if (!user || !isValid) {
+        return reply.code(401).send({ error: 'Invalid credentials' });
+      }
+
+      const accessTocken = fastify.jwt.sign({
+        sub: user.id,
+        username: user.username,
+        role: user.global_role,
+      });
+
+      return reply.code(200).send({
+        accessTocken,
+        tockenType: 'Bearer',
+        expiresIn: 900,
+        user: toPublicUser(user),
+      });
+    },
+  );
+}
