@@ -7,6 +7,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# Gateway paths baked into the bundle at build time (Vite reads VITE_* then)
+ARG VITE_API_URL=/api
+ARG VITE_REALTIME_URL=/ws
+ENV VITE_API_URL=$VITE_API_URL VITE_REALTIME_URL=$VITE_REALTIME_URL
+
 # Copy the rest of the code and build it (creates /app/dist)
 COPY . .
 RUN npm run build

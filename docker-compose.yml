@@ -7,6 +7,10 @@ networks:
     driver: bridge
   backend:
     driver: bridge
+  # Only the orchestrator and the Docker socket proxy; no route out.
+  docker-api:
+    internal: true
+    driver: bridge
 
 volumes:
   postgres_data:
@@ -298,7 +302,11 @@ services:
 
   # Production Vite build served by the frontend's own Nginx on port 3000.
   frontend:
-    build: ./services/frontend
+    build:
+      context: ./services/frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_REALTIME_URL: ${VITE_REALTIME_URL:-/ws}
     container_name: syncspace-frontend
     restart: unless-stopped
     ports:
@@ -312,18 +320,48 @@ services:
       retries: 5
       start_period: 10s
 
-  # neko containers are created by this service through the host docker daemon.
+  # Only this proxy touches the Docker socket. It allows the container
+  # endpoints the orchestrator uses (ping, list, create, start, stop, remove)
+  # and refuses images, volumes, networks, exec, swarm and system calls.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    container_name: syncspace-docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      EXEC: 0
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      INFO: 0
+    volumes:
+      # Rootless Docker keeps its socket under /run/user/<uid>/; the Makefile
+      # sets DOCKER_SOCKET from the active Docker context.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+
+  # Neko containers are created by this service through the socket proxy.
   orchestrator:
     build: ./services/orchestrator
     container_name: syncspace-orchestrator
     restart: unless-stopped
     environment:
       PORT: 3100
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
       ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
       NEKO_WEBRTC_NAT1TO1: ${NEKO_WEBRTC_NAT1TO1:-127.0.0.1}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - docker-socket-proxy
     ports:
       - "127.0.0.1:3100:3100"
     networks:
       - backend
+      - docker-api
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3100/docker/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
