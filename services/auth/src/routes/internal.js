@@ -9,15 +9,15 @@ export async function internalRoutes(fastify) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            tocken: { type: 'string', minLength: 1 },
+            token: { type: 'string', minLength: 1 },
           },
         },
       },
     },
     async (request, reply) => {
       const authHeader = request.headers.authorization;
-      const headerTocken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-      const token = request.body?.token ?? headerTocken;
+      const headerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      const token = request.body?.token ?? headerToken;
 
       if (!token) {
         return reply.code(401).send({ valid: false, error: 'Misssing token' });
