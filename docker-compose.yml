@@ -1,7 +1,7 @@
 
 networks:
   database:
-    internal: true
+    # internal: true
     driver: bridge
   frontend:
     driver: bridge

@@ -1,7 +1,7 @@
 # Prefer local configuration; fall back to the local development example.
 ENV_FILE ?= $(if $(wildcard .env),.env,.env.example)
 COMPOSE = docker compose --env-file $(ENV_FILE)
-SERVICES ?= frontend nginx postgres backend elasticsearch logstash kibana filebeat
+SERVICES ?= frontend nginx postgres backend elasticsearch logstash kibana filebeat prometheus 
 HTTP_URL ?= http://localhost:8080
 HTTPS_URL ?= https://localhost:8443
 
