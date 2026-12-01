@@ -147,4 +147,39 @@ export async function authRoutes(fastify) {
       });
     },
   );
+
+  fastify.get(
+    '/auth/me',
+    {
+      prehandler: [fastify.authenticate],
+      schema: {
+        tags: ['Auth'],
+        summary: 'Return the currently authenticated user profile',
+        security: [{ bearerAuth: [] }],
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              user: publicUserSchema,
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const result = await fastify.db.query(
+        `SELECT id, username, email, display_name, global_role, created_at
+        FROM auth.users
+        WHERE id = $1`
+        [request.user.sub],
+      );
+
+      const user = result.rows[0];
+      if (!user) {
+        return reply.code(401).send({ error: 'User account no longer exist' });
+      }
+
+      return reply.code(200).send({ user: toPublicUser(user) });
+    },
+  );
 }
