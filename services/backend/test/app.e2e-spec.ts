@@ -3,6 +3,9 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { RoomWsAdapter } from '../src/realtime/ws.adapter.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { WebSocket } from 'ws';
 
 describe('App & Rooms (e2e)', () => {
   let app: INestApplication<App>;
@@ -13,8 +16,11 @@ describe('App & Rooms (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
-    await app.init();
+    app.useWebSocketAdapter(new RoomWsAdapter(app));
+    await app.listen(0);
   });
+
+
 
   it('/ (GET)', () => {
     return request(app.getHttpServer())
@@ -191,6 +197,427 @@ describe('App & Rooms (e2e)', () => {
         .delete(`/rooms/${roomId}`)
         .set('x-mock-user-id', ownerId)
         .expect(200);
+    });
+
+    it('fetches room chat history via GET /rooms/:id/messages', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/rooms')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'Chat Room',
+          isPrivate: false,
+        })
+        .expect(201);
+
+      const roomId = created.body.id;
+
+      const res = await request(app.getHttpServer())
+        .get(`/rooms/${roomId}/messages`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(Array.isArray(res.body)).toBe(true);
+    });
+  });
+
+  describe('Real-Time WebSocket Gateway (Phase 6)', () => {
+    it('manages real-time presence and chat broadcasting over WebSocket', async () => {
+      const address = app.getHttpServer().address();
+
+      const port = typeof address === 'object' && address ? address.port : 3000;
+      const roomId = 'ws-test-room-1';
+
+      const wsUrl = `ws://127.0.0.1:${port}/rooms/${roomId}`;
+
+      // Connect Client 1
+      const client1 = new WebSocket(wsUrl);
+      const c1Events: any[] = [];
+      client1.on('message', (data) => {
+        c1Events.push(JSON.parse(data.toString()));
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        client1.on('open', () => resolve());
+        client1.on('error', (err) => reject(err));
+      });
+
+      // Client 1 sends join
+      client1.send(
+        JSON.stringify({
+          kind: 'join',
+          participant: { name: 'Alice', online: true, role: 'host' },
+        }),
+      );
+
+      // Wait for presence event on Client 1
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (c1Events.some((e) => e.kind === 'presence')) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 20);
+      });
+
+      const presenceEvent = c1Events.find((e) => e.kind === 'presence');
+      expect(presenceEvent.participants).toHaveLength(1);
+      expect(presenceEvent.participants[0].name).toBe('Alice');
+
+      // Connect Client 2
+      const client2 = new WebSocket(wsUrl);
+      const c2Events: any[] = [];
+      client2.on('message', (data) => {
+        c2Events.push(JSON.parse(data.toString()));
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        client2.on('open', () => resolve());
+        client2.on('error', (err) => reject(err));
+      });
+
+      // Client 2 sends join
+      client2.send(
+        JSON.stringify({
+          kind: 'join',
+          participant: { name: 'Bob', online: true, role: 'spectator' },
+        }),
+      );
+
+      // Wait for Client 1 to receive Bob's join event
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (c1Events.some((e) => e.kind === 'join' && e.participant.name === 'Bob')) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 20);
+      });
+
+      // Send chat from Client 1
+      const uniqueMsgId = `msg-${Date.now()}`;
+      client1.send(
+        JSON.stringify({
+          kind: 'chat',
+          message: {
+            id: uniqueMsgId,
+            author: 'Alice',
+            text: 'Hello from Client 1!',
+            sentAt: Date.now(),
+          },
+        }),
+      );
+
+      // Wait for Client 2 to receive the chat message
+      await new Promise<void>((resolve) => {
+        const interval = setInterval(() => {
+          if (c2Events.some((e) => e.kind === 'chat' && e.message.id === uniqueMsgId)) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 20);
+      });
+
+      const receivedChat = c2Events.find(
+        (e) => e.kind === 'chat' && e.message.id === uniqueMsgId,
+      );
+      expect(receivedChat.message.text).toBe('Hello from Client 1!');
+      expect(receivedChat.message.status).toBe('sent');
+
+      client1.close();
+      client2.close();
+    });
+  });
+
+  describe('/friends (Phase 7 Friendships & Social)', () => {
+    const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+
+    beforeEach(async () => {
+      // Ensure User A and User B exist in database
+      const prisma = app.get(PrismaService);
+      await prisma.friendship.deleteMany({
+        where: {
+          OR: [
+            { requesterId: userA },
+            { addresseeId: userA },
+            { requesterId: userB },
+            { addresseeId: userB },
+          ],
+        },
+      });
+      await prisma.user.deleteMany({
+        where: {
+          OR: [
+            { id: userA },
+            { id: userB },
+            { username: 'user_a_friend' },
+            { username: 'user_b_friend' },
+            { email: 'user_a@syncspace.local' },
+            { email: 'user_b@syncspace.local' },
+          ],
+        },
+      });
+      await prisma.user.create({
+        data: {
+          id: userA,
+          username: 'user_a_friend',
+          email: 'user_a@syncspace.local',
+          displayName: 'User A',
+        },
+      });
+      await prisma.user.create({
+        data: {
+          id: userB,
+          username: 'user_b_friend',
+          email: 'user_b@syncspace.local',
+          displayName: 'User B',
+        },
+      });
+    });
+
+
+    it('completes the full friendship lifecycle: request, accept, view, and unfriend', async () => {
+      // 1. User A sends request to User B
+      const requestRes = await request(app.getHttpServer())
+        .post('/friends/request')
+        .set('x-mock-user-id', userA)
+        .send({ targetUserId: userB });
+
+      if (requestRes.status !== 201) {
+        console.error('Request failed with body:', requestRes.body);
+      }
+      expect(requestRes.status).toBe(201);
+
+
+      const friendshipId = requestRes.body.id;
+      expect(friendshipId).toBeDefined();
+
+      // 2. User B checks pending requests
+      const bRequests = await request(app.getHttpServer())
+        .get('/friends/requests')
+        .set('x-mock-user-id', userB)
+        .expect(200);
+
+      expect(bRequests.body.incoming).toHaveLength(1);
+      expect(bRequests.body.incoming[0].id).toBe(friendshipId);
+
+      // 3. User A cannot self-accept
+      await request(app.getHttpServer())
+        .patch(`/friends/${friendshipId}/accept`)
+        .set('x-mock-user-id', userA)
+        .expect(403);
+
+      // 4. User B accepts
+      await request(app.getHttpServer())
+        .patch(`/friends/${friendshipId}/accept`)
+        .set('x-mock-user-id', userB)
+        .expect(200);
+
+      // 5. Both users see each other on /friends
+      const aFriends = await request(app.getHttpServer())
+        .get('/friends')
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      expect(aFriends.body).toHaveLength(1);
+      expect(aFriends.body[0].user.id).toBe(userB);
+
+      const bFriends = await request(app.getHttpServer())
+        .get('/friends')
+        .set('x-mock-user-id', userB)
+        .expect(200);
+
+      expect(bFriends.body).toHaveLength(1);
+      expect(bFriends.body[0].user.id).toBe(userA);
+
+      // 6. User search
+      const searchRes = await request(app.getHttpServer())
+        .get('/friends/search?q=user_b_friend')
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      expect(searchRes.body).toHaveLength(1);
+      expect(searchRes.body[0].username).toBe('user_b_friend');
+
+
+      // 7. Unfriend
+      await request(app.getHttpServer())
+        .delete(`/friends/${friendshipId}`)
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      const aFriendsAfter = await request(app.getHttpServer())
+        .get('/friends')
+        .set('x-mock-user-id', userA)
+        .expect(200);
+
+      expect(aFriendsAfter.body).toHaveLength(0);
+    });
+  });
+
+  describe('/workspaces (Phase 9 Workspaces & Invites)', () => {
+    const ownerId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const memberId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+    beforeEach(async () => {
+      const prisma = app.get(PrismaService);
+      // Clean up workspaces, rooms, users
+      await prisma.room.deleteMany({
+        where: {
+          OR: [
+            { workspace: { ownerId } },
+            { workspace: { ownerId: memberId } },
+          ],
+        },
+      });
+      await prisma.workspace.deleteMany({
+        where: {
+          OR: [
+            { ownerId },
+            { ownerId: memberId },
+            { slug: 'e2e-workspace' },
+            { slug: 'updated-workspace' },
+          ],
+        },
+      });
+      await prisma.user.deleteMany({
+        where: {
+          OR: [
+            { id: ownerId },
+            { id: memberId },
+            { username: 'owner_ws' },
+            { username: 'member_ws' },
+            { email: 'owner_ws@syncspace.local' },
+            { email: 'member_ws@syncspace.local' },
+          ],
+        },
+      });
+
+      await prisma.user.create({
+        data: {
+          id: ownerId,
+          username: 'owner_ws',
+          email: 'owner_ws@syncspace.local',
+          displayName: 'Workspace Owner',
+        },
+      });
+      await prisma.user.create({
+        data: {
+          id: memberId,
+          username: 'member_ws',
+          email: 'member_ws@syncspace.local',
+          displayName: 'Workspace Member',
+        },
+      });
+    });
+
+    it('completes full workspace lifecycle: create, list, find by slug, create room in ws, update, delete', async () => {
+      // 1. Create workspace with custom slug
+      const createRes = await request(app.getHttpServer())
+        .post('/workspaces')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'E2E Workspace',
+          slug: 'e2e-workspace',
+          description: 'A test workspace',
+        })
+        .expect(201);
+
+      const wsId = createRes.body.id;
+      expect(wsId).toBeDefined();
+      expect(createRes.body.slug).toBe('e2e-workspace');
+
+      // 2. Duplicate slug throws 409 Conflict
+      await request(app.getHttpServer())
+        .post('/workspaces')
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'E2E Workspace 2',
+          slug: 'e2e-workspace',
+        })
+        .expect(409);
+
+      // 3. List workspaces for owner
+      const listRes = await request(app.getHttpServer())
+        .get('/workspaces')
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(listRes.body).toHaveLength(1);
+      expect(listRes.body[0].id).toBe(wsId);
+
+      // 4. Find workspace by slug
+      const slugRes = await request(app.getHttpServer())
+        .get('/workspaces/e2e-workspace')
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(slugRes.body.id).toBe(wsId);
+      expect(slugRes.body.owner.id).toBe(ownerId);
+
+      // 5. Create room inside workspace
+      const roomRes = await request(app.getHttpServer())
+        .post(`/workspaces/${wsId}/rooms`)
+        .set('x-mock-user-id', ownerId)
+        .send({
+          name: 'General Discussion',
+          isPrivate: false,
+        })
+        .expect(201);
+
+      expect(roomRes.body.workspaceId).toBe(wsId);
+
+      // 6. List workspace rooms
+      const wsRooms = await request(app.getHttpServer())
+        .get(`/workspaces/${wsId}/rooms`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(wsRooms.body).toHaveLength(1);
+      expect(wsRooms.body[0].name).toBe('General Discussion');
+
+      // 7. Get invite link
+      const inviteRes = await request(app.getHttpServer())
+        .get(`/workspaces/e2e-workspace/invite`)
+        .set('x-mock-user-id', ownerId)
+        .expect(200);
+
+      expect(inviteRes.body.inviteUrl).toBe('/w/e2e-workspace');
+
+      // 8. Non-owner cannot update or delete workspace (403 Forbidden)
+      await request(app.getHttpServer())
+        .patch(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', memberId)
+        .send({ name: 'Hacked' })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .delete(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', memberId)
+        .expect(403);
+
+      // 9. Owner updates workspace
+      const updateRes = await request(app.getHttpServer())
+        .patch(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', ownerId)
+        .send({ name: 'Updated Workspace', slug: 'updated-workspace' })
+        .expect(200);
+
+      expect(updateRes.body.name).toBe('Updated Workspace');
+      expect(updateRes.body.slug).toBe('updated-workspace');
+
+      // 10. Owner deletes workspace
+      await request(app.getHttpServer())
+        .delete(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', ownerId)
+        .expect(204);
+
+      // 11. Verify workspace is deleted (404)
+      await request(app.getHttpServer())
+        .get(`/workspaces/${wsId}`)
+        .set('x-mock-user-id', ownerId)
+        .expect(404);
     });
   });
 

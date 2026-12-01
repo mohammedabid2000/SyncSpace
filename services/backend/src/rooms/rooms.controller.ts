@@ -43,6 +43,11 @@ export class RoomsController {
     return this.roomsService.findOne(id);
   }
 
+  @Get(':id/messages')
+  async getMessages(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.roomsService.getRoomMessages(id);
+  }
+
   @Patch(':id')
   @Roles(RoomRole.OWNER)
   async update(
