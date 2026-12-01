@@ -21,7 +21,7 @@ export async function buildApp({ db, config, logger = true }) {
 
   await fastify.register(cors, {
     origin: config.corsOrigin,
-    credintials: true,
+    credentials: true,
   });
 
   await fastify.register(swagger, {

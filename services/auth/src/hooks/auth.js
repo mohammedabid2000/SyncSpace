@@ -13,9 +13,9 @@ async function authPlugin(fastify, { jwtSecret }) {
     },
   });
 
-  fastify.decorate('authenticate', async (Request, reply) => {
+  fastify.decorate('authenticate', async (request, reply) => {
     try {
-      await requestAnimationFrame.jwtVerify();
+      await request.jwtVerify();
     } catch {
       return reply.code(401).send({ error: 'Invalid or expired access token' });
     }

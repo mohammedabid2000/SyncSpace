@@ -118,7 +118,7 @@ export async function authRoutes(fastify) {
       }
 
       const result = await fastify.db.query(
-        `SELECT id, username, email, passwrod_hash, display_name, global_role, created_at
+        `SELECT id, username, email, password_hash, display_name, global_role, created_at
         FROM auth.users
         WHERE username = $1 OR email = Lower($1)
         LIMIT 1`,
@@ -151,7 +151,7 @@ export async function authRoutes(fastify) {
   fastify.get(
     '/auth/me',
     {
-      prehandler: [fastify.authenticate],
+      preHandler: [fastify.authenticate],
       schema: {
         tags: ['Auth'],
         summary: 'Return the currently authenticated user profile',
@@ -166,11 +166,12 @@ export async function authRoutes(fastify) {
         },
       },
     },
+
     async (request, reply) => {
       const result = await fastify.db.query(
         `SELECT id, username, email, display_name, global_role, created_at
         FROM auth.users
-        WHERE id = $1`
+        WHERE id = $1`,
         [request.user.sub],
       );
 
