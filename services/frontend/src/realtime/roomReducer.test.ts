@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import {
+  CURSOR_TTL_MS,
+  canControlBrowser,
+  canGrantControl,
+  initialRoomState,
+  myRole,
+  roomReducer,
+  typingNames,
+} from "./roomReducer";
+import type { RoomState } from "./roomReducer";
+import type { Participant } from "../data/types";
+
+const me: Participant = { name: "Yasser", online: true, role: "host" };
+const lina: Participant = { name: "Lina", online: true, role: "spectator" };
+
+const start = (): RoomState => initialRoomState(me);
+
+describe("messages", () => {
+  it("shows our own message immediately, as pending", () => {
+    const state = roomReducer(start(), {
+      type: "send",
+      message: { id: "m1", author: "Yasser", text: "hi", sentAt: 10, status: "pending" },
+    });
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].status).toBe("pending");
+  });
+
+  it("does not duplicate a message when the echo comes back", () => {
+    let state = roomReducer(start(), {
+      type: "send",
+      message: { id: "m1", author: "Yasser", text: "hi", sentAt: 10, status: "pending" },
+    });
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "chat", message: { id: "m1", author: "Yasser", text: "hi", sentAt: 10 } },
+    });
+
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].status).toBe("sent");
+  });
+
+  it("orders by time, however the messages arrive", () => {
+    let state = start();
+    for (const [id, sentAt] of [["c", 30], ["a", 10], ["b", 20]] as const) {
+      state = roomReducer(state, {
+        type: "event",
+        event: { kind: "chat", message: { id, author: "Lina", text: id, sentAt } },
+      });
+    }
+    expect(state.messages.map((message) => message.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("breaks ties by id, so every peer reaches the same order", () => {
+    let state = start();
+    for (const id of ["z", "m", "a"]) {
+      state = roomReducer(state, {
+        type: "event",
+        event: { kind: "chat", message: { id, author: "Lina", text: id, sentAt: 100 } },
+      });
+    }
+    expect(state.messages.map((message) => message.id)).toEqual(["a", "m", "z"]);
+  });
+
+  it("marks a message failed, then recoverable by re-sending under the same id", () => {
+    let state = roomReducer(start(), {
+      type: "send",
+      message: { id: "m1", author: "Yasser", text: "hi", sentAt: 10, status: "pending" },
+    });
+    state = roomReducer(state, { type: "failed", id: "m1" });
+    expect(state.messages[0].status).toBe("failed");
+
+    state = roomReducer(state, { type: "delivered", id: "m1" });
+    expect(state.messages[0].status).toBe("sent");
+    expect(state.messages).toHaveLength(1);
+  });
+});
+
+describe("participants", () => {
+  it("adds someone who joins", () => {
+    const state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
+    expect(state.participants.map((person) => person.name)).toEqual(["Yasser", "Lina"]);
+  });
+
+  it("does not add the same person twice when they re-announce", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
+    state = roomReducer(state, { type: "event", event: { kind: "join", participant: lina } });
+    expect(state.participants).toHaveLength(2);
+  });
+
+  it("will not let a peer claim a role by re-announcing itself", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
+    state = roomReducer(state, { type: "event", event: { kind: "role", name: "Lina", role: "controller" } });
+    // Lina's client re-announces, this time claiming to be the host
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "join", participant: { ...lina, role: "host" } },
+    });
+
+    expect(myRole(state, "Lina")).toBe("controller");
+  });
+
+  it("removes someone who leaves, along with their cursor", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
+    state = roomReducer(state, { type: "event", event: { kind: "cursor", name: "Lina", x: 0.5, y: 0.5 } });
+    expect(state.cursors).toHaveLength(1);
+
+    state = roomReducer(state, { type: "event", event: { kind: "leave", name: "Lina" } });
+    expect(state.participants.map((person) => person.name)).toEqual(["Yasser"]);
+    expect(state.cursors).toHaveLength(0);
+  });
+
+  it("merges a presence list without losing who is already here", () => {
+    const state = roomReducer(start(), {
+      type: "event",
+      event: { kind: "presence", participants: [lina, { name: "Adam", online: true, role: "spectator" }] },
+    });
+    expect(state.participants.map((person) => person.name)).toEqual(["Yasser", "Lina", "Adam"]);
+  });
+});
+
+describe("cursors", () => {
+  it("keeps one cursor per person, at their latest position", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "cursor", name: "Lina", x: 0.1, y: 0.1 } });
+    state = roomReducer(state, { type: "event", event: { kind: "cursor", name: "Lina", x: 0.9, y: 0.8 } });
+
+    expect(state.cursors).toHaveLength(1);
+    expect(state.cursors[0]).toMatchObject({ name: "Lina", x: 0.9, y: 0.8 });
+  });
+
+  it("drops cursors that have gone quiet", () => {
+    const state = roomReducer(start(), { type: "event", event: { kind: "cursor", name: "Lina", x: 0.5, y: 0.5 } });
+    const swept = roomReducer(state, { type: "prune", now: Date.now() + CURSOR_TTL_MS + 1 });
+    expect(swept.cursors).toHaveLength(0);
+  });
+
+  it("returns the same state when a sweep finds nothing to drop", () => {
+    const state = roomReducer(start(), { type: "event", event: { kind: "cursor", name: "Lina", x: 0.5, y: 0.5 } });
+    expect(roomReducer(state, { type: "prune", now: Date.now() })).toBe(state);
+  });
+});
+
+describe("typing", () => {
+  it("lists other people typing, never ourselves", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "typing", name: "Lina" } });
+    state = roomReducer(state, { type: "event", event: { kind: "typing", name: "Yasser" } });
+    expect(typingNames(state, "Yasser")).toEqual(["Lina"]);
+  });
+});
+
+describe("roles", () => {
+  it("lets the host grant and revoke control", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
+    state = roomReducer(state, { type: "event", event: { kind: "role", name: "Lina", role: "controller" } });
+    expect(canControlBrowser(myRole(state, "Lina"))).toBe(true);
+
+    state = roomReducer(state, { type: "event", event: { kind: "role", name: "Lina", role: "spectator" } });
+    expect(canControlBrowser(myRole(state, "Lina"))).toBe(false);
+  });
+
+  it("treats an unknown person as a spectator", () => {
+    expect(myRole(start(), "Nobody")).toBe("spectator");
+  });
+
+  it("gives the browser to the host and controllers only", () => {
+    expect(canControlBrowser("host")).toBe(true);
+    expect(canControlBrowser("controller")).toBe(true);
+    expect(canControlBrowser("spectator")).toBe(false);
+  });
+
+  it("lets only the host hand control out", () => {
+    expect(canGrantControl("host")).toBe(true);
+    expect(canGrantControl("controller")).toBe(false);
+    expect(canGrantControl("spectator")).toBe(false);
+  });
+});
+
+describe("the virtual browser", () => {
+  it("follows the start and stop events", () => {
+    expect(start().browserStarted).toBe(false);
+    const state = roomReducer(start(), { type: "event", event: { kind: "browser", started: true } });
+    expect(state.browserStarted).toBe(true);
+  });
+});
+
+describe("the control notice", () => {
+  it("tells us when control is granted to us", () => {
+    const state = roomReducer(start(), {
+      type: "event",
+      event: { kind: "role", name: "Yasser", role: "controller" },
+    });
+    expect(state.notice).toBe("You can now control the browser");
+  });
+
+  it("tells us when it is taken away again", () => {
+    let state = roomReducer(start(), {
+      type: "event",
+      event: { kind: "role", name: "Yasser", role: "controller" },
+    });
+    state = roomReducer(state, { type: "clearNotice" });
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "role", name: "Yasser", role: "spectator" },
+    });
+    expect(state.notice).toBe("Your control of the browser was revoked");
+  });
+
+  it("says nothing about other people's roles", () => {
+    let state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
+    state = roomReducer(state, { type: "event", event: { kind: "role", name: "Lina", role: "controller" } });
+    expect(state.notice).toBeNull();
+  });
+
+  it("clears once shown, and clearing again changes nothing", () => {
+    let state = roomReducer(start(), {
+      type: "event",
+      event: { kind: "role", name: "Yasser", role: "controller" },
+    });
+    state = roomReducer(state, { type: "clearNotice" });
+    expect(state.notice).toBeNull();
+    expect(roomReducer(state, { type: "clearNotice" })).toBe(state);
+  });
+});
