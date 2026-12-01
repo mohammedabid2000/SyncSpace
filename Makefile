@@ -1,7 +1,10 @@
 # Prefer local configuration; fall back to the local development example.
 ENV_FILE ?= $(if $(wildcard .env),.env,.env.example)
 COMPOSE = docker compose --env-file $(ENV_FILE)
-SERVICES ?= frontend nginx postgres backend elasticsearch logstash kibana filebeat prometheus 
+SERVICES ?= frontend nginx postgres backend elasticsearch logstash kibana filebeat prometheus docker-socket-proxy orchestrator
+# Socket of the active Docker context (rootless Docker uses /run/user/<uid>/docker.sock).
+DOCKER_SOCKET ?= $(patsubst unix://%,%,$(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null))
+export DOCKER_SOCKET
 HTTP_URL ?= http://localhost:8080
 HTTPS_URL ?= https://localhost:8443
 
@@ -35,6 +38,9 @@ test:
 	curl --fail --silent --show-error --insecure --output /dev/null $(HTTPS_URL)/
 	curl --fail --silent --show-error --insecure --output /dev/null $(HTTPS_URL)/signin
 	curl --fail --silent --show-error --insecure $(HTTPS_URL)/healthz
+	curl -kfsS "$(HTTPS_URL)/api/health/db" | grep -q '"database":"connected"'
+	curl -ks -o /dev/null -w "%{http_code}" --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" --max-time 3 "$(HTTPS_URL)/ws/rooms/make-test" | grep -q 101
+	curl -fsS http://127.0.0.1:3100/docker/health > /dev/null
 
 db-up:
 	$(COMPOSE) up -d --wait postgres
