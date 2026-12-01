@@ -265,7 +265,9 @@ services:
     environment:
       NODE_ENV: development
       PORT: 4000
-      DATABASE_URL: postgressql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: http://localhost:8443
     ports:
       - "127.0.0.1:4000:4000"
     networks:
