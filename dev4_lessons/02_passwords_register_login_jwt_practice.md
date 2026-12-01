@@ -794,3 +794,19 @@ I give you 200 with
           username: payload.username,
           globalRole: payload.role,
 or 401 'Invalid or expired token'
+
+
+---
+
+## Grading & Clear Explanations — Task 2 Wiring Check (`1.8 / 4`)
+
+> **Code Audit:** Your actual Task 2 code in `services/auth/` is **clean and working!** *(Only 2 tiny text typos to fix when you commit: `'Misssing token'` -> `'Missing token'` in `src/routes/internal.js:23`, and `'no longer exist'` -> `'no longer exists'` in `src/routes/auth.js:180`.)*  
+> **Architecture Verdict:** Your login trace is strong, and we caught **3 super important Fastify/Docker wiring rules** (`fp`, registration order in `app.js`, and internal Docker URL `http://auth:4000`) that you will reuse in Tasks 3 & 4! Read the 3 quick explanations below — once they click, say **"go ahead"** and we unlock **Task 3: Refresh Sessions & Logout (Theory)**!
+
+| Q# | Score | Verdict & C++ / Docker Explanation |
+| :-: | :-: | :--- |
+| **1** | **0.2 / 1** | **What `fp(...)` (`fastify-plugin`) actually does (C++ `{ }` scope analogy!):** By default, Fastify runs every `fastify.register(myPlugin)` inside an **isolated private `{ ... }` scope** so plugins can't accidentally pollute each other. Without `fp()`, `fastify.decorate('authenticate', ...)` lives ONLY inside `authPlugin`'s private box and **is `undefined` inside `routes/auth.js` -> crash!** Wrapping `export default fp(authPlugin)` simply tells Fastify: *"Skip the private box — attach `fastify.jwt` and `fastify.authenticate` directly onto the PARENT `fastify` object so ALL route files can use them!"* |
+| **2** | **0.0 / 1** | **Why `authPlugin` MUST run BEFORE `authRoutes` in `app.js` (C++ declare-before-use!):** `app.js` runs top-to-bottom line by line. Line 50 (`authPlugin`) **creates** `fastify.authenticate`. Line 53 (`authRoutes`) **reads** `preHandler: [fastify.authenticate]` immediately during registration! If `authRoutes` ran first, `fastify.authenticate` wouldn't exist yet -> **`undefined`!** (Exact same as reading a C function pointer before initializing it!) |
+| **3** | **0.9 / 1** | **Great trace — plus answers to your sharp note!** **(a) Why `identifier` isn't in the SQL `WHERE`:** `auth.users` only has `username` and `email` columns. In JS (`auth.js` lines 109–114), `rawLogin` grabs whichever input key the client sent (`identifier` OR `username` OR `email`) and passes that single `$1` into `WHERE username = $1 OR email = LOWER($1)` — so `identifier` ALREADY works for both! **(b) Tiny polish on dummy hash:** we don't generate a new dummy hash on each failed login — `hashing.js` generates ONE `dummyHashPromise` at startup and reuses it on every unknown-user login! |
+| **4** | **0.7 / 1** | **Response fields & `401` are 100% right — HUGE Docker Networking Catch on the URL!** You wrote `POST localhost:8443/internal/verify`, which fails for **2 reasons**: (1) `8443` is public Nginx, and Nginx **never** exposes `/internal/*` to the internet; (2) inside Docker, `localhost` inside Dev 3's container means *Dev 3's own container*, NOT yours! Remember Inception Container DNS: Dev 3 calls **`POST http://auth:4000/internal/verify`** over the private `backend` Docker network (with JSON body `{ "token": "<accessToken>" }`)! |
+
