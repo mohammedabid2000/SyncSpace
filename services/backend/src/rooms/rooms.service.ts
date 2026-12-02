@@ -9,10 +9,14 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { RoomRole } from '@prisma/client';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
+import { OrchestratorClient } from './orchestrator.client.js';
 
 @Injectable()
 export class RoomsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orchestratorClient: OrchestratorClient,
+  ) {}
 
   private async ensureUserExists(userId: string) {
     const existing = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -30,41 +34,55 @@ export class RoomsService {
 
   async create(userId: string, data: CreateRoomDto) {
     await this.ensureUserExists(userId);
-
-    return this.prisma.room.create({
-      data: {
-        name: data.name,
-        description: data.description,
-        isPrivate: data.isPrivate ?? false,
-        workspaceId: data.workspaceId,
-        members: {
-          create: {
-            userId,
-            role: RoomRole.OWNER,
+    const session = await this.orchestratorClient.createSession();
+    try {
+      return await this.prisma.room.create({
+        data: {
+          name: data.name,
+          description: data.description,
+          isPrivate: data.isPrivate ?? false,
+          workspaceId: data.workspaceId,
+          members: {
+            create: {
+              userId,
+              role: RoomRole.OWNER,
+            },
           },
-        },
-      },
-      include: {
-        members: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                username: true,
-                displayName: true,
-                avatar: true,
-              },
+          nekoSession: {
+            create: {
+              sessionId: session.id,
+              httpPort: session.httpPort,
+              udpPort: session.udpPort,
+              ownerPassword: session.credentials.ownerPassword,
+              viewerPassword: session.credentials.viewerPassword,
             },
           },
         },
-        _count: {
-          select: {
-            members: true,
-            messages: true,
+        include: {
+          members: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  avatar: true,
+                },
+              },
+            },
+          },
+          _count: {
+            select: {
+              members: true,
+              messages: true,
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error) {
+      await this.orchestratorClient.deleteSession(session.id);
+      throw error;
+    }
   }
 
   async findAll(userId: string) {
@@ -136,7 +154,18 @@ export class RoomsService {
     });
   }
 
+  private async stopNekoForRoom(roomId: string): Promise<void> {
+    const saved = await this.prisma.roomNekoSession.findUnique({
+      where: { roomId },
+      select: { sessionId: true },
+    });
+    if (saved) {
+      await this.orchestratorClient.deleteSession(saved.sessionId);
+    }
+  }
+
   async remove(id: string) {
+    await this.stopNekoForRoom(id);
     return this.prisma.room.delete({
       where: { id },
     });
@@ -209,6 +238,7 @@ export class RoomsService {
       }
 
       // If owner is the only member left, deleting the room
+      await this.stopNekoForRoom(roomId);
       return this.prisma.room.delete({
         where: { id: roomId },
       });
