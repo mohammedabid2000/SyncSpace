@@ -12,15 +12,22 @@ export class AuthGuard implements CanActivate {
   private readonly logger = new Logger(AuthGuard.name);
   private readonly authServiceUrl =
     process.env.AUTH_SERVICE_URL || 'http://auth:4000';
-  private readonly useMock =
-    process.env.AUTH_MOCK !== 'false'; // Default to mock enabled until auth service is deployed
+  private readonly useMock = process.env.AUTH_MOCK === 'true';
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers['authorization'];
 
-    // 1. If real Auth Service integration is enabled and token is present
-    if (!this.useMock && authHeader?.startsWith('Bearer ')) {
+    // Real authentication must never fall through to mock mode.
+    if (!this.useMock) {
+      if (
+        typeof authHeader !== 'string' ||
+        !authHeader.startsWith('Bearer ') ||
+        !authHeader.slice(7).trim()
+      ) {
+        throw new UnauthorizedException('Bearer token required');
+      }
+
       try {
         const response = await fetch(`${this.authServiceUrl}/internal/verify`, {
           method: 'POST',
@@ -28,26 +35,45 @@ export class AuthGuard implements CanActivate {
             'Content-Type': 'application/json',
             Authorization: authHeader,
           },
+          body: '{}',
         });
 
         if (!response.ok) {
-          throw new UnauthorizedException('Invalid or expired authentication token');
+          throw new UnauthorizedException('Invalid or expired token');
         }
 
-        const user = (await response.json()) as AuthenticatedUser;
+        const verified = (await response.json()) as {
+          valid?: boolean;
+          userId?: string;
+          username?: string;
+          globalRole?: string;
+        };
+        if (
+          verified?.valid !== true ||
+          typeof verified.userId !== 'string' ||
+          !verified.userId ||
+          typeof verified.username !== 'string' ||
+          typeof verified.globalRole !== 'string'
+        ) {
+          throw new UnauthorizedException('Invalid user identity');
+        }
+
+        const user: AuthenticatedUser = {
+          sub: verified.userId,
+          username: verified.username,
+          globalRole: verified.globalRole,
+        };
         request.user = user;
         return true;
       } catch (error) {
-        if (error instanceof UnauthorizedException) {
-          throw error;
-        }
-        this.logger.warn(
-          `Auth service unreachable at ${this.authServiceUrl}, falling back to mock mode: ${String(error)}`,
-        );
+        if (error instanceof UnauthorizedException) throw error;
+
+        this.logger.warn(`Auth verification failed: ${String(error)}`);
+        throw new UnauthorizedException('Authentication could not be verified');
       }
     }
 
-    // 2. Mock mode for local development (during ~4 days wait)
+    // Mock mode is available only when explicitly enabled for local development.
     // Supports custom user id via header: x-mock-user-id
     const mockSub =
       (request.headers['x-mock-user-id'] as string) ||
