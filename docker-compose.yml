@@ -8,6 +8,9 @@ networks:
     driver: bridge
   backend:
     driver: bridge
+  docker-api:
+    internal: true
+    driver: bridge
 
 volumes:
   postgres_data:
@@ -220,6 +223,20 @@ services:
     networks:
       - backend
 
+  backend-migrate:
+    build:
+      context: ./services/backend
+      target: builder
+    restart: "no"
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+
   # ---------- BACKEND ----------
   backend:
     build: ./services/backend
@@ -227,10 +244,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 3000
+      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
     ports:
       - "${PORT:-3000}:3000"
@@ -281,13 +301,37 @@ services:
       start_period: 15s
 
 
-  # ---------- ORCHESTRATOR (Uncomment when Hamza creates the folder) ----------
-  # orchestrator:
-  #   build: ./services/orchestrator
-  #   container_name: syncspace-orchestrator
-  #   restart: unless-stopped
-  #   env_file: .env
-  #   volumes:
-  #     - /var/run/docker.sock:/var/run/docker.sock
-  #   networks:
-  #     - backend
+  # The proxy is the only service with access to the Docker socket.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    container_name: syncspace-docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      EXEC: 0
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      INFO: 0
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+
+  orchestrator:
+    build: ./services/orchestrator
+    container_name: syncspace-orchestrator
+    restart: unless-stopped
+    environment:
+      PORT: 3100
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
+      NEKO_WEBRTC_NAT1TO1: ${NEKO_WEBRTC_NAT1TO1:-127.0.0.1}
+    depends_on:
+      - docker-socket-proxy
+    ports:
+      - "127.0.0.1:3100:3100"
+    networks:
+      - backend
+      - docker-api
