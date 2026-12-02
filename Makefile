@@ -1,7 +1,7 @@
 # Prefer local configuration; fall back to the local development example.
 ENV_FILE ?= $(if $(wildcard .env),.env,.env.example)
 COMPOSE = docker compose --env-file $(ENV_FILE)
-SERVICES ?= frontend nginx postgres backend elasticsearch logstash kibana filebeat prometheus docker-socket-proxy orchestrator
+SERVICES ?= frontend nginx postgres auth backend elasticsearch logstash kibana filebeat prometheus docker-socket-proxy orchestrator
 # Socket of the active Docker context (rootless Docker uses /run/user/<uid>/docker.sock).
 DOCKER_SOCKET ?= $(patsubst unix://%,%,$(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null))
 export DOCKER_SOCKET
