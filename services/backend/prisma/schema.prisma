@@ -61,6 +61,7 @@ model Room {
   workspaceId String?  @map("workspace_id")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
+  nekoSession RoomNekoSession?
 
   workspace         Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   members           RoomMember[] @relation("MemberRoom")
@@ -68,6 +69,21 @@ model Room {
   messages          Message[]
 
   @@map("rooms")
+}
+
+model RoomNekoSession {
+  roomId String @id @map("room_id")
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  // @map -> is for name of the sql column
+  sessionId       Int     @unique @map("session_id") // @unique -> cannot be assigned to two rooms
+  httpPort        Int     @map("http_port")
+  udpPort         Int     @map("udp_port")
+  ownerPassword   String  @map("owner_password")
+  viewerPassword  String  @map("viewer_password")
+
+
+  @@map("room_neko_sessions")
 }
 
 model RoomMember {
