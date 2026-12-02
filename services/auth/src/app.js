@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
 import cors from '@fastify/cors';
 import swaggerUi from '@fastify/swagger-ui';
@@ -18,11 +19,14 @@ export async function buildApp({ db, config, logger = true }) {
   });
 
   fastify.decorate('db', db);
+  fastify.decorate('config', config);
 
   await fastify.register(cors, {
     origin: config.corsOrigin,
     credentials: true,
   });
+
+  await fastify.register(cookie);
 
   await fastify.register(swagger, {
     openapi: {
