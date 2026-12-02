@@ -231,6 +231,9 @@ Memorize the *idea* behind these 4 lines (you already understand all 4!):
    - Where is her **Refresh Token** stored, and what is stored inside PostgreSQL's `auth.refresh_tokens` table?
 
 answer:
+Access JWT: stored in the frontend react.js RAM in her side. whene the front requests `/auth/me` it sends the JWT with it in the requests body.
+Refresh Token: stored in her browser plain text but very secured with secure, http_onlly, Saemsite:Lax. and stored as a SHA-256 hash in my data base.
+in the data base we store the token hash with time revoked and user id. no need to mention all 
 
 2. **The 3 Cookie Shields:** Match each hacker attack to the exact cookie attribute that stops it (`HttpOnly`, `Secure`, or `SameSite=Lax`) and explain *why* in 1 short sentence each:
    - **(a)** An evil script injected via XSS tries to read the refresh token with `document.cookie` ->
@@ -238,15 +241,48 @@ answer:
    - **(c)** An evil website tricks Chrome into firing a hidden cross-site `POST` to SyncSpace ->
 
 answer:
+a: HttpOnly: because it prevents the frontend js from reading the token from `document.cookie`
+b: Secure: forces the browser to only send the token if protocol is htpps.
+c: SameSite=Lax: accept only request comming from syncspace.com as an example. (no need to talk about google and Strict case)
 
 3. **The 42 Evaluator Trap (Argon2id vs. SHA-256):** In Task 2 we said **NEVER** use SHA-256 for user passwords. Why IS it 100% safe to use SHA-256 to hash our Refresh Tokens in PostgreSQL?
 
 answer:
+our token is not made of a regular word that exists in some dectionary, it is a 512 bit token, hackers chance to guess it is ~0%
 
 4. **Atomic SQL vs. Multi-Tab Race Condition:** Why is running ONE `UPDATE ... WHERE token_hash = $1 AND revoked_at IS NULL RETURNING user_id` strictly safer than running `SELECT` first and `UPDATE` second?
 
 answer:
+if alice opens two tabs, the two tabs will send a refresh request at the same time, then both will select and update, and the update will take effect twice. a data race will happen.
 
 5. **Real Logout:** Suppose a hacker copied Alice's Refresh Token cookie BEFORE Alice clicked "Sign Out" (`POST /auth/logout`). What happens when the hacker tries to use that stolen cookie 5 minutes after Alice logged out?
 
 answer:
+he will get 401 Unauthorized, because we revoke the token at logout.
+(Don't we remove the token or delete it from the database? why we set revoked_at instead of deleting it)
+
+
+---
+
+## Grading & Corrections (`4.7 / 5` — 94% — PASSED! Zero Scroll-Ups!)
+
+| Q# | Score | Verdict & Notes |
+| :-: | :-: | :--- |
+| **1** | **0.8 / 1** | **Almost 10/10 — 1 tiny fix:** `GET /auth/me` has no body; the Access JWT is sent in the **`Authorization: Bearer <accessToken>` HTTP header** (not the request body!). Everything about React JS RAM, the browser's protected Refresh Token cookie, and storing the `SHA-256` hash + metadata in PostgreSQL is **100% spot on**! |
+| **2** | **1.0 / 1** | **Perfect!** All three shields (`HttpOnly`, `Secure`, `SameSite=Lax`) matched and explained cleanly. *(Tiny detail on `c`: it is **Chrome** itself that blocks attaching the cookie on cross-site `POST` requests from `evil.com`!)* |
+| **3** | **1.0 / 1** | **10/10!** Exact right reason: 512 bits of pure randomness ($2^{512}$) isn't in any dictionary, so brute-force odds are effectively 0%. |
+| **4** | **0.9 / 1** | **Great!** You nailed the 2-tab data race on `SELECT` -> `UPDATE`. Just remember *why* one atomic `UPDATE` fixes it: PostgreSQL puts a **row lock** on that row while updating, so strictly ONE tab gets `1 row` back and the second tab gets `0 rows`! |
+| **5** | **1.0 / 1** | **10/10 — plus answer to your sharp question (`revoked_at` vs `DELETE`)!** Setting `revoked_at = NOW()` instead of deleting gives you **2 security superpowers**: (1) **Audit history** (you know *when* a user logged out or rotated a session), and (2) **Theft detection** — if you `DELETE` the row, a replayed stolen token looks like random garbage; keeping `revoked_at` lets the server recognize *"wait, someone just replayed an already-revoked real token — account might be compromised!"* *(Old expired rows can simply be cleaned up later with a periodic cleanup query.)* |
+
+
+---
+
+## Grading & Corrections (`4.7 / 5` — 94% — PASSED! Zero Scroll-Ups!)
+
+| Q# | Score | Verdict & Notes |
+| :-: | :-: | :--- |
+| **1** | **0.8 / 1** | **Almost 10/10 — 1 tiny fix:** `GET /auth/me` has no body; the Access JWT is sent in the **`Authorization: Bearer <accessToken>` HTTP header** (not the request body!). Everything about React JS RAM, the browser's protected Refresh Token cookie, and storing the `SHA-256` hash + metadata in PostgreSQL is **100% spot on**! |
+| **2** | **1.0 / 1** | **Perfect!** All three shields (`HttpOnly`, `Secure`, `SameSite=Lax`) matched and explained cleanly. *(Tiny detail on `c`: it is **Chrome** itself that blocks attaching the cookie on cross-site `POST` requests from `evil.com`!)* |
+| **3** | **1.0 / 1** | **10/10!** Exact right reason: 512 bits of pure randomness ($2^{512}$) isn't in any dictionary, so brute-force odds are effectively 0%. |
+| **4** | **0.9 / 1** | **Great!** You nailed the 2-tab data race on `SELECT` -> `UPDATE`. Just remember *why* one atomic `UPDATE` fixes it: PostgreSQL puts a **row lock** on that row while updating, so strictly ONE tab gets `1 row` back and the second tab gets `0 rows`! |
+| **5** | **1.0 / 1** | **10/10 — plus answer to your sharp question (`revoked_at` vs `DELETE`)!** Setting `revoked_at = NOW()` instead of deleting gives you **2 security superpowers**: (1) **Audit history** (you know *when* a user logged out or rotated a session), and (2) **Theft detection** — if you `DELETE` the row, a replayed stolen token looks like random garbage; keeping `revoked_at` lets the server recognize *"wait, someone just replayed an already-revoked real token — account might be compromised!"* *(Old expired rows can simply be cleaned up later with a periodic cleanup query.)* |
