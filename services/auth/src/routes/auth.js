@@ -215,7 +215,7 @@ export async function authRoutes(fastify) {
       const revoked = await fastify.db.query(
         `UPDATE auth.refresh_tokens
         SET revoked_at = NOW()
-        WHERE token_hash = 1$
+        WHERE token_hash = $1
           AND revoked_at IS NULL
           AND expires_at > NOW()
         RETURNING user_id`,
