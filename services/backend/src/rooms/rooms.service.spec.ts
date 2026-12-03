@@ -158,6 +158,49 @@ describe('RoomsService', () => {
     });
   });
 
+  describe('getNekoConnection', () => {
+    const session = {
+      httpPort: 8180,
+      ownerPassword: 'owner-secret',
+      viewerPassword: 'viewer-secret',
+    };
+
+    it('returns only owner access to the room owner', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.OWNER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(session);
+
+      await expect(service.getNekoConnection('room-1', 'owner-1')).resolves.toEqual({
+        httpPort: 8180,
+        role: 'owner',
+        password: 'owner-secret',
+      });
+      expect(prisma.roomMember.findUnique).toHaveBeenCalledWith({
+        where: { roomId_userId: { roomId: 'room-1', userId: 'owner-1' } },
+        select: { role: true },
+      });
+    });
+
+    it('returns only viewer access to a room member', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(session);
+
+      await expect(service.getNekoConnection('room-1', 'viewer-1')).resolves.toEqual({
+        httpPort: 8180,
+        role: 'viewer',
+        password: 'viewer-secret',
+      });
+    });
+
+    it('rejects a non-member before reading session credentials', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue(null);
+
+      await expect(service.getNekoConnection('room-1', 'outsider-1')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.roomNekoSession.findUnique).not.toHaveBeenCalled();
+    });
+  });
+
   describe('remove', () => {
     it('stops the Neko session before deleting its room', async () => {
       prisma.roomNekoSession.findUnique.mockResolvedValue({ sessionId: 7 });
