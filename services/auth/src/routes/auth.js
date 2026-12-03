@@ -171,6 +171,7 @@ export async function authRoutes(fastify) {
       const accessToken = fastify.jwt.sign({
         sub: user.id,
         username: user.username,
+        email: user.email,
         role: user.global_role,
       });
 
@@ -224,13 +225,13 @@ export async function authRoutes(fastify) {
 
       if (revoked.rows.length === 0) {
         reply.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOption(fastify.config));
-        return reply.code(401).send({ error: 'Invalid or expired refersh token' });
+        return reply.code(401).send({ error: 'Invalid or expired refresh token' });
       }
 
       const userId = revoked.rows[0].user_id;
 
       const userResult = await fastify.db.query(
-        `SELECT id, username, email, email, display_name, global_role, created_at FROM auth.users
+        `SELECT id, username, email, display_name, global_role, created_at FROM auth.users
         WHERE id = $1`,
         [userId],
       );
@@ -244,6 +245,7 @@ export async function authRoutes(fastify) {
       const accessToken = fastify.jwt.sign({
         sub: user.id,
         username: user.username,
+        email: user.email,
         role: user.global_role,
       });
 
@@ -289,7 +291,7 @@ export async function authRoutes(fastify) {
       }
       reply.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOption(fastify.config));
 
-      return reply.code(200).send({ meassage: 'Logged out' });
+      return reply.code(200).send({ message: 'Logged out' });
     },
   );
 

@@ -27,8 +27,10 @@ export async function internalRoutes(fastify) {
         const payload = fastify.jwt.verify(token);
         return reply.code(200).send({
           valid: true,
+          sub: payload.sub,
           userId: payload.sub,
           username: payload.username,
+          email: payload.email,
           globalRole: payload.role,
         });
       } catch {
