@@ -856,3 +856,235 @@ routes are now useing both cookie and fastify.config, we must decorate config an
 
 answer:
 postgre will delete all refresh tokens that thier user_id belongs to the deleted user!
+
+
+---
+
+## Grading & Code Audit — Task 3 Wiring Check (`3.0 / 4` — PASSED!)
+
+### Code Audit of Your `services/auth/` Files (1 Real Bug Caught!)
+Everything in `hashing.js`, `config.js`, `app.js`, and `001_init_auth_schema.sql` is **spotless**! In **`services/auth/src/routes/auth.js`**, fix these 3 quick lines before committing:
+1. **Real Bug (Line 292):** `return reply.code(200).send({ meassage: 'Logged out' });` -> spelling typo **`meassage`**! Because your `response.200` schema expects **`message`**, Fastify's Stage-4 serializer **strips `meassage` out** and sends an empty `{}`! Change to `message`.
+2. **Minor Typo (Line 227):** `'Invalid or expired refersh token'` -> `'Invalid or expired refresh token'`.
+3. **Minor Cleanup (Line 233):** `SELECT id, username, email, email, display_name...` -> remove the duplicate `email,`.
+
+### Quiz Grading (`3.0 / 4`)
+
+| Q# | Score | Verdict |
+| :-: | :-: | :--- |
+| **1** | **0.0 / 1** | **Totally my fault for rushing it!** Read **Deep Dive #1** right below — it slows `COOKIE_PATH` down step-by-step with a visual example so it clicks in 60 seconds. |
+| **2** | **1.0 / 1** | **10/10!** `/auth/login`, `/auth/refresh`, and Task 5 Google OAuth! |
+| **3** | **1.0 / 1** | **10/10!** Exact right reason: plugins & decorators (`config`, `cookie`) must exist *before* `authRoutes` registers, otherwise they are `undefined`. |
+| **4** | **1.0 / 1** | **10/10!** PostgreSQL automatically cascades the deletion to every refresh token owned by that `user_id` — zero ghost sessions! |
+
+---
+
+## Deep Dive #1 — Slow-Motion Guide to `COOKIE_PATH` (Fixing Q1 Forever!)
+
+When a server sets a cookie with `Path=/something`, Chrome follows **ONE dumb prefix rule**:
+
+> **Chrome's Rule:** *"Before I attach this cookie to an HTTP request, does the **browser's URL path** start with `Path`? YES -> attach cookie. NO -> do NOT attach cookie!"*
+
+Now watch what happens in **two different environments** if we hardcoded `Path=/auth`:
+
+```mermaid
+flowchart TD
+    subgraph LOCAL["1. LOCAL TESTING (No Nginx — Direct to Fastify :4000)"]
+        U1["Browser / curl URL:\nhttp://localhost:4000/auth/refresh"] --> C1{"Does '/auth/refresh'\nstart with '/auth'?"}
+        C1 -->|"YES!"| OK1["Chrome ATTACHES cookie!\nWorks!"]
+    end
+
+    subgraph PROD["2. BEHIND DEV 5's NGINX (HTTPS :8443)"]
+        U2["Browser URL:\nhttps://localhost:8443/api/auth/refresh"] --> C2{"Does '/api/auth/refresh'\nstart with '/auth'?"}
+        C2 -->|"NO!! It starts with '/api/auth'!"| FAIL["Chrome STRIPS the cookie!\nFastify receives NO cookie -> 401 Missing refresh token!"]
+    end
+```
+
+**Why did Nginx break it?** Because **Chrome ONLY sees `https://localhost:8443/api/auth/refresh`**! Chrome has **no idea** that Nginx later strips `/api` and forwards `/auth/refresh` to `auth:4000` behind the scenes!
+
+**Our Clean Fix (`COOKIE_PATH` in `config.js`):**
+- Locally on `http://localhost:4000`: set `COOKIE_PATH=/` (matches `/auth/refresh` AND `/auth/logout`).
+- Behind Nginx on `https://localhost:8443`: set `COOKIE_PATH=/api/auth` -> Chrome attaches the cookie **ONLY** on `/api/auth/*` URLs (so it works behind Nginx AND stays hidden from `/api/rooms`, `/api/chat`, images, etc.)!
+
+---
+
+## Deep Dive #2 — Why Do We Need BOTH Refresh Tokens AND Access JWTs?
+
+> **Your exact questions:**
+> 1. *Why do we need BOTH Refresh Tokens and JWT? Why not ONLY a Refresh Token / Session Cookie?*
+> 2. *When is each one used? Are cookies ONLY used to refresh the JWT?*
+> 3. *Does Frontend keep calling `/auth/me` all the time? How does Frontend know when the JWT expired so it calls `/auth/refresh`?*
+
+### Part A — Why NOT Use ONLY a Session Cookie (No JWT)?
+
+First, be 100% honest: **in a small single-server monolith** (like a WordPress blog), using *ONLY* a database-backed session cookie (no JWT at all!) actually works fine!
+
+**SO WHY DOES SYNCSPACE USE BOTH?** Because SyncSpace is a **Microservices + Real-Time WebSockets** system! Look at what happens in BOTH designs when **200 users** are active in rooms sending chat messages, friend updates, and Neko cursor clicks on **Dev 3's `services/backend`**:
+
+```mermaid
+flowchart TD
+    subgraph ONLY_COOKIE["Design A: ONLY Session Cookie (NO JWT)"]
+        B1["200 Users send 1,000 requests/sec\nto Dev 3 (services/backend)"] -->|"Backend can't read opaque cookie!\nMust call Auth + Postgres EVERY request!"| A1["services/auth + PostgreSQL\nHAMMERED with 1,000 DB queries/sec!\nAuth becomes a single bottleneck!"]
+    end
+
+    subgraph BOTH["Design B: BOTH — 15m Access JWT + 7d Refresh Cookie (SYNCSPACE!)"]
+        B2["99.9% of requests (rooms, chat, clicks, /auth/me)\nCarry 15m Access JWT in Authorization header"] -->|"0.01ms pure HMAC math!\nZERO database queries!"| FAST["Fast, Stateless, Microservice-Friendly!\nDev 3 can even verify JWT locally using Vault key!"]
+        B3["0.1% of requests (once every 15 min, page reload, logout)\nChrome auto-sends HttpOnly Refresh Cookie"] -->|"Hits auth.refresh_tokens in Postgres"| SAFE["Real Logout + Instant Revocation\n+ Stay logged in for 7 days!"]
+    end
+```
+
+**In one unforgettable sentence for your 42 defense:**
+> *"The **Access JWT** gives us **speed and stateless microservices scalability** on 99.9% of requests (zero DB queries per click/message), while the **HttpOnly Refresh Cookie** gives us **7-day persistence, XSS protection, and real server-side logout/revocation** on the remaining 0.1%!"*
+
+---
+
+### Part B — Exact Cheat Table: When Is Each Token & Endpoint Used?
+
+**YES — you got it right:** the `HttpOnly` Refresh Cookie is **ONLY** ever used on **`POST /auth/refresh`** and **`POST /auth/logout`**! It is NEVER used to load rooms, send messages, or call `/auth/me`.
+
+| Situation in Alice's Browser | What Yasser's Frontend Calls | Which Token Travels? | Why? |
+| :--- | :--- | :--- | :--- |
+| **1. Alice creates an account** | `POST /api/auth/register` | *(None yet)* | Creates row in `auth.users` with Argon2id hash. |
+| **2. Alice logs in** | `POST /api/auth/login` | *(Sends password)* -> Receives **Access JWT** (in JSON -> React RAM) + **Refresh Cookie** (`Set-Cookie` -> Chrome Cookie Jar) | Starts her session! |
+| **3. Normal app usage** (create room, chat, friends, grant controller) | `POST /api/rooms`, WebSocket, `GET /api/friends`, etc. | **Access JWT ONLY** (`Authorization: Bearer <jwt>`) | Fast stateless verification on every request! |
+| **4. Opening Profile / refreshing user data** | `GET /api/auth/me` | **Access JWT ONLY** (`Authorization: Bearer <jwt>`) | **NOT spammed!** Only called when UI needs fresh profile info (e.g., Settings page or checking updated role). |
+| **5. Alice hits F5 (page reload) OR opens SyncSpace tomorrow** | `POST /api/auth/refresh` *(called ONCE on app boot!)* | **Refresh Cookie ONLY** (Chrome sends it automatically!) | Reloading wipes React JS RAM (Access JWT is gone!), so React silently asks `/auth/refresh` for a fresh Access JWT + user object! |
+| **6. Minute 15:01 — Access JWT expires mid-session!** | `POST /api/auth/refresh` *(automatic silent retry!)* | **Refresh Cookie ONLY** | Swaps expired JWT for a brand-new 15-min Access JWT + rotates cookie T1 -> T2! |
+| **7. Alice clicks "Sign Out"** | `POST /api/auth/logout` | **Refresh Cookie ONLY** | Sets `revoked_at = NOW()` in DB + clears Chrome's cookie + React sets `accessToken = null` in RAM! |
+
+---
+
+### Part C — How Does Yasser's Frontend Know the JWT Expired?! (The "401 Auto-Retry" Pattern)
+
+Frontend does **NOT** spam `/auth/me` in a loop! Watch what ACTUALLY happens inside Yasser's React app at **Minute 15:01**:
+
+```mermaid
+flowchart TD
+    CLICK["Minute 15:01: Alice clicks 'Create Room'\nReact calls POST /api/rooms with expired Access JWT"] --> R1["Backend / Auth verifies JWT\nSees exp < NOW() -> replies 401 Unauthorized!"]
+    R1 --> INTERCEPT["Yasser's shared apiFetch() helper catches 401!\n(Does NOT show an error to Alice yet!)"]
+    INTERCEPT --> REF["apiFetch() silently calls POST /api/auth/refresh\n(Chrome auto-sends HttpOnly Refresh Cookie!)"]
+    REF --> CHK{"Did /auth/refresh\nreturn 200 OK?"}
+    CHK -->|"YES! Fresh Access JWT T2\n+ rotated Refresh Cookie!"| RETRY["Save new Access JWT in React RAM\nAUTOMATICALLY RETRY POST /api/rooms -> 201 Created!\nAlice never even noticed!"]
+    CHK -->|"NO! (401 — cookie expired\nor logged out!)"| LOGIN["Clear React state\nRedirect Alice to /signin!"]
+```
+
+**Look how smooth that is:**
+1. **Does Frontend keep calling `/auth/me`?** **NO!** Only on demand (like loading a Profile page).
+2. **What happens on `F5` (page reload)?** React RAM is cleared, so React calls **`POST /api/auth/refresh` ONCE** when the page loads — if Alice has a valid cookie, she stays logged in seamlessly!
+3. **How does Frontend know the JWT expired at minute 15:01?** The server rejects the next API call with **`401 Unauthorized`**, and Frontend's wrapper catches that `401`, silently calls **`POST /api/auth/refresh`**, stores the new Access JWT in RAM, and retries Alice's original click automatically! *(Optionally, Frontend can also refresh proactively at minute 14 since `/login` tells it `expiresIn: 900` seconds.)*
+
+
+---
+
+## Grading & Code Audit — Task 3 Wiring Check (`3.0 / 4` — PASSED!)
+
+### Code Audit of Your `services/auth/` Files (1 Real Bug Caught!)
+Everything in `hashing.js`, `config.js`, `app.js`, and `001_init_auth_schema.sql` is **spotless**! In **`services/auth/src/routes/auth.js`**, fix these 3 quick lines before committing:
+1. **Real Bug (Line 292):** `return reply.code(200).send({ meassage: 'Logged out' });` -> spelling typo **`meassage`**! Because your `response.200` schema expects **`message`**, Fastify's Stage-4 serializer **strips `meassage` out** and sends an empty `{}`! Change to `message`.
+2. **Minor Typo (Line 227):** `'Invalid or expired refersh token'` -> `'Invalid or expired refresh token'`.
+3. **Minor Cleanup (Line 233):** `SELECT id, username, email, email, display_name...` -> remove the duplicate `email,`.
+
+### Quiz Grading (`3.0 / 4`)
+
+| Q# | Score | Verdict |
+| :-: | :-: | :--- |
+| **1** | **0.0 / 1** | **Totally my fault for rushing it!** Read **Deep Dive #1** right below — it slows `COOKIE_PATH` down step-by-step with a visual example so it clicks in 60 seconds. |
+| **2** | **1.0 / 1** | **10/10!** `/auth/login`, `/auth/refresh`, and Task 5 Google OAuth! |
+| **3** | **1.0 / 1** | **10/10!** Exact right reason: plugins & decorators (`config`, `cookie`) must exist *before* `authRoutes` registers, otherwise they are `undefined`. |
+| **4** | **1.0 / 1** | **10/10!** PostgreSQL automatically cascades the deletion to every refresh token owned by that `user_id` — zero ghost sessions! |
+
+---
+
+## Deep Dive #1 — Slow-Motion Guide to `COOKIE_PATH` (Fixing Q1 Forever!)
+
+When a server sets a cookie with `Path=/something`, Chrome follows **ONE dumb prefix rule**:
+
+> **Chrome's Rule:** *"Before I attach this cookie to an HTTP request, does the **browser's URL path** start with `Path`? YES -> attach cookie. NO -> do NOT attach cookie!"*
+
+Now watch what happens in **two different environments** if we hardcoded `Path=/auth`:
+
+```mermaid
+flowchart TD
+    subgraph LOCAL["1. LOCAL TESTING (No Nginx — Direct to Fastify :4000)"]
+        U1["Browser / curl URL:\nhttp://localhost:4000/auth/refresh"] --> C1{"Does '/auth/refresh'\nstart with '/auth'?"}
+        C1 -->|"YES!"| OK1["Chrome ATTACHES cookie!\nWorks!"]
+    end
+
+    subgraph PROD["2. BEHIND DEV 5's NGINX (HTTPS :8443)"]
+        U2["Browser URL:\nhttps://localhost:8443/api/auth/refresh"] --> C2{"Does '/api/auth/refresh'\nstart with '/auth'?"}
+        C2 -->|"NO!! It starts with '/api/auth'!"| FAIL["Chrome STRIPS the cookie!\nFastify receives NO cookie -> 401 Missing refresh token!"]
+    end
+```
+
+**Why did Nginx break it?** Because **Chrome ONLY sees `https://localhost:8443/api/auth/refresh`**! Chrome has **no idea** that Nginx later strips `/api` and forwards `/auth/refresh` to `auth:4000` behind the scenes!
+
+**Our Clean Fix (`COOKIE_PATH` in `config.js`):**
+- Locally on `http://localhost:4000`: set `COOKIE_PATH=/` (matches `/auth/refresh` AND `/auth/logout`).
+- Behind Nginx on `https://localhost:8443`: set `COOKIE_PATH=/api/auth` -> Chrome attaches the cookie **ONLY** on `/api/auth/*` URLs (so it works behind Nginx AND stays hidden from `/api/rooms`, `/api/chat`, images, etc.)!
+
+---
+
+## Deep Dive #2 — Why Do We Need BOTH Refresh Tokens AND Access JWTs?
+
+> **Your exact questions:**
+> 1. *Why do we need BOTH Refresh Tokens and JWT? Why not ONLY a Refresh Token / Session Cookie?*
+> 2. *When is each one used? Are cookies ONLY used to refresh the JWT?*
+> 3. *Does Frontend keep calling `/auth/me` all the time? How does Frontend know when the JWT expired so it calls `/auth/refresh`?*
+
+### Part A — Why NOT Use ONLY a Session Cookie (No JWT)?
+
+First, be 100% honest: **in a small single-server monolith** (like a WordPress blog), using *ONLY* a database-backed session cookie (no JWT at all!) actually works fine!
+
+**SO WHY DOES SYNCSPACE USE BOTH?** Because SyncSpace is a **Microservices + Real-Time WebSockets** system! Look at what happens in BOTH designs when **200 users** are active in rooms sending chat messages, friend updates, and Neko cursor clicks on **Dev 3's `services/backend`**:
+
+```mermaid
+flowchart TD
+    subgraph ONLY_COOKIE["Design A: ONLY Session Cookie (NO JWT)"]
+        B1["200 Users send 1,000 requests/sec\nto Dev 3 (services/backend)"] -->|"Backend can't read opaque cookie!\nMust call Auth + Postgres EVERY request!"| A1["services/auth + PostgreSQL\nHAMMERED with 1,000 DB queries/sec!\nAuth becomes a single bottleneck!"]
+    end
+
+    subgraph BOTH["Design B: BOTH — 15m Access JWT + 7d Refresh Cookie (SYNCSPACE!)"]
+        B2["99.9% of requests (rooms, chat, clicks, /auth/me)\nCarry 15m Access JWT in Authorization header"] -->|"0.01ms pure HMAC math!\nZERO database queries!"| FAST["Fast, Stateless, Microservice-Friendly!\nDev 3 can even verify JWT locally using Vault key!"]
+        B3["0.1% of requests (once every 15 min, page reload, logout)\nChrome auto-sends HttpOnly Refresh Cookie"] -->|"Hits auth.refresh_tokens in Postgres"| SAFE["Real Logout + Instant Revocation\n+ Stay logged in for 7 days!"]
+    end
+```
+
+**In one unforgettable sentence for your 42 defense:**
+> *"The **Access JWT** gives us **speed and stateless microservices scalability** on 99.9% of requests (zero DB queries per click/message), while the **HttpOnly Refresh Cookie** gives us **7-day persistence, XSS protection, and real server-side logout/revocation** on the remaining 0.1%!"*
+
+---
+
+### Part B — Exact Cheat Table: When Is Each Token & Endpoint Used?
+
+**YES — you got it right:** the `HttpOnly` Refresh Cookie is **ONLY** ever used on **`POST /auth/refresh`** and **`POST /auth/logout`**! It is NEVER used to load rooms, send messages, or call `/auth/me`.
+
+| Situation in Alice's Browser | What Yasser's Frontend Calls | Which Token Travels? | Why? |
+| :--- | :--- | :--- | :--- |
+| **1. Alice creates an account** | `POST /api/auth/register` | *(None yet)* | Creates row in `auth.users` with Argon2id hash. |
+| **2. Alice logs in** | `POST /api/auth/login` | *(Sends password)* -> Receives **Access JWT** (in JSON -> React RAM) + **Refresh Cookie** (`Set-Cookie` -> Chrome Cookie Jar) | Starts her session! |
+| **3. Normal app usage** (create room, chat, friends, grant controller) | `POST /api/rooms`, WebSocket, `GET /api/friends`, etc. | **Access JWT ONLY** (`Authorization: Bearer <jwt>`) | Fast stateless verification on every request! |
+| **4. Opening Profile / refreshing user data** | `GET /api/auth/me` | **Access JWT ONLY** (`Authorization: Bearer <jwt>`) | **NOT spammed!** Only called when UI needs fresh profile info (e.g., Settings page or checking updated role). |
+| **5. Alice hits F5 (page reload) OR opens SyncSpace tomorrow** | `POST /api/auth/refresh` *(called ONCE on app boot!)* | **Refresh Cookie ONLY** (Chrome sends it automatically!) | Reloading wipes React JS RAM (Access JWT is gone!), so React silently asks `/auth/refresh` for a fresh Access JWT + user object! |
+| **6. Minute 15:01 — Access JWT expires mid-session!** | `POST /api/auth/refresh` *(automatic silent retry!)* | **Refresh Cookie ONLY** | Swaps expired JWT for a brand-new 15-min Access JWT + rotates cookie T1 -> T2! |
+| **7. Alice clicks "Sign Out"** | `POST /api/auth/logout` | **Refresh Cookie ONLY** | Sets `revoked_at = NOW()` in DB + clears Chrome's cookie + React sets `accessToken = null` in RAM! |
+
+---
+
+### Part C — How Does Yasser's Frontend Know the JWT Expired?! (The "401 Auto-Retry" Pattern)
+
+Frontend does **NOT** spam `/auth/me` in a loop! Watch what ACTUALLY happens inside Yasser's React app at **Minute 15:01**:
+
+```mermaid
+flowchart TD
+    CLICK["Minute 15:01: Alice clicks 'Create Room'\nReact calls POST /api/rooms with expired Access JWT"] --> R1["Backend / Auth verifies JWT\nSees exp < NOW() -> replies 401 Unauthorized!"]
+    R1 --> INTERCEPT["Yasser's shared apiFetch() helper catches 401!\n(Does NOT show an error to Alice yet!)"]
+    INTERCEPT --> REF["apiFetch() silently calls POST /api/auth/refresh\n(Chrome auto-sends HttpOnly Refresh Cookie!)"]
+    REF --> CHK{"Did /auth/refresh\nreturn 200 OK?"}
+    CHK -->|"YES! Fresh Access JWT T2\n+ rotated Refresh Cookie!"| RETRY["Save new Access JWT in React RAM\nAUTOMATICALLY RETRY POST /api/rooms -> 201 Created!\nAlice never even noticed!"]
+    CHK -->|"NO! (401 — cookie expired\nor logged out!)"| LOGIN["Clear React state\nRedirect Alice to /signin!"]
+```
+
+**Look how smooth that is:**
+1. **Does Frontend keep calling `/auth/me`?** **NO!** Only on demand (like loading a Profile page).
+2. **What happens on `F5` (page reload)?** React RAM is cleared, so React calls **`POST /api/auth/refresh` ONCE** when the page loads — if Alice has a valid cookie, she stays logged in seamlessly!
+3. **How does Frontend know the JWT expired at minute 15:01?** The server rejects the next API call with **`401 Unauthorized`**, and Frontend's wrapper catches that `401`, silently calls **`POST /api/auth/refresh`**, stores the new Access JWT in RAM, and retries Alice's original click automatically! *(Optionally, Frontend can also refresh proactively at minute 14 since `/login` tells it `expiresIn: 900` seconds.)*
