@@ -716,17 +716,3 @@ the function loadConfig() from config.js
 | **2** | **1.0 / 1** | **10/10!** That mental picture (*"plugging a feature or utility into Fastify"*) is literally perfect — in C++ terms, `fastify.decorate('db', db)` is `fastify->db = db;`, so every route file that receives `fastify` automatically gets `fastify.db`! |
 | **3** | **0.5 / 1** | Good catches (`db.js` for queries & `package.json` for new libraries), **AND lock in the #1 most important file you missed: `src/app.js`!** Creating `src/routes/auth.js` does NOTHING until `app.js` runs `await fastify.register(authRoutes);` — forget that 1 line and every new route returns `404 Not Found`! |
 | **4** | **1.0 / 1** | **100% CORRECT!** `loadConfig()` in `src/config.js` throws that exact error! *(You nailed it — you now know how to trace startup crashes straight to the exact file and function!)* |
-
-
----
-
-### Grading & Corrections — Wiring Check (Re-Graded!)
-
-**Final Score: `3.5 / 4` (88%) — PASSED WITH FLYING COLORS!**
-
-| Q# | Score | Verdict & Key Takeaway |
-| :-: | :-: | :--- |
-| **1** | **1.0 / 1** | **Spot on!** Exact right entry file (`server.js`) and exact 4 setup steps in order (`loadConfig` -> `createDatabase` -> `initSchema` -> `buildApp`, plus hooking `SIGTERM`/`SIGINT` before `fastify.listen()`). **What lives inside `buildApp()` in 1 sentence:** it creates the Fastify server, attaches `db` via `decorate`, turns on Swagger (`/docs`), and registers all route files (`register`). Think of `buildApp()` as your **server assembly factory**! |
-| **2** | **1.0 / 1** | **10/10!** That mental picture (*"plugging a feature or utility into Fastify"*) is literally perfect — in C++ terms, `fastify.decorate('db', db)` is `fastify->db = db;`, so every route file that receives `fastify` automatically gets `fastify.db`! |
-| **3** | **0.5 / 1** | Good catches (`db.js` for queries & `package.json` for new libraries), **AND lock in the #1 most important file you missed: `src/app.js`!** Creating `src/routes/auth.js` does NOTHING until `app.js` runs `await fastify.register(authRoutes);` — forget that 1 line and every new route returns `404 Not Found`! |
-| **4** | **1.0 / 1** | **100% CORRECT!** `loadConfig()` in `src/config.js` throws that exact error! *(You nailed it — you now know how to trace startup crashes straight to the exact file and function!)* |
