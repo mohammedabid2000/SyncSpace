@@ -258,7 +258,40 @@ export async function authRoutes(fastify) {
     },
   );
 
-  // fastify.post()
+  fastify.post(
+    '/auth/logout',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Revoke current refresh session in DB and clear HttpOnly cookie',
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const rawToken = request.cookies?.[REFRESH_COOKIE_NAME];
+
+      if (rawToken) {
+        const tokenHash = hashToken(rawToken);
+        await fastify.db.query(
+          `UPDATE auth.refresh_tokens
+          SET revoked_at = NOW()
+          WHERE token_hash = $1
+            AND revoked_at IS NULL`,
+          [tokenHash],
+        );
+      }
+      reply.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOption(fastify.config));
+
+      return reply.code(200).send({ meassage: 'Logged out' });
+    },
+  );
 
   fastify.get(
     '/auth/me',
