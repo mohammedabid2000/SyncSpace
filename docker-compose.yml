@@ -267,7 +267,9 @@ services:
       PORT: 4000
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
       JWT_SECRET: ${JWT_SECRET}
-      CORS_ORIGIN: http://localhost:8443
+      CORS_ORIGIN: https://localhost:8443
+      COOKIE_SECURE: "false"
+      COOKIE_PATH: /
     ports:
       - "127.0.0.1:4000:4000"
     networks:
