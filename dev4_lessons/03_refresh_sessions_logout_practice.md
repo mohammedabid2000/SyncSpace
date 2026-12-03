@@ -840,15 +840,19 @@ rm -f /tmp/cookies.txt /tmp/stolen_cookies.txt /tmp/before_logout.txt
 1. **Why `COOKIE_PATH` Can't Be Hardcoded to `'/auth'`:** Locally our refresh URL is `http://localhost:4000/auth/refresh`, while behind Dev 5's Nginx it will be `https://localhost:8443/api/auth/refresh`. What happens in Chrome if the cookie had `path: '/auth'` once Nginx is in front?
 
 answer:
+you speed up when you explained that, I did never understand it at all. All of it
 
 2. **Code Reuse (`issueRefreshSession`):** Inside `src/routes/auth.js`, we pulled 5 steps into one helper function `issueRefreshSession(fastify, reply, userId)`. Which **2 routes today** call it, and which **future task (Task 5)** will also reuse it?
 
 answer:
+it is called by '/auth/login' and '/auth/refresh' and will be called by google auth
 
 3. **`app.js` Registration Order Again!** In `src/app.js`, why did we call `fastify.decorate('config', config)` and `await fastify.register(cookie)` **BEFORE** `await fastify.register(authRoutes)`?
 
 answer:
+routes are now useing both cookie and fastify.config, we must decorate config and register the cookie plugin before registering routes. otherwise for routes config and cookie will be undefined.
 
 4. **Database Cascade Safety:** In `001_init_auth_schema.sql`, we wrote `user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE`. What happens in `auth.refresh_tokens` tomorrow when an `ADMIN` deletes a banned user from `auth.users`?
 
 answer:
+postgre will delete all refresh tokens that thier user_id belongs to the deleted user!
