@@ -82,6 +82,20 @@ server {
         root /usr/share/nginx/html;
     }
 
+    # Auth service: /api/auth/login -> auth:4000/auth/login. This longer prefix
+    # wins over /api/ below, and never reaches auth's /internal/ or /docs routes.
+    location /api/auth/ {
+        client_max_body_size 1m;
+
+        proxy_pass http://auth:4000/auth/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+    }
+
     # REST API: /api/rooms -> backend:3000/rooms. The trailing slash on
     # proxy_pass strips the /api prefix, so NestJS keeps its plain routes.
     location /api/ {
