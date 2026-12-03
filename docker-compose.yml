@@ -338,7 +338,8 @@ services:
 
   # ---------- AUTH ----------
   # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.
-  # Nginx exposes only /api/auth/; /internal/verify stays on the backend network.
+  # No host port: nginx exposes only /api/auth/, so /internal/verify and the
+  # Swagger page at /docs are reachable only from the backend network.
   auth:
     build: ./services/auth
     container_name: syncspace-auth
@@ -356,8 +357,6 @@ services:
       # Send the refresh cookie only to the auth routes. NODE_ENV=production
       # already marks it Secure, which works because the site is HTTPS-only.
       COOKIE_PATH: /api/auth
-    ports:
-      - "127.0.0.1:4000:4000"
     networks:
       - database
       - backend
