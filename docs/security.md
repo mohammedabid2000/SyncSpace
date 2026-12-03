@@ -16,6 +16,9 @@ Check: `openssl s_client -connect localhost:8443 </dev/null | grep -E "subject|P
 - The Nginx image is `owasp/modsecurity-crs`, with `MODSEC_RULE_ENGINE=On`: matching requests are **blocked** with 403, not just logged.
 - It inspects every request, including `/api/` JSON bodies and the WebSocket upgrade on `/ws/`, before anything reaches the backend.
 - Covered attack classes include SQL injection, XSS, path traversal, remote file inclusion, scanner signatures and protocol abuse.
+- Allowed methods are GET, HEAD, POST, OPTIONS, PATCH and DELETE (`ALLOWED_METHODS`). The CRS default has no PATCH or DELETE, which the REST API needs.
+- **Temporary:** nginx answers 403 to every write on `/api/users`, because those backend routes have no auth guard yet. Remove the rule when they do.
+- Login and register are rate-limited in nginx to slow down password guessing.
 
 Check:
 
@@ -57,7 +60,7 @@ docker exec syncspace-orchestrator wget -qS -O /dev/null http://docker-socket-pr
 
 ## 5. Secrets
 
-- Credentials live in `.env`, which Git ignores. `.env.example` holds placeholders only.
+- Credentials live in `.env`, which Git ignores. `.env.example` holds placeholders only, and `make up` refuses the example `JWT_SECRET`.
 - Each ELK component has its own least-privilege account:
   - Logstash writes as `syncspace_log_writer`, which can only create documents in `syncspace-nginx-access-*` and `syncspace-waf-audit-*`;
   - Kibana connects as `kibana_system`;
@@ -73,7 +76,9 @@ The `syncspace-logs` lifecycle policy deletes daily log indices 30 days after cr
 | Item | Owner |
 |---|---|
 | Vault runs in **dev mode**: in-memory, root token from `.env`. Move to server mode with file storage, unsealing, and one policy per service, then have the services read their secrets from Vault instead of `.env`. | DevOps + Dev 4 |
+| cAdvisor mounts `/var/run` read-only, which includes the Docker socket, so the socket proxy is not the only container that can reach it. | DevOps |
 | `postgres-exporter` uses the application's database user. Give it a read-only `pg_monitor` role. | DevOps |
+| The backend's `/users` routes and the room WebSocket have no authentication. | Dev 3 |
 | Production TLS certificate (Let's Encrypt) and firewall rules for 443 and the Neko UDP range. | DevOps, at deployment |
 | TURN server for WebRTC users behind strict NAT. | DevOps + Dev 2 |
 | Neko containers publish their ports on the host and have no CPU or memory limits yet. | Dev 2 |
