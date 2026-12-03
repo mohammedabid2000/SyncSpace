@@ -273,16 +273,3 @@ he will get 401 Unauthorized, because we revoke the token at logout.
 | **3** | **1.0 / 1** | **10/10!** Exact right reason: 512 bits of pure randomness ($2^{512}$) isn't in any dictionary, so brute-force odds are effectively 0%. |
 | **4** | **0.9 / 1** | **Great!** You nailed the 2-tab data race on `SELECT` -> `UPDATE`. Just remember *why* one atomic `UPDATE` fixes it: PostgreSQL puts a **row lock** on that row while updating, so strictly ONE tab gets `1 row` back and the second tab gets `0 rows`! |
 | **5** | **1.0 / 1** | **10/10 — plus answer to your sharp question (`revoked_at` vs `DELETE`)!** Setting `revoked_at = NOW()` instead of deleting gives you **2 security superpowers**: (1) **Audit history** (you know *when* a user logged out or rotated a session), and (2) **Theft detection** — if you `DELETE` the row, a replayed stolen token looks like random garbage; keeping `revoked_at` lets the server recognize *"wait, someone just replayed an already-revoked real token — account might be compromised!"* *(Old expired rows can simply be cleaned up later with a periodic cleanup query.)* |
-
-
----
-
-## Grading & Corrections (`4.7 / 5` — 94% — PASSED! Zero Scroll-Ups!)
-
-| Q# | Score | Verdict & Notes |
-| :-: | :-: | :--- |
-| **1** | **0.8 / 1** | **Almost 10/10 — 1 tiny fix:** `GET /auth/me` has no body; the Access JWT is sent in the **`Authorization: Bearer <accessToken>` HTTP header** (not the request body!). Everything about React JS RAM, the browser's protected Refresh Token cookie, and storing the `SHA-256` hash + metadata in PostgreSQL is **100% spot on**! |
-| **2** | **1.0 / 1** | **Perfect!** All three shields (`HttpOnly`, `Secure`, `SameSite=Lax`) matched and explained cleanly. *(Tiny detail on `c`: it is **Chrome** itself that blocks attaching the cookie on cross-site `POST` requests from `evil.com`!)* |
-| **3** | **1.0 / 1** | **10/10!** Exact right reason: 512 bits of pure randomness ($2^{512}$) isn't in any dictionary, so brute-force odds are effectively 0%. |
-| **4** | **0.9 / 1** | **Great!** You nailed the 2-tab data race on `SELECT` -> `UPDATE`. Just remember *why* one atomic `UPDATE` fixes it: PostgreSQL puts a **row lock** on that row while updating, so strictly ONE tab gets `1 row` back and the second tab gets `0 rows`! |
-| **5** | **1.0 / 1** | **10/10 — plus answer to your sharp question (`revoked_at` vs `DELETE`)!** Setting `revoked_at = NOW()` instead of deleting gives you **2 security superpowers**: (1) **Audit history** (you know *when* a user logged out or rotated a session), and (2) **Theft detection** — if you `DELETE` the row, a replayed stolen token looks like random garbage; keeping `revoked_at` lets the server recognize *"wait, someone just replayed an already-revoked real token — account might be compromised!"* *(Old expired rows can simply be cleaned up later with a periodic cleanup query.)* |

@@ -324,16 +324,3 @@ c: because JWT is not a secret it self it is shown to the client and easy to tak
 | **1** | **0.9 / 1** | **Clicked!** You nailed the offline forward dictionary loop (`hash each word with SHA-256 and compare to stolen hash`). **One key precision on `malloc(64 MB)`:** it doesn't just make 1 guess take ~50–60ms — it **starves the GPU's VRAM** (`24 GB / 64 MB ≈ 375`), forcing over **15,600 of the GPU's 16,000 cores to sit idle** because they literally run out of memory! |
 | **2** | **1.0 / 1** | **10/10 — PERFECT!** The random salt is stored right inside Alice's `$argon2id$...` hash string in PostgreSQL, so `argon2.verify()` reads that exact salt, re-hashes Alice's typed password, and compares! |
 | **3** | **0.9 / 1** | **Clicked!** **(a)** Browser — exact! **(c)** Readable by anyone (Base64URL is NOT encryption), so never put secrets in it — exact! **(b) Tiny sharp polish:** Fastify does NOT rebuild the JWT from database data — it takes **`part1 + "." + part2` from the token Alice just sent**, recomputes **ONLY Part 3 (the HMAC-SHA256 signature)** using `SERVER_JWT_SECRET`, and compares that expected signature to `part3`. Because Alice edited `part2` without knowing `SERVER_JWT_SECRET`, the two signatures don't match -> `401 Unauthorized`! |
-
-
----
-
-## Grading — "Did It Click?" Re-Check (`2.8 / 3` — CLICKED! PASSED!)
-
-**Task 2 Theory is VALIDATED!** Unlocked: **`02_passwords_register_login_jwt_practice.md`**
-
-| Q# | Score | Verdict & Final Polish |
-| :-: | :-: | :--- |
-| **1** | **0.9 / 1** | **Clicked!** You nailed the offline forward dictionary loop (`hash each word with SHA-256 and compare to stolen hash`). **One key precision on `malloc(64 MB)`:** it doesn't just make 1 guess take ~50–60ms — it **starves the GPU's VRAM** (`24 GB / 64 MB ≈ 375`), forcing over **15,600 of the GPU's 16,000 cores to sit idle** because they literally run out of memory! |
-| **2** | **1.0 / 1** | **10/10 — PERFECT!** The random salt is stored right inside Alice's `$argon2id$...` hash string in PostgreSQL, so `argon2.verify()` reads that exact salt, re-hashes Alice's typed password, and compares! |
-| **3** | **0.9 / 1** | **Clicked!** **(a)** Browser — exact! **(c)** Readable by anyone (Base64URL is NOT encryption), so never put secrets in it — exact! **(b) Tiny sharp polish:** Fastify does NOT rebuild the JWT from database data — it takes **`part1 + "." + part2` from the token Alice just sent**, recomputes **ONLY Part 3 (the HMAC-SHA256 signature)** using `SERVER_JWT_SECRET`, and compares that expected signature to `part3`. Because Alice edited `part2` without knowing `SERVER_JWT_SECRET`, the two signatures don't match -> `401 Unauthorized`! |
