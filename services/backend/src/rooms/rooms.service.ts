@@ -143,6 +143,35 @@ export class RoomsService {
     return room;
   }
 
+  async getNekoConnection(roomId: string, userId: string) {
+    const member = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+      select: { role: true },
+    });
+    if (!member) {
+      throw new ForbiddenException('Join the room before connecting to Neko');
+    }
+
+    const session = await this.prisma.roomNekoSession.findUnique({
+      where: { roomId },
+      select: {
+        httpPort: true,
+        ownerPassword: true,
+        viewerPassword: true,
+      },
+    });
+    if (!session) {
+      throw new NotFoundException('Neko session not found for this room');
+    }
+
+    const isOwner = member.role === RoomRole.OWNER;
+    return {
+      httpPort: session.httpPort,
+      role: isOwner ? 'owner' : 'viewer',
+      password: isOwner ? session.ownerPassword : session.viewerPassword,
+    };
+  }
+
   async update(id: string, data: UpdateRoomDto) {
     return this.prisma.room.update({
       where: { id },
