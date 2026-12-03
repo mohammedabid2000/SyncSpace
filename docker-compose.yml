@@ -58,6 +58,8 @@ services:
         condition: service_healthy
       backend:
         condition: service_healthy
+      auth:
+        condition: service_healthy
     networks:
       - frontend
       - backend
@@ -331,6 +333,38 @@ services:
     networks:
       - database
       - backend
+
+  # ---------- AUTH ----------
+  # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.
+  # Nginx exposes only /api/auth/; /internal/verify stays on the backend network.
+  auth:
+    build: ./services/auth
+    container_name: syncspace-auth
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      # The service refuses to start with fewer than 32 characters.
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 characters) in your environment file}
+      CORS_ORIGIN: https://localhost:${HTTPS_PORT:-8443}
+      # Send the refresh cookie only to the auth routes. NODE_ENV=production
+      # already marks it Secure, which works because the site is HTTPS-only.
+      COOKIE_PATH: /api/auth
+    ports:
+      - "127.0.0.1:4000:4000"
+    networks:
+      - database
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   # Production Vite build served by the frontend's own Nginx on port 3000.
   frontend:
