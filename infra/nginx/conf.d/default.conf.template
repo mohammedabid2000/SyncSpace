@@ -17,6 +17,16 @@ map $http_upgrade $connection_upgrade {
     '' close;
 }
 
+# TEMPORARY: the backend's /users routes have no auth guard yet, and
+# DELETE /users removes every user. Refuse writes to them here until the guard
+# exists, then delete this map and the "if" in /api/. Express matches paths
+# case-insensitively, so this does too.
+map "$request_method:$uri" $users_write_blocked {
+    default 0;
+    "~^(GET|HEAD|OPTIONS):" 0;
+    "~*^[A-Z]+:/api/users(/|$)" 1;
+}
+
 server {
     listen ${PORT} default_server;
 
@@ -101,6 +111,10 @@ server {
     location /api/ {
         client_max_body_size 10m;
 
+        if ($users_write_blocked) {
+            return 403;
+        }
+
         proxy_pass http://backend:3000/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -113,6 +127,12 @@ server {
     # Real-time WebSocket: wss://host/ws/rooms/<id> -> backend:3000/rooms/<id>,
     # where the NestJS room gateway accepts the upgrade.
     location /ws/ {
+        # A WebSocket handshake is always a GET. Without this, /ws/ would be a
+        # second way to reach every REST route (DELETE /ws/users).
+        limit_except GET {
+            deny all;
+        }
+
         proxy_pass http://backend:3000/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;

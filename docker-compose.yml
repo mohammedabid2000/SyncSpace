@@ -38,6 +38,8 @@ services:
       SERVER_NAME: localhost
       NGINX_ALWAYS_TLS_REDIRECT: "on"
       MODSEC_RULE_ENGINE: "On"
+      # The CRS default has no PATCH or DELETE, which the REST API needs.
+      ALLOWED_METHODS: "GET HEAD POST OPTIONS PATCH DELETE"
       # Audit only blocked or failed requests, as one JSON line each, next to
       # the access log so Filebeat ships both. Parts A, H and Z keep the
       # client, request line and matched rules. Headers (B) and bodies
