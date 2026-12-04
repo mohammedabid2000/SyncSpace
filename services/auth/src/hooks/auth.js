@@ -24,7 +24,7 @@ async function authPlugin(fastify, { jwtSecret }) {
   fastify.decorate('requireAdmin', async (request, reply) => {
     const result = await fastify.db.query(
       'SELECT global_role FROM auth.users WHERE id = $1',
-      [request.usre.sub],
+      [request.user.sub],
     );
 
     const user = result.rows[0];

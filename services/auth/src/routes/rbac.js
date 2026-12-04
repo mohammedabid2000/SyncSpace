@@ -59,8 +59,8 @@ export async function rbacRoutes(fastify) {
       },
     },
     async (_request, reply) => {
-      const result = await fastify.db.qurey(
-        `SELECT id, username, email, displayname, global_role, created_at
+      const result = await fastify.db.query(
+        `SELECT id, username, email, display_name, global_role, created_at
         FROM auth.users
         ORDER BY created_at DESC`,
       );
@@ -84,11 +84,11 @@ export async function rbacRoutes(fastify) {
           type: 'object',
           additionalProperties: false,
           minProperties: 1,
-        },
-        properties: {
-          username: { type: 'string', minLength: 3, maxLength: 32, pattern: '^[a-zA-Z0-9_]+$' },
-          displayName: { type: 'string', minLength: 1, maxLength: 100 },
-          globalRole: { type: 'string', enum: ['USER', 'ADMIN'] },
+          properties: {
+            username: { type: 'string', minLength: 3, maxLength: 32, pattern: '^[a-zA-Z0-9_]+$' },
+            displayName: { type: 'string', minLength: 1, maxLength: 100 },
+            globalRole: { type: 'string', enum: ['USER', 'ADMIN'] },
+          },
         },
         response: {
           200: {
@@ -111,7 +111,7 @@ export async function rbacRoutes(fastify) {
       }
 
       const existingResult = await fastify.db.query(
-        'SELECT id, global_role FROM auth WHERE id = $1',
+        'SELECT id, global_role FROM auth.users WHERE id = $1',
         [userId],
       );
       const targetUser = existingResult.rows[0];
@@ -123,10 +123,10 @@ export async function rbacRoutes(fastify) {
       // If only one adime remained,\\
       // the error: 'Admins cannot demote their own account' would work before this check
       // My code would never reach this check therefor
-      if (targetUser.globalRole === 'ADMIN' && newRole === 'USER') {
+      if (targetUser.global_role === 'ADMIN' && newRole === 'USER') {
         const adminCount = await countAdmins(fastify.db);
         if (adminCount <= 1) {
-          return reply.code(400).send({ error: 'Connot demote the last remaining admin' });
+          return reply.code(400).send({ error: 'Cannot demote the last remaining admin' });
         }
       }
 
@@ -134,9 +134,9 @@ export async function rbacRoutes(fastify) {
         const updated = await fastify.db.query(
           `UPDATE auth.users
           SET username =  COALESCE($1, username),
-            display_name = COALESC(2$, display_name),
-            global_role = COALESC($3, global_role),
-            update_at = NOW()
+            display_name = COALESCE($2, display_name),
+            global_role = COALESCE($3, global_role),
+            updated_at = NOW()
           WHERE id = $4
           RETURNING id, username, email, display_name, global_role, created_at`,
           [newUsername, newDisplayName, newRole, userId],
@@ -180,10 +180,10 @@ export async function rbacRoutes(fastify) {
       }
 
       const existingResult = await fastify.db.query(
-        'SELECT id, global_role FROM auth.users WHERE id = $1'
+        'SELECT id, global_role FROM auth.users WHERE id = $1',
         [userId],
       );
-      const targetUser = existingResult.row[0];
+      const targetUser = existingResult.rows[0];
       if (!targetUser) {
         return reply.code(404).send({ error: 'User not found' });
       }

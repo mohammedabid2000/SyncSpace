@@ -100,7 +100,7 @@ export async function authRoutes(fastify) {
 
       try {
         const result = await fastify.db.query(
-          `INSERT INTO auth.users (username, email, password_hash, display_name)
+          `INSERT INTO auth.users (username, email, password_hash, display_name, global_role)
           VALUES ($1, $2, $3, $4, $5)
           RETURNING id, username, email, display_name, global_role, created_at`,
           [username, email, passwordHash, displayName, globalRole],
