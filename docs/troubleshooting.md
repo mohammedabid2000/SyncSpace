@@ -23,6 +23,8 @@ Use `node:24-alpine` for the frontend. Commit the updated `package-lock.json`.
 | `502 Bad Gateway` on `/api/` or `/ws/` | Backend down or still starting. | `make logs SERVICES=backend`. Nginx waits for the backend healthcheck, but a crash after startup still gives 502. |
 | `403 Forbidden` on a normal request | A ModSecurity rule matched. | Kibana → `syncspace-waf-audit-*`, find the request, read `waf.transaction.messages`. Fix the request, or add a narrow CRS exclusion for that rule ID and path. |
 | Browser certificate warning | Self-signed local certificate. | Expected locally. `make certs FORCE=1` regenerates it. |
+| `make up` stops with `JWT_SECRET in .env is missing, shorter…` | An `.env` from before the auth service, or the public example value. | Set `JWT_SECRET` to the output of `openssl rand -hex 32`. |
+| `429 Too Many Requests` on login | The nginx rate limit. | Wait a few seconds. |
 | `make up` fails on port 8080/8443 | Something else uses the port. | Set `HTTP_PORT`/`HTTPS_PORT` in `.env`. |
 
 ## Backend and database
@@ -40,7 +42,7 @@ Use `node:24-alpine` for the frontend. Commit the updated `package-lock.json`.
 |---|---|---|
 | `401` on `/sessions` | `ORCHESTRATOR_API_TOKEN` empty or the header is wrong. | Set the token in `.env` and send `x-orchestrator-token`. |
 | `/docker/health` fails, proxy logs show connection errors | The proxy can't reach the Docker socket. | `make` sets `DOCKER_SOCKET` from `docker context inspect`. Check `echo $DOCKER_SOCKET` and that the path exists. |
-| Session start fails with `No such image` | The proxy blocks image pulls. | `docker pull ghcr.io/m1k1o/neko/firefox:latest` on the host. |
+| Session start fails with `No such image` | The proxy blocks image pulls. | `make neko-image` on the host. |
 | Video stays black but the page loads | WebRTC UDP can't reach the browser. | Check `NEKO_WEBRTC_NAT1TO1` and that the session's UDP port is published and not firewalled. |
 
 ## Logs (ELK)
