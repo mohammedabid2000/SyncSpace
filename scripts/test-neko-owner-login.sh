@@ -17,8 +17,8 @@ syncspace_test_owner_login() {
     password="$(openssl rand -hex 16)" || return 1
     payload="$(jq -n --arg username "$name" --arg email "$name@example.com" --arg password "$password" '{username: $username, email: $email, password: $password}')" || return 1
 
-    registration_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-      --request POST http://127.0.0.1:4000/auth/register \
+    registration_code="$(curl --insecure --silent --show-error --output /dev/null --write-out '%{http_code}' \
+      --request POST https://localhost:8443/api/auth/register \
       --header 'Content-Type: application/json' --data "$payload")" || return 1
     if [ "$registration_code" != 201 ]; then
       printf 'Registration failed: HTTP %s\n' "$registration_code" >&2
@@ -27,8 +27,8 @@ syncspace_test_owner_login() {
   fi
 
   payload="$(jq -n --arg identifier "$name" --arg password "$password" '{identifier: $identifier, password: $password}')" || return 1
-  login_response="$(curl --silent --show-error --fail-with-body \
-    --request POST http://127.0.0.1:4000/auth/login \
+  login_response="$(curl --insecure --silent --show-error --fail-with-body \
+    --request POST https://localhost:8443/api/auth/login \
     --header 'Content-Type: application/json' --data "$payload")" || return 1
   token="$(jq -er '.accessToken | select(type == "string" and length > 0)' <<< "$login_response")" || return 1
 
