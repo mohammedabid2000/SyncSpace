@@ -13,6 +13,7 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
                │ nginx + ModSecurity  │──────────────────────► frontend:3000  (built React app)
                │ TLS ends here        │
                └─────────┬────────────┘   backend network
+                         ├── /api/auth/* ──► auth:4000  (accounts and tokens)
                          ├── /api/*  ──► backend:3000  (NestJS REST)
                          └── /ws/*   ──► backend:3000  (NestJS WebSocket gateway)
                                             │
@@ -31,8 +32,8 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
 | Network | Members | `internal` | Why |
 |---|---|---|---|
 | `frontend` | nginx, frontend | no | Nginx fetches the static React build from the frontend container. |
-| `backend` | nginx, backend, orchestrator, Vault, the ELK containers, monitoring | no | Application and observability traffic. |
-| `database` | postgres, backend, backend-migrate, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
+| `backend` | nginx, auth, backend, orchestrator, Vault, the ELK containers, monitoring | no | Application and observability traffic. |
+| `database` | postgres, auth, backend, backend-migrate, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
 | `docker-api` | orchestrator, docker-socket-proxy | **yes** | The only path to the Docker daemon, reachable by the orchestrator alone. |
 
 Two rules decide who can talk to whom:
@@ -48,6 +49,7 @@ Two rules decide who can talk to whom:
 | nginx | 8443 | `127.0.0.1:8443` | TLS, ModSecurity, routing. The one public entry point. |
 | frontend | 3000 | `127.0.0.1:3000` | Debug only: skips TLS and the WAF. |
 | backend | 3000 | `127.0.0.1:3002` | Debug only: skips TLS and the WAF. |
+| auth | 4000 | none | Through nginx only (`/api/auth/`). `/internal/verify` and `/docs` stay on the `backend` network. |
 | orchestrator | 3100 | `127.0.0.1:3100` | Session API, protected by `ORCHESTRATOR_API_TOKEN`. |
 | docker-socket-proxy | 2375 | none | Reachable only on `docker-api`. |
 | postgres | 5432 | none | Internal network only. |
@@ -65,8 +67,9 @@ Every host binding is on `127.0.0.1`, so nothing is reachable from other machine
 
 | Path | Goes to | Notes |
 |---|---|---|
+| `/api/auth/…` | `http://auth:4000/auth/…` | Login and register are limited to 20 attempts per minute per client (burst of 10), then `429`. |
 | `/api/…` | `http://backend:3000/…` | The `/api` prefix is stripped: `/api/rooms` → `/rooms`. Bodies limited to 10 MB. |
-| `/ws/…` | `http://backend:3000/…` | WebSocket upgrade: `wss://host/ws/rooms/<id>` → `/rooms/<id>`. Idle timeout 1 h. |
+| `/ws/…` | `http://backend:3000/…` | WebSocket upgrade: `wss://host/ws/rooms/<id>` → `/rooms/<id>`. Idle timeout 1 h. GET only, so it can't be used to call REST routes. |
 | `/healthz` | Nginx itself | Used by the Nginx healthcheck. |
 | everything else | `http://frontend:3000` | React Router decides what to show (`/signin`, `/room/:id` …). |
 
