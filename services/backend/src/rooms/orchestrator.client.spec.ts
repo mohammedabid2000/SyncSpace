@@ -59,4 +59,20 @@ describe('OrchestratorClient', () => {
       },
     );
   });
+
+  it('treats an already missing session as deleted', async () => {
+    vi.stubEnv('ORCHESTRATOR_API_TOKEN', 'test-token');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+
+    await expect(new OrchestratorClient().deleteSession(7)).resolves.toBeUndefined();
+  });
+
+  it('still rejects other orchestrator errors when deleting', async () => {
+    vi.stubEnv('ORCHESTRATOR_API_TOKEN', 'test-token');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+
+    await expect(new OrchestratorClient().deleteSession(7)).rejects.toThrow(
+      'Orchestrator could not delete a session. (HTTP 500)',
+    );
+  });
 });

@@ -56,6 +56,10 @@ export class OrchestratorClient {
       throw new ServiceUnavailableException('Orchestrator is unavailable');
     }
 
+    if (response.status === 404) {
+      return;
+    }
+
     if (!response.ok) {
       throw new ServiceUnavailableException(
         `Orchestrator could not delete a session. (HTTP ${response.status})`,
