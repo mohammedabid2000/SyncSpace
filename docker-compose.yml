@@ -270,6 +270,7 @@ services:
       CORS_ORIGIN: https://localhost:8443
       COOKIE_SECURE: "false"
       COOKIE_PATH: /
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-admin@syncspace.local}
     ports:
       - "127.0.0.1:4000:4000"
     networks:
