@@ -91,14 +91,19 @@ export async function authRoutes(fastify) {
       const email = request.body.email.trim().toLowerCase();
       const displayName = request.body.displayName?.trim() || username;
 
+      const globalRole =
+        fastify.config.adminBootstrapEmail && email === fastify.config.adminBootstrapEmail
+          ? 'ADMIN'
+          : 'USER';
+
       const passwordHash = await hashPassword(request.body.password);
 
       try {
         const result = await fastify.db.query(
           `INSERT INTO auth.users (username, email, password_hash, display_name)
-          VALUES ($1, $2, $3, $4)
+          VALUES ($1, $2, $3, $4, $5)
           RETURNING id, username, email, display_name, global_role, created_at`,
-          [username, email, passwordHash, displayName],
+          [username, email, passwordHash, displayName, globalRole],
         );
         return reply.code(201).send({ user: toPublicUser(result.rows[0]) });
       } catch (err) {

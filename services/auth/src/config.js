@@ -17,6 +17,9 @@ export function loadConfig() {
       ? process.env.COOKIE_SECURE === 'true'
       : nodeEnv === 'production';
 
+  const adminBootstrapEmail =
+    process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase() || null;
+
   return {
     nodeEnv,
     port,
@@ -27,5 +30,6 @@ export function loadConfig() {
     cookieSecure,
     cookiePath: process.env.COOKIE_PATH ?? '/',
     refreshTokenDays: Number(process.env.REFRESH_TOKEN_DAYS ?? 7),
+    adminBootstrapEmail,
   };
 }
