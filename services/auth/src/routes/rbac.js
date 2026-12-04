@@ -103,7 +103,7 @@ export async function rbacRoutes(fastify) {
     async (request, reply) => {
       const { userId } = request.params;
       const newUsername = request.body.username?.trim() ?? null;
-      const newDisplayName = request.body.displayName?.trim() ?? null;
+      const newDisplayName = request.body.displayName?.trim() || null;
       const newRole = request.body.globalRole ?? null;
 
       if (userId === request.user.sub && newRole === 'USER') {
@@ -119,10 +119,6 @@ export async function rbacRoutes(fastify) {
         return reply.code(404).send({ error: 'User not found' });
       }
 
-      // I am aware that this check is useless.
-      // If only one adime remained,\\
-      // the error: 'Admins cannot demote their own account' would work before this check
-      // My code would never reach this check therefor
       if (targetUser.global_role === 'ADMIN' && newRole === 'USER') {
         const adminCount = await countAdmins(fastify.db);
         if (adminCount <= 1) {
@@ -133,7 +129,7 @@ export async function rbacRoutes(fastify) {
       try {
         const updated = await fastify.db.query(
           `UPDATE auth.users
-          SET username =  COALESCE($1, username),
+          SET username = COALESCE($1, username),
             display_name = COALESCE($2, display_name),
             global_role = COALESCE($3, global_role),
             updated_at = NOW()
@@ -142,7 +138,7 @@ export async function rbacRoutes(fastify) {
           [newUsername, newDisplayName, newRole, userId],
         );
 
-        return reply.code(200).send({ user:toPublicUser(updated.rows[0]) });
+        return reply.code(200).send({ user: toPublicUser(updated.rows[0]) });
       } catch (err) {
         if (err.code === '23505') {
           return reply.code(409).send({ error: 'Username already exists' });
@@ -157,7 +153,7 @@ export async function rbacRoutes(fastify) {
     {
       preHandler: [fastify.authenticate, fastify.requireAdmin],
       schema: {
-        tags: ['RBAC (ADMIN)'],
+        tags: ['RBAC (Admin)'],
         summary: 'Delete a user account and cascade-revoke all sessions (ADMIN only)',
         security: [{ bearerAuth: [] }],
         params: userIdParamsSchema,
@@ -176,7 +172,7 @@ export async function rbacRoutes(fastify) {
       const { userId } = request.params;
 
       if (userId === request.user.sub) {
-        return reply.code(404).send({ error: 'Admins cannot delete their own account' });
+        return reply.code(400).send({ error: 'Admins cannot delete their own account' });
       }
 
       const existingResult = await fastify.db.query(
@@ -188,11 +184,10 @@ export async function rbacRoutes(fastify) {
         return reply.code(404).send({ error: 'User not found' });
       }
 
-      // The same here this check is not reachable
       if (targetUser.global_role === 'ADMIN') {
         const adminCount = await countAdmins(fastify.db);
         if (adminCount <= 1) {
-          return reply.code(400).send({ error: 'Connot delete the last remaining admin' });
+          return reply.code(400).send({ error: 'Cannot delete the last remaining admin' });
         }
       }
 

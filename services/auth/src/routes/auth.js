@@ -36,7 +36,7 @@ function getRefreshCookieOption(config) {
     secure: config.cookieSecure,
     sameSite: 'lax',
     path: config.cookiePath,
-  }
+  };
 }
 
 async function issueRefreshSession(fastify, reply, userId) {
@@ -160,7 +160,7 @@ export async function authRoutes(fastify) {
       const result = await fastify.db.query(
         `SELECT id, username, email, password_hash, display_name, global_role, created_at
         FROM auth.users
-        WHERE username = $1 OR email = Lower($1)
+        WHERE username = $1 OR email = LOWER($1)
         LIMIT 1`,
         [rawLogin],
       );

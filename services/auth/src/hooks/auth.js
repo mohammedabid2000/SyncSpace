@@ -33,7 +33,7 @@ async function authPlugin(fastify, { jwtSecret }) {
       return reply.code(401).send({ error: 'User account no longer exists' });
     }
 
-    if (user.global_role != 'ADMIN') {
+    if (user.global_role !== 'ADMIN') {
       return reply.code(403).send({ error: 'Admin privileges required' });
     }
   });
