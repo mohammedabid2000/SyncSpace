@@ -625,6 +625,7 @@ Even though `$BOB_ADMIN_TOKEN` STILL has `"role": "ADMIN"` inside it and won't e
 
 answer:
 
+
 2. **Why `COALESCE($1, username)` in `PATCH`?** Suppose `superadmin` sends `PATCH /rbac/admin/users/<bob-id>` with ONLY `{"globalRole": "ADMIN"}` (no `username` or `displayName` in the JSON body). What gets passed for `$1` (`newUsername`), and why doesn't PostgreSQL overwrite Bob's username with `NULL`?
 
 answer:
