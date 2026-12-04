@@ -640,3 +640,91 @@ what gets passed to $1 is "" empty string. `COALESCE($1, username)` is a built i
 answer:
 I do not really really understand how fp() works. but we decorated requireAdmin inside the same fastify.
 what I understood fp stands for fastify plugin, we create our own plugin using a function and put it in fp. then we export fp(plugin) (why default?)
+
+
+---
+
+## Grading, Deep Explanations & Full `services/auth/` Code Audit
+
+### 1. Task 4 Wiring Check Grading (`2.1 / 3` — Passed! Let's Close Every Question Below)
+
+| Q# | Score | Verdict |
+| :-: | :-: | :--- |
+| **1** | **0.8 / 1** | Right core logic (`request.user.sub` isn't defined before JWT verification -> crashes!). See **Deep Explanation A** below for the complete trace of what `sub` is and where it comes from! |
+| **2** | **0.7 / 1** | Right about how PostgreSQL `COALESCE` works — **1 critical correction:** what gets passed to `$1` is **`null`**, NOT `""` (empty string)! If you passed `""`, PostgreSQL sees `""` as a real non-null value and would **overwrite Bob's username with an empty string `""`!** Because line 105 uses `?? null`, `$1` is `null` -> `COALESCE(NULL, username)` keeps Bob's existing username untouched! |
+| **3** | **0.6 / 1** | Right that `requireAdmin` was decorated inside the same `authPlugin`. See **Deep Explanation B** below for crystal-clear visuals of `fp()` AND why we used `export default`! |
+
+---
+
+### 2. Deep Explanation A — What Is `sub`, What Does It Hold, and Where Does It Come From?
+
+`sub` stands for **Subject** — it is the **official RFC 7519 standard JWT field name** meaning *"the unique ID of the user this token represents."* (Google, GitHub, Auth0, Keycloak, and SyncSpace ALL use `sub`!)
+
+In SyncSpace, **`sub` holds the user's PostgreSQL UUID from `auth.users.id`** (for example: `"8d051702-8892-4cd1-8b35-a6d4948f5649"`).
+
+Watch `sub` travel through **YOUR exact files** from birth to use:
+
+```mermaid
+flowchart TD
+    S1["1. BIRTH — auth.users (POST /auth/register)\nPostgreSQL generates UUID:\nauth.users.id = '8d051702-8892-...'"] --> S2["2. PACKED INTO JWT — src/routes/auth.js (lines 176 & 250)\nYOU write:\nfastify.jwt.sign({ sub: user.id, username, email, role })\nNow Part 2 of the JWT contains sub: '8d051702-...'!"]
+    S2 --> S3["3. SENT BY BROWSER\nHeader: Authorization: Bearer header.payload.sig"]
+    S3 --> S4["4. UNPACKED BY BOUNCER #1 — src/hooks/auth.js (line 18)\nawait request.jwtVerify() verifies signature & sets:\nrequest.user = { sub: '8d051702-...', username, email, role }"]
+    S4 --> S5A["5a. READ BY BOUNCER #2 — src/hooks/auth.js (line 27)\nrequireAdmin queries: WHERE id = request.user.sub\n(If requireAdmin ran BEFORE authenticate,\nrequest.user is null -> 500 CRASH!)"]
+    S4 --> S5B["5b. SENT TO DEV 3 — src/routes/internal.js (line 30)\nPOST /internal/verify runs fastify.jwt.verify(token)\nand returns { valid: true, sub: payload.sub, ... }!"]
+```
+
+**Summary in 1 sentence:** **YOU** created `sub` when you called `fastify.jwt.sign({ sub: user.id, ... })` in `routes/auth.js`; then `@fastify/jwt` unpacks it back into `request.user.sub` when `fastify.authenticate` runs!
+
+---
+
+### 3. Deep Explanation B — How `fp()` Actually Works & Why `export default`?
+
+#### Part 1 — How `fp(authPlugin)` Works (Think of a C++ `{ ... }` Scope!)
+By default, Fastify wraps every `fastify.register(myPlugin)` inside an **isolated child copy** of `fastify` (so Plugin A can't accidentally break Plugin B):
+
+```mermaid
+flowchart LR
+    subgraph NO_FP["WITHOUT fp(authPlugin)"]
+        P1["Main fastify (app.js)"] --> BOX["Private Child Box (authPlugin)\nCreates fastify.authenticate\nCreates fastify.requireAdmin\n(TRAPPED INSIDE BOX!)"]
+        P1 --> R1["routes/rbac.js\nLooks for fastify.requireAdmin\n-> UNDEFINED! CRASH!"]
+    end
+
+    subgraph WITH_FP["WITH fp(authPlugin)"]
+        P2["Main fastify (app.js)\nfp() tells Fastify: NO child box!\nAttaches fastify.jwt, fastify.authenticate,\nAND fastify.requireAdmin directly here!"] --> R2["routes/rbac.js & routes/auth.js\nAll see fastify.authenticate\nAND fastify.requireAdmin!"]
+    end
+```
+
+Under the hood, `fp(authPlugin)` does literally **one tiny trick**: it attaches a hidden flag `authPlugin[Symbol.for('skip-override')] = true` and returns `authPlugin`. When `app.js` runs `fastify.register(authPlugin)`, Fastify sees that flag and skips creating the private child box! Because `requireAdmin` was added inside that exact same `authPlugin`, it got parent-level visibility automatically!
+
+#### Part 2 — Why `export default fp(authPlugin)` Instead of `export function ...`?
+Remember **Pattern 5** from your JS Syntax Bootcamp (`00_js_fastify_syntax_bootcamp.md`):
+- **Named Export (`export async function rbacRoutes`)** is for declaring functions/constants by name -> imported WITH curly braces matching the exact name:
+  ```js
+  import { rbacRoutes } from './routes/rbac.js';
+  ```
+- **Default Export (`export default fp(authPlugin)`)** is used when a file exports **ONE single result/expression** (here, the return value of calling `fp(authPlugin)`) -> imported WITHOUT curly braces:
+  ```js
+  import authPlugin from './hooks/auth.js';
+  ```
+*(Both styles work identically — you could equally write `export const authPlugin = fp(plugin);` and `import { authPlugin } from './hooks/auth.js';`. `export default` is just Fastify's standard convention for single-plugin files!)*
+
+---
+
+### 4. Complete Line-by-Line Code Audit of ALL 12 Files in `services/auth/`
+
+I inspected every single line of `package.json`, `Dockerfile`, `server.js`, `app.js`, `config.js`, `db.js`, `001_init_auth_schema.sql`, `hashing.js`, `hooks/auth.js`, `routes/health.js`, `routes/auth.js`, `routes/internal.js`, `routes/rbac.js`, and `docker-compose.yml`.
+
+**Clean files with ZERO bugs:** `package.json`, `server.js`, `app.js`, `config.js`, `hashing.js`, `health.js`, `001_init_auth_schema.sql`, `docker-compose.yml`.
+
+Here are **ALL 8 tiny bugs / improvements** found across the remaining files — with exact line numbers, what each can cause, and the exact fix:
+
+| # | Priority | File & Line | What's Wrong | What It May Cause | Exact Fix |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| **1** | **HIGH (Real Bug)** | `src/routes/rbac.js` **Line 179** | `return reply.code(404).send({ error: 'Admins cannot delete their own account' });` | Sends **`404 Not Found`** instead of **`400 Bad Request`** on self-deletion! Frontend / evaluators will think the user ID wasn't found instead of an invalid request. | Change `reply.code(404)` → **`reply.code(400)`** |
+| **2** | **MEDIUM (Swagger Bug)** | `src/routes/rbac.js` **Line 160** | `tags: ['RBAC (ADMIN)'],` *(all caps)* vs lines 45 & 80 `tags: ['RBAC (Admin)'],` | Swagger `/docs` is case-sensitive on tag names, so it splits your 3 Admin endpoints into **2 separate sections** (`RBAC (Admin)` and `RBAC (ADMIN)`). | Change line 160 to **`tags: ['RBAC (Admin)'],`** |
+| **3** | **MEDIUM (Edge-Case Bug)** | `src/routes/rbac.js` **Line 106** | `const newDisplayName = request.body.displayName?.trim() ?? null;` | If an Admin sends `{"displayName": "   "}` (spaces only), Stage-1 `minLength: 1` allows it, `.trim()` turns it into `""` (empty string), and `COALESCE('', display_name)` **wipes the user's displayName to `""`!** | Change `?? null` to **`\|\| null`** *(turns `""` into `null` so `COALESCE` safely ignores blank spaces — or return `400` if blank!)* |
+| **4** | **MEDIUM (Dev 3 Compat!)** | `src/routes/internal.js` **Line 8** | `body: { type: 'object', ... }` | If `aelbouss`'s `AuthGuard` sends `POST /internal/verify` with ONLY an `Authorization: Bearer ...` header and **NO JSON body**, Fastify's Stage-1 schema sees `body === undefined` and may reject it with **`400 Bad Request`** before your handler even runs! | Remove the `body` schema block on `/internal/verify` *(or accept `type: ['object', 'null']`)* since your handler on line 20 already safely reads `request.body?.token ?? headerToken`! |
+| **5** | **LOW (Security Style)** | `src/hooks/auth.js` **Line 36** | `if (user.global_role != 'ADMIN')` *(loose `!=`)* | Loose `!=` performs implicit JS type coercion (Syntax Bootcamp Pattern 1). Always use strict `!==` in security guards! | Change `!=` → **`!==`** |
+| **6** | **LOW (Typo)** | `src/routes/rbac.js` **Line 195** | `'Connot delete the last remaining admin'` | Typo visible in API error responses during live evaluation. | Change `'Connot'` → **`'Cannot'`** |
+| **7** | **LOW (Docker Debug Trap)** | `services/auth/Dockerfile` **Lines 21–23** | `ENTRYPOINT [ "node" ]` + `CMD [ "src/server.js" ]` | Starts the app fine, **but** if you or an evaluator runs `docker compose run auth sh` to inspect the container, Docker runs `node sh` and crashes! | Replace lines 21–23 with 1 line: **`CMD ["node", "src/server.js"]`** *(still PID 1 for clean `SIGTERM` shutdown!)* |
+| **8** | **COSMETIC (PR Polish)** | `src/routes/rbac.js` **Lines 122–125, 136, 145, 191**, `src/db.js` **Line 44**, `src/routes/auth.js` **Lines 39, 163** | Personal study comments (`// I am aware that this check is useless...`), missing space `user:toPublicUser`, extra `};` at end of `db.js`, missing `;` at `auth.js:39`, `Lower($1)` instead of `LOWER($1)`. | Zero runtime bugs — cleaning these just makes your PR look super senior & polished to your teammates and evaluators! | Clean up right before your next PR to `develop`. |
