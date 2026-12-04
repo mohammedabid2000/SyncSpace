@@ -624,12 +624,19 @@ Even though `$BOB_ADMIN_TOKEN` STILL has `"role": "ADMIN"` inside it and won't e
 1. **Order Inside `preHandler`:** On every admin route in `src/routes/rbac.js`, we wrote `preHandler: [fastify.authenticate, fastify.requireAdmin]`. What would crash if we accidentally reversed the array to `[fastify.requireAdmin, fastify.authenticate]`?
 
 answer:
-
+I see that requireadmin uses user.sub, the request at first comes with just the JWT which has no user.sub, to be honest I wonder
+POST http://auth:4000/internal/verify
+Returns { sub, username, email, globalRole }
+what is the sub, and what does it hold and from where it came
+I understand that user.sub will not be defined before JWT virification
 
 2. **Why `COALESCE($1, username)` in `PATCH`?** Suppose `superadmin` sends `PATCH /rbac/admin/users/<bob-id>` with ONLY `{"globalRole": "ADMIN"}` (no `username` or `displayName` in the JSON body). What gets passed for `$1` (`newUsername`), and why doesn't PostgreSQL overwrite Bob's username with `NULL`?
 
 answer:
+what gets passed to $1 is "" empty string. `COALESCE($1, username)` is a built in postgres tool that leave things as they are if we tried to replace them with null
 
 3. **Zero `fp()` Change Needed!** Why was `fastify.requireAdmin` immediately visible inside `src/routes/rbac.js` without installing or writing a new `fp()` wrapper?
 
 answer:
+I do not really really understand how fp() works. but we decorated requireAdmin inside the same fastify.
+what I understood fp stands for fastify plugin, we create our own plugin using a function and put it in fp. then we export fp(plugin) (why default?)
