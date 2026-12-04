@@ -80,7 +80,7 @@ jobs:
           persist-credentials: false
 
       - name: Build Docker images
-        run: docker compose --env-file .env.example build nginx frontend backend backend-migrate orchestrator
+        run: docker compose --env-file .env.example build nginx frontend auth backend backend-migrate orchestrator
 
   security-scan:
     runs-on: ubuntu-latest

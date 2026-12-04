@@ -17,6 +17,26 @@ map $http_upgrade $connection_upgrade {
     '' close;
 }
 
+# Slow down password guessing: count login and register attempts per client.
+# An empty key is not counted, so refresh, logout and /me are never limited.
+# Behind Docker's port mapping all clients can share one address, so the limit
+# leaves room for a whole team signing in together.
+map $uri $auth_attempt_key {
+    default "";
+    "~^/api/auth/(login|register)/?$" $binary_remote_addr;
+}
+limit_req_zone $auth_attempt_key zone=auth_attempts:10m rate=20r/m;
+
+# TEMPORARY: the backend's /users routes have no auth guard yet, and
+# DELETE /users removes every user. Refuse writes to them here until the guard
+# exists, then delete this map and the "if" in /api/. Express matches paths
+# case-insensitively, so this does too.
+map "$request_method:$uri" $users_write_blocked {
+    default 0;
+    "~^(GET|HEAD|OPTIONS):" 0;
+    "~*^[A-Z]+:/api/users(/|$)" 1;
+}
+
 server {
     listen ${PORT} default_server;
 
@@ -82,10 +102,31 @@ server {
         root /usr/share/nginx/html;
     }
 
+    # Auth service: /api/auth/login -> auth:4000/auth/login. This longer prefix
+    # wins over /api/ below, and never reaches auth's /internal/ or /docs routes.
+    location /api/auth/ {
+        client_max_body_size 1m;
+
+        limit_req zone=auth_attempts burst=10 nodelay;
+        limit_req_status 429;
+
+        proxy_pass http://auth:4000/auth/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+    }
+
     # REST API: /api/rooms -> backend:3000/rooms. The trailing slash on
     # proxy_pass strips the /api prefix, so NestJS keeps its plain routes.
     location /api/ {
         client_max_body_size 10m;
+
+        if ($users_write_blocked) {
+            return 403;
+        }
 
         proxy_pass http://backend:3000/;
         proxy_http_version 1.1;
@@ -99,6 +140,12 @@ server {
     # Real-time WebSocket: wss://host/ws/rooms/<id> -> backend:3000/rooms/<id>,
     # where the NestJS room gateway accepts the upgrade.
     location /ws/ {
+        # A WebSocket handshake is always a GET. Without this, /ws/ would be a
+        # second way to reach every REST route (DELETE /ws/users).
+        limit_except GET {
+            deny all;
+        }
+
         proxy_pass http://backend:3000/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
