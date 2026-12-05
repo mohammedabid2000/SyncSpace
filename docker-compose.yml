@@ -13,6 +13,11 @@ networks:
   docker-api:
     internal: true
     driver: bridge
+  # Neko containers started by the orchestrator join this network so nginx
+  # can reach them by name. Fixed name because the orchestrator uses it.
+  neko:
+    name: syncspace-neko
+    driver: bridge
 
 volumes:
   postgres_data:
@@ -65,6 +70,7 @@ services:
     networks:
       - frontend
       - backend
+      - neko
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--insecure", "https://localhost:8443/healthz"]
       interval: 10s
