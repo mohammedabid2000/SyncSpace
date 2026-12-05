@@ -271,6 +271,10 @@ services:
       COOKIE_SECURE: "false"
       COOKIE_PATH: /
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-admin@syncspace.local}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:4000/auth/google/callback}
+      FRONTEND_URL: ${FRONTEND_URL:-https://localhost:8443}
     ports:
       - "127.0.0.1:4000:4000"
     networks:
