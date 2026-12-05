@@ -39,7 +39,7 @@ function getRefreshCookieOption(config) {
   };
 }
 
-async function issueRefreshSession(fastify, reply, userId) {
+export async function issueRefreshSession(fastify, reply, userId) {
   const rawRefreshToken = generateRefreshToken();
   const tokenHash = hashToken(rawRefreshToken);
 
