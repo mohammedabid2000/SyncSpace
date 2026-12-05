@@ -4,13 +4,14 @@ import {
   ServiceUnavailableException,
   OnModuleInit,
 } from '@nestjs/common';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { NekoService } from '../neko/neko.service.js';
 
 const HTTP_PORT_START = 8180;
 const LEGACY_HTTP_PORT_START = 8080;
 const UDP_PORT_START = 55000;
 const MAX_SESSIONS = 100;
+const MAX_SESSION_ID = 2_147_483_647;
 
 type Session = {
   id: number;
@@ -30,7 +31,6 @@ type CreatedSession = Session & {
 @Injectable()
 export class SessionsService implements OnModuleInit {
   private readonly sessions: Session[] = [];
-  private nextId = 1;
   constructor(private readonly nekoService: NekoService) {}
 
   private readonly usedSlots = new Set<number>();
@@ -44,6 +44,14 @@ export class SessionsService implements OnModuleInit {
     throw new ServiceUnavailableException('No free Neko ports');
   }
 
+  private generateSessionId(): number {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const id = randomInt(1, MAX_SESSION_ID + 1);
+      if (!this.sessions.some((session) => session.id === id)) return id;
+    }
+    throw new ServiceUnavailableException('Could not allocate a session ID');
+  }
+
   async list(): Promise<Session[]> {
     await this.removeStoppedSessions();
     return this.sessions;
@@ -53,10 +61,10 @@ export class SessionsService implements OnModuleInit {
     await this.removeStoppedSessions();
     const ownerPassword = randomBytes(32).toString('hex');
     const viewerPassword = randomBytes(32).toString('hex');
+    const sessionId = this.generateSessionId();
     const slot = this.reserveSlot();
     const httpPort = HTTP_PORT_START + slot;
     const udpPort = UDP_PORT_START + slot;
-    const sessionId = this.nextId++;
     let containerId: string;
 
     try {
@@ -134,7 +142,6 @@ export class SessionsService implements OnModuleInit {
         httpPort,
         udpPort,
       });
-      this.nextId = Math.max(this.nextId, id + 1);
     }
   }
 
