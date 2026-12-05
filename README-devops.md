@@ -72,8 +72,8 @@ Inside a network, containers find each other by service name: `http://backend:30
 | Service | Inside port | Host binding | Purpose |
 |---|---|---|---|
 | nginx | 8080 / 8443 | `127.0.0.1:8080`, `127.0.0.1:8443` | 8080 only sends a 301 redirect to HTTPS. 8443 decrypts TLS, runs the WAF, then routes. |
-| frontend | 3000 | `127.0.0.1:3000` (for debugging) | Built React files served by a small nginx. |
-| backend | 3000 | `127.0.0.1:3002` (for debugging, skips the WAF) | NestJS API |
+| frontend | 3000 | none (through nginx only) | Built React files served by a small nginx. |
+| backend | 3000 |  none (through nginx only) | NestJS API |
 | postgres | 5432 | none (or `127.0.0.1:5432` when the network isn't internal) | Database |
 | elasticsearch | 9200 | none | Stores and searches logs |
 | logstash | 5044 | none | Receives events from Filebeat |

@@ -17,7 +17,6 @@ Check: `openssl s_client -connect localhost:8443 </dev/null | grep -E "subject|P
 - It inspects every request, including `/api/` JSON bodies and the WebSocket upgrade on `/ws/`, before anything reaches the backend.
 - Covered attack classes include SQL injection, XSS, path traversal, remote file inclusion, scanner signatures and protocol abuse.
 - Allowed methods are GET, HEAD, POST, OPTIONS, PATCH and DELETE (`ALLOWED_METHODS`). The CRS default has no PATCH or DELETE, which the REST API needs.
-- **Temporary:** nginx answers 403 to every write on `/api/users`, because those backend routes have no auth guard yet. Remove the rule when they do.
 - Login and register are rate-limited in nginx to slow down password guessing.
 
 Check:

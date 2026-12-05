@@ -42,14 +42,14 @@ test:
 	test "$$(curl -kfsS "$(HTTPS_URL)/api/test")" = "The Back end Already healthy"
 	$(COMPOSE) exec -T frontend nginx -t
 	$(COMPOSE) exec -T nginx nginx -t
-	curl --fail --silent --show-error --output /dev/null http://localhost:3000/
+	$(COMPOSE) exec -T frontend wget -q -O /dev/null http://127.0.0.1:3000/
 	curl --fail --silent --show-error --insecure --output /dev/null $(HTTPS_URL)/
 	curl --fail --silent --show-error --insecure --output /dev/null $(HTTPS_URL)/signin
 	curl --fail --silent --show-error --insecure $(HTTPS_URL)/healthz
 	curl -kfsS "$(HTTPS_URL)/api/health/db" | grep -q '"database":"connected"'
 	curl -ks -o /dev/null -w "%{http_code}" "$(HTTPS_URL)/api/auth/me" | grep -q 401
 	curl -ks -o /dev/null -w "%{http_code}" --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" --max-time 3 "$(HTTPS_URL)/ws/rooms/make-test" | grep -q 101
-	curl -fsS http://127.0.0.1:3100/docker/health > /dev/null
+	$(COMPOSE) exec -T orchestrator wget -q -O /dev/null http://127.0.0.1:3100/docker/health
 
 db-up:
 	$(COMPOSE) up -d --wait postgres
