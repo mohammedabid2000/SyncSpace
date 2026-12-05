@@ -10,10 +10,36 @@ export class UsersService {
   async createUser(data: CreateUserDto) {
     return this.prisma.user.create({
       data: {
+        ...(data.id ? { id: data.id } : {}),
         username: data.username,
         email: data.email,
-        passwordHash: data.passwordHash,
         displayName: data.displayName,
+        avatar: data.avatar,
+      },
+    });
+  }
+
+  async upsertUser(data: {
+    id: string;
+    username: string;
+    email: string;
+    displayName?: string;
+    avatar?: string;
+  }) {
+    return this.prisma.user.upsert({
+      where: { id: data.id },
+      update: {
+        username: data.username,
+        email: data.email,
+        ...(data.displayName !== undefined ? { displayName: data.displayName } : {}),
+        ...(data.avatar !== undefined ? { avatar: data.avatar } : {}),
+      },
+      create: {
+        id: data.id,
+        username: data.username,
+        email: data.email,
+        displayName: data.displayName,
+        avatar: data.avatar,
       },
     });
   }
