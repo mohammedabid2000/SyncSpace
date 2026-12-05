@@ -27,7 +27,9 @@ describe('RoomGateway', () => {
     globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const token = String((init.headers as Record<string, string>).Authorization).slice(7);
       const user = TOKENS[token];
-      return { ok: Boolean(user), json: async () => user } as Response;
+      // Same shape as the auth service's /internal/verify response.
+      const body = user && { valid: true, userId: user.sub, ...user };
+      return { ok: Boolean(user), json: async () => body } as Response;
     }) as unknown as typeof fetch;
 
     presence = new PresenceService();
