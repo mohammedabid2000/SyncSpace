@@ -160,7 +160,7 @@ describe('RoomsService', () => {
 
   describe('getNekoConnection', () => {
     const session = {
-      httpPort: 8180,
+      sessionId: 7,
       ownerPassword: 'owner-secret',
       viewerPassword: 'viewer-secret',
     };
@@ -170,7 +170,7 @@ describe('RoomsService', () => {
       prisma.roomNekoSession.findUnique.mockResolvedValue(session);
 
       await expect(service.getNekoConnection('room-1', 'owner-1')).resolves.toEqual({
-        httpPort: 8180,
+        path: '/neko/7/',
         role: 'owner',
         password: 'owner-secret',
       });
@@ -185,7 +185,7 @@ describe('RoomsService', () => {
       prisma.roomNekoSession.findUnique.mockResolvedValue(session);
 
       await expect(service.getNekoConnection('room-1', 'viewer-1')).resolves.toEqual({
-        httpPort: 8180,
+        path: '/neko/7/',
         role: 'viewer',
         password: 'viewer-secret',
       });
