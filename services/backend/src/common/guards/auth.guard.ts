@@ -28,6 +28,7 @@ export class AuthGuard implements CanActivate {
             'Content-Type': 'application/json',
             Authorization: authHeader,
           },
+          body: '{}',
         });
 
         if (!response.ok) {
