@@ -1,178 +1,280 @@
-# Task 5: Google OAuth 2.0 (Theory)
+# Task 5: Google OAuth 2.0 (Theory — Slow-Motion Packet-by-Packet Edition)
 
 > **Where You Are in the 7-Task Journey:**  
 > `Task 1: Foundation (DONE)` -> `Task 2: Passwords & JWT (DONE)` -> `Task 3: Refresh Sessions & Logout (DONE)` -> `Task 4: Global RBAC & Admin CRUD (DONE)` -> **`[YOU ARE HERE] Task 5: Google OAuth 2.0`** -> `Task 6: HashiCorp Vault` -> `Task 7: HTTPS Nginx & Defense`
 >
-> **Points This Task Earns:** **`Remote Authentication with OAuth 2.0` — 1 Bonus Point!** (`ft_transcendence.pdf` Section IV.3, p. 14)  
-> **Best Part:** Zero new npm packages (uses Node 22's built-in `fetch()` + `node:crypto`), plugs straight into **Yasser's existing *"Continue with Google"* button**, and ties together **EVERY single smart design choice** you made in Tasks 1, 2, and 3!  
-> **Reading Time:** ~15–20 minutes + **5-question quiz** at the bottom!
+> **How This Lesson Works (Built for Your `webserv` Brain!):**
+> 1. **First:** We walk **slowly, one single HTTP packet at a time**, from the exact millisecond Alice clicks *"Continue with Google"* until she lands logged in on `/home` — showing **every exact URL, header, cookie, generated secret, JSON body, and SQL query**!
+> 2. **Second:** Once you can see EVERY gear turning, we unleash **2 real hackers** against this exact flow so you feel *why* each defense exists!
+> 3. **Third:** We honestly list **3 known vulnerabilities we are NOT fixing yet** (2 waiting for Tasks 6 & 7, and 1 time trade-off called **PKCE**) — so you sound like a senior security architect during 42 defense!
 
 ---
 
-## Acronym & Keyword Pocket Guide (100% Spelled Out!)
+## Acronym Pocket Guide (100% Spelled Out)
 
 | Term | Stands For | 1-Line Plain English |
 | :--- | :--- | :--- |
-| **OAuth 2.0** | **O**pen **Auth**orization (version 2.0, **RFC 6749**) | Standard protocol letting users sign into SyncSpace using Google **without ever giving SyncSpace their Google password**. |
-| **OIDC** | **O**pen**ID** **C**onnect | Tiny identity layer on top of OAuth 2.0 that adds `"scope=openid email profile"` so Google tells us who the user is (email, name, unique Google ID). |
-| **Client ID** | *(Public App Identifier)* | SyncSpace's public registration ID from Google Cloud Console — safe to put in the browser redirect URL. |
-| **Client Secret** | *(Private App Password)* | SyncSpace's secret password from Google Cloud Console — **NEVER sent to browsers**, ONLY used server-to-server (moves into **Vault** in Task 6!). |
-| **Redirect URI** | **U**niform **R**esource **I**dentifier (Callback URL) | The exact pre-approved URL where Google is allowed to send the user back (e.g. `http://localhost:4000/auth/google/callback` locally, or `https://localhost:8443/api/auth/google/callback` behind Nginx!). |
-| **Scope** | *(Requested Permissions)* | What data SyncSpace asks Google to share (`openid email profile` — ONLY basic identity, NEVER Alice's Gmail inbox or Drive!). |
-| **Authorization Code** | *(One-Time Ticket: `?code=4/0A...`)* | A short-lived (~60 sec), single-use ticket Google puts in the browser URL; useless on its own without SyncSpace's `Client Secret`! |
-| **Front-Channel** | *(Browser Redirects)* | Data traveling through Alice's Chrome address bar (`302 Found` redirects) — visible in browser history & logs! |
-| **Back-Channel** | *(Server-to-Server HTTPS)* | Direct hidden HTTPS call from YOUR `syncspace-auth` container straight to Google's servers via `fetch()` — browser NEVER sees it! |
-| **`state` + CSRF** | **C**ross-**S**ite **R**equest **F**orgery protection | Random 32-byte nonce saved in a short `HttpOnly` cookie and verified on callback to stop **Login CSRF**! |
-| **`HTTP 302`** | `302 Found` (Temporary Redirect) | Tells Chrome: *"Go open the URL in the `Location:` header right now!"* (You saw this in `webserv`!) |
+| **OAuth 2.0** | **O**pen **Auth**orization (v2.0) | Protocol letting Alice sign into SyncSpace with Google **without ever typing her Google password into SyncSpace**. |
+| **OIDC** | **O**pen**ID** **C**onnect | Small add-on to OAuth 2.0 (`scope=openid email profile`) that lets Google return Alice's identity JSON (`sub`, `email`, `name`). |
+| **Client ID** | *(SyncSpace's public Google App ID)* | Public string Google Cloud gives you (e.g. `12345.apps.googleusercontent.com`). Safe in browser URLs. |
+| **Client Secret** | *(SyncSpace's private Google App Password)* | Secret string Google Cloud gives you (e.g. `GOCSPX-9xKp...`). **NEVER leaves your server container!** |
+| **Redirect URI** | **U**niform **R**esource **I**dentifier (Callback URL) | The exact return address you whitelist in Google Cloud (e.g. `http://localhost:4000/auth/google/callback` locally, or `https://localhost:8443/api/auth/google/callback` behind Nginx). |
+| **HTTP 302** | `302 Found` (Redirect) | HTTP response telling Chrome: *"Immediately open the URL in the `Location:` header!"* |
+| **`code`** | Authorization Code | A random, **60-second, one-time ticket** Google hands Alice in the URL (`?code=4/0Af...`). Useless without your `Client Secret`! |
+| **`state`** | Random CSRF Nonce | A random 32-byte string YOU create in Hop 1 and check in Hop 3 so a hacker can't hijack the callback. |
+| **CSRF** | **C**ross-**S**ite **R**equest **F**orgery | Tricking a victim's browser into firing a request the victim didn't initiate. |
+| **PKCE** | **P**roof **K**ey for **C**ode **E**xchange | Extra OAuth 2.1 defense locking `code` to a hashed `code_verifier` (explained in Part 3!). |
 
 ---
 
-## Step 1 — Why OAuth 2.0 Exists (And the "Embassy Sealed Envelope" Analogy!)
+## Before Hop 1: The 4 Players & The 2 Roads
 
-Back in 2005, before OAuth existed, websites literally popped up a form saying: *"Enter your Gmail address AND your Gmail password so we can sign you in!"* — **total security disaster!** If that small website got hacked, attackers stole your entire Google account.
-
-**Real-Life Analogy — The Embassy Sealed Envelope:**
-1. Alice clicks **"Continue with Google"** on SyncSpace. SyncSpace NEVER asks for her Google password!
-2. SyncSpace sends Alice to **Google's Embassy (`accounts.google.com`)** with a note saying: *"SyncSpace (`Client ID`) only wants to know Alice's email & name (`openid email profile`)."*
-3. Alice logs in directly with Google (behind Google's own security & 2FA) and clicks **"Allow"**.
-4. Google hands Alice a **60-second one-time ticket (`?code=...`)** and sends her back to SyncSpace's front door (`/auth/google/callback`).
-5. **Behind closed doors (Back-Channel!)**, SyncSpace's server phones Google directly (`POST oauth2.googleapis.com/token`), reads out Alice's ticket **`code`** PLUS SyncSpace's secret password **`Client Secret`**.
-6. Google confirms: *"Ticket verified! This is Google User `#1098234`, verified email `alice@gmail.com`!"*
-7. SyncSpace creates/links Alice in PostgreSQL, issues **SyncSpace's OWN `HttpOnly` Refresh Cookie**, and redirects Alice straight into **`/home`**!
-
----
-
-## Step 2 — Watch the Full 4-Step OAuth 2.0 Dance (Memorize This Map!)
-
-```mermaid
-flowchart TD
-    S1["STEP 1 (Front-Channel): Alice clicks 'Continue with Google'\nBrowser opens GET /auth/google\nAuth generates random 32-byte 'state'\nSets HttpOnly cookie 'oauth_state' (5 min, SameSite=Lax)\nReplies 302 Redirect -> accounts.google.com?...&client_id=...&state=..."]
-
-    S2["STEP 2 (Front-Channel): Alice clicks 'Allow' on Google\nGoogle redirects Chrome to:\nGET /auth/google/callback?code=ONE_TIME_CODE&state=ABC\nAuth checks: query.state === cookie.oauth_state (timingSafeEqual!)\nDeletes oauth_state cookie immediately!"]
-
-    S3["STEP 3 (Back-Channel — Server-to-Server via Node fetch!)\nAuth container -> POST https://oauth2.googleapis.com/token\n(sends code + CLIENT_ID + CLIENT_SECRET + redirect_uri)\nGoogle returns google_access_token\nAuth -> GET https://openidconnect.googleapis.com/v1/userinfo\nGoogle returns { sub: googleId, email, email_verified, name }"]
-
-    S4["STEP 4 (Account Linking + SyncSpace Session!)\n1. Check auth.oauth_accounts by (google, googleId)\n2. Else if email_verified === true, link to existing auth.users by email\n3. Else INSERT new user in auth.users (password_hash = NULL!) + auth.oauth_accounts\n4. Reuse Task 3's issueRefreshSession() -> Set SyncSpace HttpOnly Refresh Cookie!\n5. Reply 302 Redirect -> https://localhost:8443/home (ZERO tokens in URL!)"]
-
-    S1 --> S2 --> S3 --> S4
-```
-
-### Why Use BOTH Front-Channel AND Back-Channel? (Why Not Send the Token in Step 2?)
-Imagine Google skipped Step 3 and put `access_token` directly in the browser URL (`?access_token=SECRET`):
-- Browser URLs are saved in **Chrome History**, printed in **Nginx access logs** (Dev 5's Kibana!), leaked in HTTP `Referer` headers, and visible to browser extensions!
-- Instead, the Front-Channel ONLY carries the useless one-time **`code`**. Even if a hacker steals `?code=XYZ` from Alice's browser history, **they cannot exchange it without SyncSpace's `GOOGLE_CLIENT_SECRET`**, which NEVER leaves your server container!
-
-### Why Redirect to `/home` With a Refresh Cookie (NEVER `?accessToken=...` in URL!)?
-Look at Step 4: after Google confirms Alice's identity, we do **NOT** redirect to `/home?token=eyJhbGci...` (leaks her JWT into Chrome History & Nginx logs!).
-Instead:
-1. Your callback calls **`await issueRefreshSession(fastify, reply, user.id)`** (your exact helper from Task 3!) -> attaches Alice's **SyncSpace `HttpOnly` Refresh Cookie** right on the `302` redirect!
-2. Chrome lands on `/home` -> Yasser's React app runs its normal startup **`POST /api/auth/refresh`** -> Chrome auto-sends the `HttpOnly` cookie -> React gets Alice's fresh 15-min Access JWT directly in JS RAM! **Zero tokens ever touch a URL!**
-
----
-
-## Step 3 — Hacker Attack #1: Login CSRF (Why the `state` Cookie Is Mandatory!)
-
-> **🏆 EVALUATOR FAVORITE!** Almost every beginner skips `state` or writes it without understanding *what* it stops. Tell this story during your 42 defense and watch the evaluator smile!
-
-**Watch Hacker Eve Pull Off a Login CSRF Attack (WITHOUT `state`):**
+Before tracing any packets, lock these **4 Players** and **2 Roads** into your head:
 
 ```mermaid
 flowchart LR
-    E1["1. Hacker Eve starts Google OAuth\non HER OWN laptop & logs into EVE'S Google"] --> E2["2. Google redirects Eve to:\n/auth/google/callback?code=EVE_CODE\nEve STOPS her browser before sending it!"]
-    E2 --> E3["3. Eve sends that exact link to Victim Alice\n('Hey Alice, check out this cool SyncSpace room!')"]
-    E3 --> E4["4. Alice clicks the link!\nWITHOUT state: SyncSpace accepts EVE_CODE\nand silently logs Alice into EVE'S SyncSpace account!\nEverything Alice chats/watches goes into EVE'S account!"]
+    subgraph ROAD1["ROAD 1: PUBLIC BROWSER REDIRECTS (Visible in Chrome URL Bar!)"]
+        C["1. Alice's Chrome Browser\n(Yasser's React App)"]
+    end
+
+    subgraph ROAD2["ROAD 2: PRIVATE SERVER-TO-SERVER (Hidden Inside Docker!)"]
+        A["2. YOUR syncspace-auth\n(Fastify :4000)"]
+        DB["3. YOUR PostgreSQL\n(auth.users, auth.oauth_accounts,\nauth.refresh_tokens)"]
+    end
+
+    G["4. Google's Servers\n- accounts.google.com (Login Page)\n- oauth2.googleapis.com (Token API)\n- openidconnect.googleapis.com (UserInfo API)"]
+
+    C <-->|"Public HTTP 302 Redirects\n(NEVER carries Client Secret or JWT!)"| A
+    C <-->|"Alice types her Google password\nONLY here on Google!"| G
+    A <-->|"Private HTTPS fetch() calls\n(Carries Client Secret + code!)"| G
+    A <-->|"SQL queries ($1)"| DB
 ```
 
-**Now Watch Our `state` Cookie Kill Eve's Attack Dead:**
-1. In Step 1, **ONLY** when *Alice's own browser* starts `/auth/google`, SyncSpace generates `state = crypto.randomBytes(32).toString('base64url')` and drops it into Alice's `HttpOnly` cookie **`oauth_state`** (5-minute TTL).
-2. When Eve tricks Alice into clicking `/auth/google/callback?code=EVE_CODE&state=EVE_STATE`:
-   - Alice's browser has **NO `oauth_state` cookie** (or a completely different one!).
-   - SyncSpace compares `query.state` vs `request.cookies.oauth_state` using constant-time **`crypto.timingSafeEqual()`** -> **MISMATCH -> `403 Forbidden`!** Eve's trap is 100% neutralized!
+### One-Time Setup Before Anyone Clicks (Google Cloud Console)
+Before Task 5 Practice runs, you register SyncSpace once in Google Cloud Console (free, takes 3 minutes). Google gives you **2 values** and you tell Google **1 return address**:
+- **`GOOGLE_CLIENT_ID`** = `"123456789-abc.apps.googleusercontent.com"` *(public ID)*
+- **`GOOGLE_CLIENT_SECRET`** = `"GOCSPX-super-secret-password"` *(private password — stays ONLY on your server!)*
+- **`GOOGLE_REDIRECT_URI`** = `"http://localhost:4000/auth/google/callback"` *(whitelisted return address — Google refuses to redirect anywhere else!)*
 
 ---
 
-## Step 4 — Hacker Attack #2: Account Takeover via Unverified Email Linking!
+## PART 1 — Slow-Motion Trace: From Clicking the Google Button to Landing on `/home`!
 
-Look at how we store Google links in a brand-new table inside your isolated `auth` schema: **`auth.oauth_accounts`**:
-- Columns: `id` (UUID), `user_id` (FK -> `auth.users(id) ON DELETE CASCADE`), `provider` (`'google'`), `provider_user_id` (Google's permanent `sub` ID), `email`, `created_at`
-- Constraint: **`UNIQUE (provider, provider_user_id)`** — one Google account can only ever link to ONE SyncSpace user!
-
-**Look at the exact 3-step account resolution order (and the hacker trap it stops!):**
-
-1. **First — Look up `(provider = 'google', provider_user_id = googleSub)` in `auth.oauth_accounts`:**
-   - Why Google's `sub` ID first instead of `email`? Because people can change their email address later — Google's numeric `sub` ID NEVER changes!
-   - Found? -> Done! Log that exact `user_id` in!
-2. **Second — Not linked yet -> Check if `email` already exists in `auth.users`:**
-   - **SECURITY TRAP:** What if a malicious account somewhere has an *unverified* email claiming to be `alice@gmail.com`? If we blindly linked it to Alice's existing SyncSpace account, **an attacker could hijack Alice's account!**
-   - **Our Shield:** Check **`if (googleUser.email_verified !== true) return 403`**! Only link to an existing `auth.users` account when Google explicitly guarantees `email_verified === true`! Then insert the link into `auth.oauth_accounts` so next time Step 1 finds her instantly.
-3. **Third — Brand-new user -> Auto-register cleanly!**
-   - Generate a safe unique `username` from her email prefix / name (e.g., `alice` -> if `alice` is already taken by someone else, automatically try `alice_4821` so OAuth signup NEVER fails with a `409` crash!).
-   - Check `ADMIN_BOOTSTRAP_EMAIL` (just like Task 4!).
-   - Insert into `auth.users` with **`password_hash = NULL`** AND insert into `auth.oauth_accounts`!
+Forget buzzwords! Read this like you are watching Wireshark / your C++ `webserv` terminal print **every single HTTP request, response, cookie, and SQL query** one by one!
 
 ---
 
-## Step 5 — Mind-Blown Moment: Every Earlier Design Choice Just Snapped Together!
+### HOP 1 — Alice Clicks *"Continue with Google"* (`Chrome` → `YOUR Fastify`)
 
-Look how **EVERY SINGLE TASK** you already built was secretly preparing the runway for Task 5:
+```mermaid
+flowchart LR
+    C["Alice's Chrome\nClicks 'Continue with Google'"] -->|"1a. GET /auth/google"| A["YOUR Fastify :4000\nGenerates random state = 'k9Xp2...'\nSets cookie: oauth_state='k9Xp2...'"]
+    A -->|"1b. HTTP 302 Redirect\nLocation: accounts.google.com?...&state=k9Xp2..."| C
+```
 
-| Earlier Decision You Made | Why We Built It That Way -> Pays Off RIGHT NOW in Task 5! |
-| :--- | :--- |
-| **Task 1 (`001_init_auth_schema.sql`)**: Left `auth.users.password_hash` **nullable** (NO `NOT NULL`) | Google-only users have `password_hash = NULL` — zero fake passwords needed! |
-| **Task 1 (`docker-compose.yml`)**: Put `auth` on BOTH `database` (`internal: true`) AND **`backend`** (has internet) | Step 3's Back-Channel `fetch('https://oauth2.googleapis.com/token')` needs outbound internet via `backend`! |
-| **Task 2 (`hashing.js`)**: `verifyPassword(null, typed)` runs dummy hash & returns `false` | If a hacker tries `POST /auth/login` against a Google-only user (`password_hash = NULL`), login safely returns `401` with timing protection! |
-| **Task 3 (`routes/auth.js`)**: Used **`SameSite=Lax`** (NOT `Strict`) on cookies | `SameSite=Strict` breaks Google's top-level `GET` callback redirect by stripping `oauth_state`; **`SameSite=Lax`** lets the redirect carry `oauth_state` AND still blocks cross-site `POST` CSRF! |
-| **Task 3 (`routes/auth.js`)**: Extracted **`issueRefreshSession()`** helper | Task 5 calls the EXACT same function — zero duplicated cookie/DB code and zero JWTs leaked in URLs! |
-| **Dev 1 (Yasser's `GoogleAuthOption.jsx`)**: Already wired to `/api/auth/google` | Your `GET /auth/google` plugs straight into Yasser's existing button! |
+- **What Chrome sends to YOUR Fastify:**
+  ```http
+  GET /auth/google HTTP/1.1
+  Host: localhost:4000
+  ```
+- **What YOUR Fastify generates:**
+  - `const state = crypto.randomBytes(32).toString('base64url');` -> e.g. **`"k9Xp2mQ7..."`**
+- **What YOUR Fastify stores (ONLY in Chrome's Cookie Jar, NOT in PostgreSQL!):**
+  - Attaches a 5-minute `HttpOnly`, `SameSite=Lax` cookie called **`oauth_state`** containing `"k9Xp2mQ7..."`.
+- **Exact HTTP response YOUR Fastify sends back to Chrome:**
+  ```http
+  HTTP/1.1 302 Found
+  Set-Cookie: oauth_state=k9Xp2mQ7...; HttpOnly; SameSite=Lax; Max-Age=300; Path=/
+  Location: https://accounts.google.com/o/oauth2/v2/auth?client_id=123456789-abc&redirect_uri=http://localhost:4000/auth/google/callback&response_type=code&scope=openid%20email%20profile&state=k9Xp2mQ7...
+  ```
+- **Look at every parameter inside that `Location:` URL:**
+  - `client_id=...` -> tells Google *"SyncSpace sent this person!"*
+  - `redirect_uri=...` -> tells Google *"Send Alice back to this exact URL when she finishes!"*
+  - `response_type=code` -> tells Google *"Give Alice a 60-second one-time ticket (`code`), NOT a raw token!"*
+  - `scope=openid email profile` -> tells Google *"ONLY ask Alice for her Google ID, email, and name — nothing else!"*
+  - `state=k9Xp2mQ7...` -> tells Google *"Please echo this exact random string back to me in Hop 3!"*
 
 ---
 
-## High-Level Preview: How Clean Task 5 Practice Is! (Zero New npm Packages!)
+### HOP 2 — Chrome Visits Google & Alice Clicks "Allow" (`Chrome` ↔ `Google`)
 
-| File | Status | What Changes in Task 5 |
-| :--- | :--- | :--- |
-| `src/migrations/001_init_auth_schema.sql` | **[REUSED]** | Add `auth.oauth_accounts` table (`UNIQUE (provider, provider_user_id)`, `ON DELETE CASCADE`) |
-| `src/config.js` | **[REUSED]** | Add `googleClientId`, `googleClientSecret`, `googleRedirectUri`, `frontendUrl` |
-| `src/security/sessions.js` *(tiny shared helper)* | **[EXTRACTED from `auth.js`]** | Move `issueRefreshSession` + `getRefreshCookieOptions` into one clean shared helper so BOTH `routes/auth.js` AND `routes/oauth.js` import it cleanly! |
-| `src/routes/oauth.js` | **[NEW!]** | `GET /auth/google` (sets `oauth_state` cookie + `302` to Google) & `GET /auth/google/callback` (verifies `state` with `timingSafeEqual`, back-channel `fetch()` to Google, links/creates user, sets SyncSpace refresh cookie, `302` to `/home`)! |
-| `src/app.js` | **[REUSED]** | 1 line: `await fastify.register(oauthRoutes);` |
-| `docker-compose.yml` & `.env` | **[REUSED]** | Pass `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `FRONTEND_URL` *(real credentials stay ONLY in gitignored `.env`, then move into **Vault** in Task 6!)* |
+```mermaid
+flowchart LR
+    C["Alice's Chrome\n(Has cookie: oauth_state=k9Xp2...)"] -->|"2a. Opens accounts.google.com\nAlice logs into Google & clicks Allow"| G["Google Auth Server\nVerifies Alice's Google login\nGenerates 60-sec ticket: code='4/0AfJoh...'"]
+    G -->|"2b. HTTP 302 Redirect\nLocation: localhost:4000/auth/google/callback\n?code=4/0AfJoh...&state=k9Xp2..."| C
+```
+
+- **Important:** Your `services/auth` container is **100% asleep** during Hop 2! Alice talks ONLY to Google. SyncSpace NEVER touches her Google password.
+- Google checks that `redirect_uri` matches the whitelist you saved in Google Cloud Console, generates a random 60-second single-use ticket **`code = "4/0AfJoh..."`**, and sends Chrome a `302` back to your callback URL with BOTH `code` AND the exact `state` you gave it!
 
 ---
 
-## 5 Genius Sentences to Drop in Your 42 Evaluation Defense
+### HOP 3 — Chrome Returns to YOUR Callback & You Verify `state` (`Chrome` → `YOUR Fastify`)
 
-1. *"We implemented the OAuth 2.0 Authorization Code flow cleanly from scratch using Node 22's native `fetch()` and `node:crypto` — zero black-box Passport middleware, so we own every single security check."*
-2. *"Google's `Client Secret` never touches the browser — the Front-Channel only carries a 60-second single-use `code`, which our `auth` container exchanges server-to-server over the Back-Channel."*
-3. *"We prevent Login CSRF by generating a 256-bit random `state` in an `HttpOnly`, `SameSite=Lax` cookie before redirecting to Google, verifying it on callback with constant-time `crypto.timingSafeEqual()`, and deleting it immediately."*
-4. *"We store Google identities in `auth.oauth_accounts` keyed by `UNIQUE(provider, provider_user_id)` (Google's permanent `sub`), and only auto-link by email when Google guarantees `email_verified === true` to prevent account takeover."*
-5. *"After callback succeeds, we NEVER put an Access JWT in the redirect URL where it would leak into browser history and Nginx logs — instead we reuse `issueRefreshSession()` to set an `HttpOnly` Refresh Cookie and redirect cleanly to `/home`."*
+```mermaid
+flowchart LR
+    C["Alice's Chrome"] -->|"3a. GET /auth/google/callback\n?code=4/0AfJoh...&state=k9Xp2...\nCookie: oauth_state=k9Xp2..."| A["YOUR Fastify :4000\n1. Compare query.state vs cookie.oauth_state\n   (using crypto.timingSafeEqual!)\n2. Delete oauth_state cookie immediately!"]
+    A -->|"Mismatch / Missing"| E403["403 Forbidden — STOP!"]
+    A -->|"EXACT MATCH!"| NEXT["Proceed to Hop 4 (Back-Channel!)"]
+```
+
+- **Exact HTTP request Chrome automatically sends to YOUR Fastify:**
+  ```http
+  GET /auth/google/callback?code=4/0AfJoh...&state=k9Xp2mQ7... HTTP/1.1
+  Host: localhost:4000
+  Cookie: oauth_state=k9Xp2mQ7...
+  ```
+  *(Notice WHY we used **`SameSite=Lax`** in Task 3! Because this is a top-level `GET` redirect from `google.com` -> `localhost`, `SameSite=Lax` allows Chrome to attach `Cookie: oauth_state=...`! `SameSite=Strict` would have stripped it and crashed login!)*
+- **What YOUR Fastify checks right now:**
+  1. Did Google send `?error=access_denied` (Alice clicked "Cancel")? -> Redirect back to `/signin`.
+  2. Do BOTH `request.query.state` AND `request.cookies.oauth_state` exist AND match byte-for-byte via `crypto.timingSafeEqual()`?
+     - If **NO** -> immediately clear cookie and return **`403 Forbidden`**!
+     - If **YES** -> delete `oauth_state` cookie right away (one-time use!) and move to Hop 4!
+
+---
+
+### HOP 4 — Secret Back-Channel Call #1: Trade `code` for Google's Access Token (`YOUR Fastify` ↔ `Google`)
+
+> **Important Mental Picture:** Alice's browser is **still waiting** for the HTTP response to Hop 3's `GET /auth/google/callback`! While Alice sees a brief loading spinner (for ~200 ms), YOUR Fastify container reaches out directly to Google over the internet (through Docker's **`backend`** network!) using Node 22's built-in `fetch()`!
+
+```mermaid
+flowchart LR
+    A["YOUR syncspace-auth\n(Inside Docker backend network)"] -->|"4a. POST https://oauth2.googleapis.com/token\nBody: code + CLIENT_ID + CLIENT_SECRET + redirect_uri"| G["Google Token Server\nVerifies code + CLIENT_SECRET\nBurns one-time code!"]
+    G -->|"4b. 200 OK JSON:\n{ access_token: 'ya29.a0Af...', token_type: 'Bearer' }"| A
+```
+
+- **What YOUR Fastify sends (server-to-server — Chrome NEVER sees this!):**
+  ```http
+  POST /token HTTP/1.1
+  Host: oauth2.googleapis.com
+  Content-Type: application/x-www-form-urlencoded
+
+  code=4/0AfJoh...&client_id=123456789-abc&client_secret=GOCSPX-super-secret&redirect_uri=http://localhost:4000/auth/google/callback&grant_type=authorization_code
+  ```
+- **What Google sends back to YOUR Fastify:**
+  ```json
+  {
+    "access_token": "ya29.a0Af...",
+    "expires_in": 3599,
+    "token_type": "Bearer"
+  }
+  ```
+- **CRITICAL DISTINCTION:** `"ya29.a0Af..."` is **GOOGLE's token** — NOT a SyncSpace JWT! We ONLY use it for the next 100 milliseconds in Hop 5, and we **NEVER** store it or send it to Alice's browser!
+
+---
+
+### HOP 5 — Secret Back-Channel Call #2: Ask Google *"Who Is This Person?"* (`YOUR Fastify` ↔ `Google`)
+
+```mermaid
+flowchart LR
+    A["YOUR syncspace-auth"] -->|"5a. GET https://openidconnect.googleapis.com/v1/userinfo\nHeader: Authorization: Bearer ya29.a0Af..."| G["Google UserInfo API"]
+    G -->|"5b. 200 OK JSON:\n{ sub: '10987654321', email: 'alice@gmail.com',\n  email_verified: true, name: 'Alice Smith' }"| A
+```
+
+- **Exact JSON Google hands YOUR Fastify:**
+  ```json
+  {
+    "sub": "109876543210987654321",
+    "email": "alice@gmail.com",
+    "email_verified": true,
+    "name": "Alice Smith"
+  }
+  ```
+- **What YOUR Fastify checks:**
+  - Is `email_verified === true` AND `sub` AND `email` present? If NOT -> reject with **`403 Forbidden`**!
+  - Now we **throw away** Google's `ya29.a0Af...` token — we have Google's verified truth!
+
+---
+
+### HOP 6 — PostgreSQL Account Lookup/Creation & Minting SyncSpace's Session (`YOUR Fastify` ↔ `PostgreSQL`)
+
+Now we turn Google's identity (`sub: "10987654321"`, `email: "alice@gmail.com"`, `name: "Alice Smith"`) into a **real SyncSpace user ID (`auth.users.id`)** using **3 clear SQL checks in order**:
+
+```mermaid
+flowchart TD
+    START["Got verified Google user:\ngoogleSub='10987654321', email='alice@gmail.com'"] --> Q1["SQL #1: SELECT user_id FROM auth.oauth_accounts\nWHERE provider = 'google' AND provider_user_id = $1"]
+    Q1 -->|"FOUND! Returning Google user!"| SESS["We have userId!"]
+    Q1 -->|"NOT FOUND (First time with Google)"| Q2["SQL #2: SELECT id FROM auth.users\nWHERE email = $1 (lowercased)"]
+    Q2 -->|"FOUND! Alice already registered\nwith password earlier!"| LINK["SQL #2b: INSERT INTO auth.oauth_accounts\n(user_id, 'google', googleSub, email)\nLinks Google to her existing account!"]
+    LINK --> SESS
+    Q2 -->|"NOT FOUND! Brand-new user!"| CREATE["SQL #3: Auto-create account!\n1. Pick unique username ('alice' or 'alice_4821')\n2. INSERT INTO auth.users (..., password_hash = NULL)\n3. INSERT INTO auth.oauth_accounts (user_id, 'google', ...)"]
+    CREATE --> SESS
+    SESS --> COOK["REUSE Task 3: issueRefreshSession(fastify, reply, userId)!\n-> Saves SHA-256(SyncSpace refresh token) in auth.refresh_tokens\n-> Sets HttpOnly Cookie: refresh_token=RAW_TOKEN\n-> Replies 302 Redirect to https://localhost:8443/home !"]
+```
+
+**Look at what gets stored in PostgreSQL:**
+1. **`auth.users`**: Alice's SyncSpace row (`id` UUID, `username`, `email`, `password_hash = NULL` if Google-only, `display_name`, `global_role`).
+2. **`auth.oauth_accounts`**: One link row (`user_id` -> Alice's UUID, `provider = 'google'`, `provider_user_id = '10987654321'`, `email = 'alice@gmail.com'`).
+3. **`auth.refresh_tokens`**: Alice's brand-new SyncSpace 7-day refresh session hash (via Task 3's `issueRefreshSession()`!).
+
+---
+
+### HOP 7 — The Final Redirect & How Yasser's Frontend Gets the Access JWT (`YOUR Fastify` → `Chrome` → `/home`)
+
+```mermaid
+flowchart LR
+    A["YOUR Fastify"] -->|"7a. HTTP 302 Found\nSet-Cookie: refresh_token=RAW_SYNC_TOKEN (HttpOnly!)\nLocation: https://localhost:8443/home"| C["Alice's Chrome\nSaves refresh_token cookie\nOpens /home!"]
+    C -->|"7b. Yasser's React boots on /home\nCalls POST /api/auth/refresh\n(Chrome auto-attaches refresh_token cookie!)"| A2["YOUR Fastify /auth/refresh\nReturns 200 OK:\n{ accessToken: SyncSpace 15m JWT, user }!"]
+```
+
+- **ZERO secrets or JWTs ever appeared in ANY browser URL!**
+- Alice lands on `/home`, React automatically fetches her 15-minute SyncSpace Access JWT in JS RAM via `/auth/refresh` (the exact same `F5` boot flow from Task 3 Deep Dive #2!), and she is 100% logged into SyncSpace!
+
+---
+
+## PART 2 — NOW Watch the 2 Hackers Attack This Exact Flow!
+
+Because you now see every single hop, watch how deadly these 2 attacks would be WITHOUT our checks:
+
+### Hacker Story #1 — Login CSRF (Why Hop 1 & Hop 3's `state` Cookie Exists!)
+Suppose we **deleted** `oauth_state` in Hop 1 and Hop 3. Watch Hacker **Eve**:
+1. On **Eve's own laptop**, Eve clicks *"Continue with Google"* and logs into **EVE's own Google account** (Hop 1 & Hop 2).
+2. Google redirects Eve to `https://syncspace.com/api/auth/google/callback?code=EVE_VALID_CODE`.
+3. **Before Eve's browser opens that URL**, Eve intercepts it (using DevTools/Burp) so `EVE_VALID_CODE` stays unused!
+4. Eve sends that exact link to Victim **Alice** in Discord: *"Hey click this link to join our watch party!"*
+5. Alice clicks it! **WITHOUT `state`:** Your Fastify container receives `EVE_VALID_CODE`, trades it in Hop 4, gets **Eve's** Google profile in Hop 5, and **silently logs Alice's browser into EVE's SyncSpace account**! Now every private room, chat, or link Alice opens is recorded inside **Eve's** account!
+6. **WITH our `oauth_state` cookie (Hop 1 + Hop 3):** Alice never ran Hop 1, so Alice's Chrome does **NOT** have Eve's `oauth_state` cookie! In Hop 3, `query.state !== cookie.oauth_state` -> **`403 Forbidden`**! Eve's attack dies immediately!
+
+### Hacker Story #2 — Account Takeover via Unverified Email (Why Hop 5 Checks `email_verified === true`!)
+Suppose Alice registered normally on SyncSpace using `alice@example.com`.
+- An attacker creates an account on some OAuth provider typing `alice@example.com` **without clicking the verification link in Alice's inbox** (`email_verified: false`).
+- If Hop 6 blindly linked OAuth accounts by matching `email` without checking `email_verified === true`, the attacker would link their account straight to Alice's SyncSpace `user_id` -> **instant full account takeover!**
+- **Our Shield (Hop 5 & Hop 6):** Strictly require **`email_verified === true`** AND always look up **`(provider, provider_user_id)`** FIRST (Google's permanent `sub`, which never changes even if Alice changes her email later!).
+
+---
+
+## PART 3 — Known Vulnerabilities We Are NOT Fixing Right Now (Senior-Engineer Honesty!)
+
+> **Why learn this?** During a 42 evaluation, nothing impresses an evaluator more than saying: *"I know about vulnerability X, here is why it exists right now / why we traded it off, and here is the exact fix!"*
+
+| # | Known Vulnerability Right Now in Task 5 | Why It's Not Fixed in Task 5 Yet | Exact Solution |
+| :-: | :--- | :--- | :--- |
+| **1** | **Plaintext `GOOGLE_CLIENT_SECRET` in `.env` & Container Env** (`docker inspect syncspace-auth` prints it!) | **Waiting for Task 6 (HashiCorp Vault)!** | In **Task 6**, we move `GOOGLE_CLIENT_SECRET` (plus `JWT_SECRET` & `DATABASE_URL`) into encrypted **Vault KV v2** and inject them into RAM via AppRole -> zero secrets in `docker inspect`! |
+| **2** | **Unencrypted HTTP Redirects & `COOKIE_SECURE=false` During Local Testing** (`http://localhost:4000/auth/google/callback`) | **Waiting for Task 7 (HTTPS Nginx Gateway)!** | In **Task 7**, Chrome hits **`https://localhost:8443/api/auth/google`** through Dev 5's TLS Nginx, with `COOKIE_SECURE=true` and `COOKIE_PATH=/api/auth` -> zero cleartext Wi-Fi sniffing! |
+| **3** | **No PKCE (`code_challenge` / `code_verifier`)** — Time Trade-Off! | **Conscious 5-day time trade-off.** Look at **what PKCE defends against**: if a hacker somehow intercepted `?code=...` AND also had access to a *public* app (like a mobile/React-only app with NO `Client Secret`) — or somehow stole BOTH `code` AND our `Client Secret` — they could still exchange `code` in Hop 4! | **How PKCE fixes it (15 extra lines if ever added):** In Hop 1, Fastify generates a 2nd random string `code_verifier`, stores it in an `HttpOnly` cookie, and sends `code_challenge = SHA-256(code_verifier)` in Google's URL. In Hop 4, Fastify sends the raw `code_verifier` to Google; Google checks `SHA-256(code_verifier) === code_challenge`. Because SyncSpace is a **confidential backend** already protected by `GOOGLE_CLIENT_SECRET` (Vault) + `oauth_state`, standard Authorization Code + `state` is already secure and earns the full **1 bonus point**, and knowing PKCE shows true OAuth 2.1 mastery! |
 
 ---
 
 ## Task 5 Validation Quiz (5 Short Questions — Answer Right Below Each!)
 
-*(Answer in your own simple words right below each question. If you scroll up, just note it honestly — once validated, we jump straight into **Task 5: Google OAuth 2.0 (Practice)** including the 3-minute Google Cloud Client ID setup!)*
+*(Answer in your own simple words right below each question. Once every hop feels crystal clear, we jump into **Task 5: Google OAuth 2.0 (Practice)**!)*
 
-1. **Front-Channel vs. Back-Channel:** Why doesn't Google just send Alice's token straight in the browser redirect URL (`?access_token=...`), and why is a stolen `?code=XYZ` useless to a hacker by itself?
-
-answer:
-
-2. **Login CSRF & `state`:** Describe in 2 sentences how Hacker Eve can trick Victim Alice into logging into **Eve's** SyncSpace account if we forget the `state` cookie — and how `oauth_state` stops Eve!
+1. **Trace Hops 1 → 5 in Simple Words:** When Alice clicks *"Continue with Google"*, why does Google send back a 60-second **`code`** to Alice's Chrome (Hop 2) instead of sending Alice's email/token directly in the URL — and what exact **2 things** does YOUR Fastify send Google in Hop 4 (Back-Channel) to trade that `code`?
 
 answer:
 
-3. **Account Linking Security:** In `auth.oauth_accounts`, why do we look up the user by Google's permanent `sub` (`provider_user_id`) FIRST instead of `email`, AND what check MUST pass before linking to an existing `auth.users` email?
+2. **Two Different Tokens (Zero Confusion!):** In Hop 4, Google returns `"access_token": "ya29.a0Af..."`. Is that Alice's SyncSpace Access JWT? What do we do with `"ya29.a0Af..."` in Hop 5, and how does Alice ACTUALLY get her **SyncSpace** Access JWT after Hop 7?
 
 answer:
 
-4. **Why NO Token in the Final Redirect URL?** After Google confirms Alice's identity in `/auth/google/callback`, how does Alice end up logged in on `/home` **without** putting her Access JWT inside the redirect URL (`/home?token=...`)?
+3. **Login CSRF (Eve's Trap):** Explain in 2 sentences how Hacker Eve can force Victim Alice into **Eve's** SyncSpace account in Hop 3 if we forget `oauth_state`, and why our `oauth_state` cookie stops Eve!
 
 answer:
 
-5. **Connecting Tasks 1, 2, & 3 to Task 5:** Pick **TWO** of the earlier design decisions below and explain in 1 sentence each why they suddenly matter for Google OAuth:
-   - `auth.users.password_hash` is nullable (`NULL`)
-   - `syncspace-auth` is attached to the `backend` Docker network (not ONLY `database`)
-   - Cookies use `SameSite=Lax` instead of `SameSite=Strict`
+4. **PostgreSQL Lookup Order (Hop 6):** Why do we query `auth.oauth_accounts` using Google's **`sub`** (`provider_user_id`) FIRST instead of `email`, AND what exact boolean from Google's Hop 5 JSON MUST be `true` before linking to an existing `auth.users` row by email?
+
+answer:
+
+5. **Known Vulnerabilities & Honest Defense (Part 3):** Name **TWO** of the 3 known vulnerabilities we consciously aren't fixing inside Task 5 yet — and tell me *when* (or *how*) each one gets fixed!
 
 answer:
