@@ -2,7 +2,7 @@ FROM node:22-alpine AS deps
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev && npm cache clean --force
 
 FROM node:22-alpine AS runner
 WORKDIR /app
@@ -18,6 +18,4 @@ USER node
 
 EXPOSE 4000
 
-ENTRYPOINT [ "node" ]
-
-CMD [ "src/server.js" ]
+CMD [ "node", "src/server.js" ]
