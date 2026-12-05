@@ -1,6 +1,10 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
 
 export class CreateUserDto {
+  @IsUUID('all', { message: 'id must be a valid UUID' })
+  @IsOptional()
+  id?: string;
+
   @IsString()
   @IsNotEmpty()
   @MinLength(3, { message: 'username must be at least 3 characters long' })
@@ -11,12 +15,11 @@ export class CreateUserDto {
   email: string;
 
   @IsString()
-  @IsNotEmpty()
-  @MinLength(6, { message: 'passwordHash must be at least 6 characters long' })
-  passwordHash: string;
+  @IsOptional()
+  displayName?: string;
 
   @IsString()
   @IsOptional()
-  displayName?: string;
+  avatar?: string;
 }
 

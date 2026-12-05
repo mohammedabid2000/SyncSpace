@@ -27,3 +27,6 @@ dist-ssr
 resource.md
 
 graphify-out
+
+# tsc -b incremental state
+*.tsbuildinfo

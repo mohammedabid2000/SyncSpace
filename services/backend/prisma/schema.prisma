@@ -20,15 +20,14 @@ enum RoomRole {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  username     String   @unique
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  displayName  String?  @map("display_name")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id          String   @id @default(uuid())
+  username    String   @unique
+  email       String   @unique
+  displayName String?  @map("display_name")
+  avatar      String?  @map("avatar")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
-  refreshTokens         RefreshToken[]
   sentMessages          Message[]      @relation("MessageSender")
   memberships           RoomMember[]   @relation("MemberUser")
   referencedMemberships RoomMember[]   @relation("MemberReferencedByUser")
@@ -37,20 +36,6 @@ model User {
   ownedWorkspaces       Workspace[]    @relation("WorkspaceOwner")
 
   @@map("users")
-}
-
-model RefreshToken {
-  id        String    @id @default(uuid())
-  tokenHash String    @unique @map("token_hash")
-  userId    String    @map("user_id")
-  expiresAt DateTime  @map("expires_at")
-  revokedAt DateTime? @map("revoked_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("refresh_tokens")
 }
 
 model Workspace {
