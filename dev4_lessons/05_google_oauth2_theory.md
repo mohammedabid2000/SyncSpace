@@ -286,3 +286,19 @@ we see the boolean is email verified. but I really did not understand this part.
 answer:
 secure=false, we made it like that in order to be able to test with http. we will fix it in task 7 when we will link to nginx with https.
 we store our secrets in .env: anyone could read them and inspect them. we will fix it in task 6 with hasiCorp vault
+
+---
+
+## Quiz Grading & Fog-Clearing Review (`2.6 / 5.0` — Ready for Hop-by-Hop Practice!)
+
+> **Honest Score Note:** Thank you for being 100% honest about scrolling up (`0.5` max per scrolled question) AND for telling me *exactly* what felt foggy in Q4. Moving into Hop-by-Hop Practice right now is the best move — seeing each hop run live will burn off the remaining fog!
+
+- **Q1 (`0.4 / 1.0` — scrolled up):** Great mental picture ("back door under the ground between my server and Google")! The missing piece you forgot about *why* Chrome URLs are dangerous: anything in a browser URL gets saved permanently in **Chrome History**, printed in **Nginx/ELK access logs**, leaked in `Referer` headers, and readable by any browser extension! And the **2 things** Fastify sends Google in Hop 4 are **`code` + `GOOGLE_CLIENT_SECRET`** (plus `client_id` and `redirect_uri`).
+- **Q2 (`0.5 / 1.0` — scrolled up):** Spot on! Google's `ya29...` token is ONLY used for 100ms in Hop 5 to fetch Alice's profile, and after Hop 7 redirects to `/home`, React calls `POST /auth/refresh` (with the `HttpOnly` refresh cookie) to get a fresh 15-minute SyncSpace Access JWT!
+- **Q3 (`0.5 / 1.0` — scrolled up):** Almost 100% nailed! Tiny correction: without `state`, clicking Eve's link doesn't link Eve to Alice's account — it logs **Alice's browser into EVE's SyncSpace account** (so Alice thinks she is in her own account while actually typing inside Eve's account!). Your explanation of why `oauth_state` stops Eve before Hop 4 is 100% right!
+- **Q4 (`0.2 / 1.0` — Fog Buster Below!):** You spotted `email_verified`, and here is the 30-second plain-English answer to your two questions:
+  1. **How can an email NOT be verified (`email_verified: false`)?** When you sign up on a site (or create a non-Gmail Google account using `alice@company.com`), the site emails you a *"Click this link to confirm this inbox is yours"* message. Until you click that link, the provider sets **`email_verified: false`**. If a hacker types someone else's email (`alice@company.com`) into a provider and NEVER clicks the confirmation link (because they don't own Alice's inbox!), `email_verified` stays `false`! Checking `email_verified === true` guarantees Google actually proved the person owns that email inbox before we link it to an existing `auth.users` row!
+  2. **Why look up `provider_user_id` (Google's `sub`, like `"10987654321"`) FIRST instead of `email`?** Think of `provider_user_id` as a user's **permanent C++ pointer / passport number** at Google, and `email` as their **display name**. If Alice changes her Google Workspace email from `alice@old.com` to `alice@new.com` next month, her Google `sub` (`"10987654321"`) **NEVER changes**! Looking up `(provider = 'google', provider_user_id = '10987654321')` FIRST finds her exact SyncSpace account every time, even if she changed her email!
+- **Q5 (`1.0 / 1.0` — Zero scroll-up!):** Perfect! Both `COOKIE_SECURE=false` -> **Task 7 (HTTPS Nginx)** and plaintext `.env` secrets -> **Task 6 (HashiCorp Vault)** are 100% accurate and defense-ready!
+
+**Next Step:** Open [`dev4_lessons/05_google_oauth2_practice.md`](./05_google_oauth2_practice.md) — we are going to build Google OAuth **one Hop at a time** (diagram -> code -> next hop) so you never lose track of where you are!
