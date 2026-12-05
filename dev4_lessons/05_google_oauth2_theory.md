@@ -261,20 +261,28 @@ Suppose Alice registered normally on SyncSpace using `alice@example.com`.
 
 1. **Trace Hops 1 → 5 in Simple Words:** When Alice clicks *"Continue with Google"*, why does Google send back a 60-second **`code`** to Alice's Chrome (Hop 2) instead of sending Alice's email/token directly in the URL — and what exact **2 things** does YOUR Fastify send Google in Hop 4 (Back-Channel) to trade that `code`?
 
-answer:
+answer: scroled up
+If google send the access token from the beginning, it will apear in chrome, we want to pass that token from a back door under the ground just between my server and google! 
+as we also send the client secret to google to create that token and we do not want anything to get passed through chrome. (I just forgot why exactly. chrome stores the secret I think? or will store the token)
 
 2. **Two Different Tokens (Zero Confusion!):** In Hop 4, Google returns `"access_token": "ya29.a0Af..."`. Is that Alice's SyncSpace Access JWT? What do we do with `"ya29.a0Af..."` in Hop 5, and how does Alice ACTUALLY get her **SyncSpace** Access JWT after Hop 7?
 
-answer:
+answer: scroled up
+no it is not a JWT. we just use this token in order to request the profile data we want from google, after redirecting Alice into `/home` frontend will request /auth/refresh. she gets then a refresh token and a JWT
 
 3. **Login CSRF (Eve's Trap):** Explain in 2 sentences how Hacker Eve can force Victim Alice into **Eve's** SyncSpace account in Hop 3 if we forget `oauth_state`, and why our `oauth_state` cookie stops Eve!
 
-answer:
+answer: scroled up
+Eve sends to alice the link google sends her with the 1 min code, be cause the state is not all next steps will happen in Alice's side and Eve's google account will be linked with Alice's syncSpace acocunt, but if we have the state cookie. the link of google will holds the 1 min code with the 5 min cookie. this cookie wont match any cookie in Alice's side
+so our server won't send a request to google to get the data and won't complete the other steps anyway
 
 4. **PostgreSQL Lookup Order (Hop 6):** Why do we query `auth.oauth_accounts` using Google's **`sub`** (`provider_user_id`) FIRST instead of `email`, AND what exact boolean from Google's Hop 5 JSON MUST be `true` before linking to an existing `auth.users` row by email?
 
 answer:
+we see the boolean is email verified. but I really did not understand this part. how an email will be verified? and how will it not be verified. and I did not get why `provider_user_id`
 
 5. **Known Vulnerabilities & Honest Defense (Part 3):** Name **TWO** of the 3 known vulnerabilities we consciously aren't fixing inside Task 5 yet — and tell me *when* (or *how*) each one gets fixed!
 
 answer:
+secure=false, we made it like that in order to be able to test with http. we will fix it in task 7 when we will link to nginx with https.
+we store our secrets in .env: anyone could read them and inspect them. we will fix it in task 6 with hasiCorp vault
