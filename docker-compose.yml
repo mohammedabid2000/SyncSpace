@@ -337,8 +337,6 @@ services:
       # Sent as x-orchestrator-token when a room starts or stops its Neko
       # session; must be the same value the orchestrator gets.
       ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
-    ports:
-      - "127.0.0.1:${BACKEND_HOST_PORT:-3002}:3000"
     networks:
       - database
       - backend
@@ -383,8 +381,6 @@ services:
         VITE_REALTIME_URL: ${VITE_REALTIME_URL:-/ws}
     container_name: syncspace-frontend
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:3000:3000"
     networks:
       - frontend
     healthcheck:
@@ -428,8 +424,6 @@ services:
       NEKO_WEBRTC_NAT1TO1: ${NEKO_WEBRTC_NAT1TO1:-127.0.0.1}
     depends_on:
       - docker-socket-proxy
-    ports:
-      - "127.0.0.1:3100:3100"
     networks:
       - backend
       - docker-api
