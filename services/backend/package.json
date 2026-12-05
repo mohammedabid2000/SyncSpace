@@ -28,11 +28,15 @@
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.0.1",
     "@nestjs/platform-express": "^12.0.1",
+    "@nestjs/platform-ws": "^12.6.3",
+    "@nestjs/websockets": "^12.6.3",
     "@prisma/client": "^6.19.3",
+    "@types/ws": "^8.18.2",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
@@ -46,7 +50,7 @@
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
     "prettier": "^3.4.2",
-    "prisma": "^7.10.1",
+    "prisma": "^6.19.3",
     "source-map-support": "^0.5.21",
     "supertest": "^7.0.0",
     "typescript": "^6.0.2",

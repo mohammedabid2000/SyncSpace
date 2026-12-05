@@ -1,0 +1,248 @@
+import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { RoomGateway } from './room.gateway.js';
+import { PresenceService } from './presence.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { WebSocket } from 'ws';
+import type { IncomingMessage } from 'http';
+
+const ALICE = { sub: 'user-alice', username: 'alice', email: 'a@x', globalRole: 'USER' };
+const BOB = { sub: 'user-bob', username: 'bob', email: 'b@x', globalRole: 'USER' };
+const TOKENS: Record<string, typeof ALICE> = { 'tok-alice': ALICE, 'tok-bob': BOB };
+
+const flush = () => new Promise((r) => setTimeout(r, 10));
+
+describe('RoomGateway', () => {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = { ...process.env };
+  let gateway: RoomGateway;
+  let presence: PresenceService;
+  let prisma: {
+    user: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+    room: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+    message: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+  };
+
+  beforeEach(() => {
+    process.env = { ...originalEnv, AUTH_MOCK: 'false' };
+    globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const token = String((init.headers as Record<string, string>).Authorization).slice(7);
+      const user = TOKENS[token];
+      return { ok: Boolean(user), json: async () => user } as Response;
+    }) as unknown as typeof fetch;
+
+    presence = new PresenceService();
+    prisma = {
+      user: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          username: where.id === ALICE.sub ? 'alice' : 'bob',
+          displayName: where.id === ALICE.sub ? 'Alice' : 'Bob',
+          avatar: null,
+        })),
+        create: vi.fn(),
+      },
+      room: {
+        // room-101 is public and owned by Alice; room-secret is private, Alice only.
+        findUnique: vi.fn(async ({ where, include }: any) => {
+          const userId = include.members.where.userId;
+          if (where.id === 'room-101') {
+            return {
+              id: 'room-101',
+              isPrivate: false,
+              members: userId === ALICE.sub ? [{ userId, role: 'OWNER' }] : [],
+            };
+          }
+          if (where.id === 'room-secret') {
+            return {
+              id: 'room-secret',
+              isPrivate: true,
+              members: userId === ALICE.sub ? [{ userId, role: 'OWNER' }] : [],
+            };
+          }
+          return null;
+        }),
+        create: vi.fn(),
+      },
+      message: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn(async ({ data }: any) => ({
+          ...data,
+          createdAt: new Date(1000),
+        })),
+      },
+    };
+
+    gateway = new RoomGateway(presence, prisma as unknown as PrismaService);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    process.env = originalEnv;
+  });
+
+  const createMockSocket = () => {
+    const handlers: Record<string, Function[]> = {};
+    return {
+      readyState: WebSocket.OPEN,
+      send: vi.fn(),
+      close: vi.fn(),
+      on: vi.fn((event: string, cb: Function) => {
+        (handlers[event] ??= []).push(cb);
+      }),
+      emitMessage: async (data: unknown) => {
+        const payload = Buffer.from(JSON.stringify(data));
+        await Promise.all((handlers['message'] ?? []).map((cb) => cb(payload)));
+      },
+    } as unknown as WebSocket & { emitMessage: (data: unknown) => Promise<void> };
+  };
+
+  const connect = (path: string) => {
+    const ws = createMockSocket();
+    gateway.handleConnection(ws, { url: path, headers: {} } as IncomingMessage);
+    return ws;
+  };
+
+  const sentEvents = (ws: WebSocket) =>
+    (ws.send as ReturnType<typeof vi.fn>).mock.calls.map(([p]) => JSON.parse(p as string));
+
+  it('rejects connection if URL does not include roomId', () => {
+    const ws = connect('/invalid-path');
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Missing roomId in URL');
+  });
+
+  it('rejects a connection without a token', async () => {
+    const ws = connect('/rooms/room-101');
+    await flush();
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
+  });
+
+  it('rejects an invalid token', async () => {
+    const ws = connect('/rooms/room-101?token=forged');
+    await flush();
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
+  });
+
+  it('rejects a room that does not exist instead of creating it', async () => {
+    const ws = connect('/rooms/nope?token=tok-alice');
+    await flush();
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
+    expect(prisma.room.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-member from a private room', async () => {
+    const ws = connect('/rooms/room-secret?token=tok-bob');
+    await flush();
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
+  });
+
+  it('builds the participant from the token, ignoring the client payload', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+
+    await alice.emitMessage({ kind: 'join', participant: { name: 'Alice', online: true, role: 'host' } });
+    // Bob claims to be the host under another name.
+    await bob.emitMessage({ kind: 'join', participant: { name: 'Mallory', online: true, role: 'host' } });
+
+    const presenceForBob = sentEvents(bob).find((e) => e.kind === 'presence');
+    expect(presenceForBob.participants).toEqual([
+      { name: 'Alice', online: true, role: 'host' },
+      { name: 'Bob', online: true, role: 'spectator' },
+    ]);
+    expect(sentEvents(alice)).toContainEqual({
+      kind: 'join',
+      participant: { name: 'Bob', online: true, role: 'spectator' },
+    });
+  });
+
+  it('ignores events from a socket that has not joined', async () => {
+    const ws = connect('/rooms/room-101?token=tok-alice');
+    await ws.emitMessage({ kind: 'chat', message: { id: 'm1', author: 'Alice', text: 'hi', sentAt: 1 } });
+    expect(prisma.message.create).not.toHaveBeenCalled();
+  });
+
+  it('persists chat as the authenticated user, not the claimed author', async () => {
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    await bob.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({
+      kind: 'chat',
+      message: { id: 'msg-1', author: 'Alice', text: 'Hello room!', sentAt: 123 },
+    });
+
+    expect(prisma.message.create).toHaveBeenCalledWith({
+      data: { id: 'msg-1', roomId: 'room-101', senderId: 'user-bob', content: 'Hello room!' },
+    });
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(sentEvents(bob)).toContainEqual({
+      kind: 'chat',
+      message: { id: 'msg-1', author: 'Bob', text: 'Hello room!', sentAt: 1000, status: 'sent' },
+    });
+  });
+
+  it('refuses to overwrite someone else\'s message by reusing its id', async () => {
+    prisma.message.findUnique.mockResolvedValue({
+      id: 'msg-1',
+      roomId: 'room-101',
+      senderId: 'user-alice',
+      content: 'original',
+      createdAt: new Date(1),
+    });
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    await bob.emitMessage({ kind: 'join', participant: {} });
+    (bob.send as ReturnType<typeof vi.fn>).mockClear();
+
+    await bob.emitMessage({ kind: 'chat', message: { id: 'msg-1', author: 'Bob', text: 'edited', sentAt: 1 } });
+
+    expect(prisma.message.create).not.toHaveBeenCalled();
+    expect(bob.send).not.toHaveBeenCalled();
+  });
+
+  it('only lets the host change roles', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({ kind: 'join', participant: {} });
+
+    // Bob tries to promote himself.
+    await bob.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('spectator');
+
+    // Alice (host) grants control.
+    await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
+
+    // Nobody can be made host over the socket.
+    await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'host' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
+  });
+
+  it('only lets the host start the browser', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({ kind: 'join', participant: {} });
+    (alice.send as ReturnType<typeof vi.fn>).mockClear();
+
+    await bob.emitMessage({ kind: 'browser', started: true });
+    expect(sentEvents(alice)).not.toContainEqual({ kind: 'browser', started: true });
+  });
+
+  it('stamps cursor events with the sender\'s real name', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({ kind: 'join', participant: {} });
+
+    await bob.emitMessage({ kind: 'cursor', name: 'Alice', x: 0.5, y: 0.5 });
+    expect(sentEvents(alice)).toContainEqual({ kind: 'cursor', name: 'Bob', x: 0.5, y: 0.5 });
+  });
+
+  it('broadcasts leave on disconnect', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({ kind: 'join', participant: {} });
+
+    gateway.handleDisconnect(alice);
+    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'Alice' });
+  });
+});
