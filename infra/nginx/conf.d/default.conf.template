@@ -27,16 +27,6 @@ map $uri $auth_attempt_key {
 }
 limit_req_zone $auth_attempt_key zone=auth_attempts:10m rate=20r/m;
 
-# TEMPORARY: the backend's /users routes have no auth guard yet, and
-# DELETE /users removes every user. Refuse writes to them here until the guard
-# exists, then delete this map and the "if" in /api/. Express matches paths
-# case-insensitively, so this does too.
-map "$request_method:$uri" $users_write_blocked {
-    default 0;
-    "~^(GET|HEAD|OPTIONS):" 0;
-    "~*^[A-Z]+:/api/users(/|$)" 1;
-}
-
 server {
     listen ${PORT} default_server;
 
@@ -123,10 +113,6 @@ server {
     # proxy_pass strips the /api prefix, so NestJS keeps its plain routes.
     location /api/ {
         client_max_body_size 10m;
-
-        if ($users_write_blocked) {
-            return 403;
-        }
 
         proxy_pass http://backend:3000/;
         proxy_http_version 1.1;
