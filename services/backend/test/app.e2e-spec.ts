@@ -46,6 +46,7 @@ describe('App & Rooms (e2e)', () => {
 
     const postRes = await request(app.getHttpServer())
       .post('/users')
+      .set('x-mock-role', 'ADMIN')
       .send(newUser)
       .expect(201);
 
@@ -72,6 +73,7 @@ describe('App & Rooms (e2e)', () => {
 
     const res = await request(app.getHttpServer())
       .post('/users')
+      .set('x-mock-role', 'ADMIN')
       .send(invalidUser)
       .expect(400);
 
@@ -88,6 +90,7 @@ describe('App & Rooms (e2e)', () => {
     const uniqueSuffix = Date.now();
     const created = await request(app.getHttpServer())
       .post('/users')
+      .set('x-mock-role', 'ADMIN')
       .send({
         username: `update_${uniqueSuffix}`,
         email: `update_${uniqueSuffix}@example.com`,
@@ -97,6 +100,7 @@ describe('App & Rooms (e2e)', () => {
 
     const updateRes = await request(app.getHttpServer())
       .patch(`/users/${created.body.id}`)
+      .set('x-mock-role', 'ADMIN')
       .send({ displayName: 'Updated Name' })
       .expect(200);
 
@@ -225,12 +229,20 @@ describe('App & Rooms (e2e)', () => {
       const address = app.getHttpServer().address();
 
       const port = typeof address === 'object' && address ? address.port : 3000;
-      const roomId = 'ws-test-room-1';
+      // The gateway no longer creates rooms on the fly: make one first.
+      const aliceId = '44444444-4444-4444-8444-444444444444';
+      const bobId = '55555555-5555-4555-8555-555555555555';
+      const created = await request(app.getHttpServer())
+        .post('/rooms')
+        .set('x-mock-user-id', aliceId)
+        .send({ name: 'WS Test Room', isPrivate: false })
+        .expect(201);
+      const roomId = created.body.id;
 
       const wsUrl = `ws://127.0.0.1:${port}/rooms/${roomId}`;
 
-      // Connect Client 1
-      const client1 = new WebSocket(wsUrl);
+      // Connect Client 1 (the room owner)
+      const client1 = new WebSocket(wsUrl, { headers: { 'x-mock-user-id': aliceId } });
       const c1Events: any[] = [];
       client1.on('message', (data) => {
         c1Events.push(JSON.parse(data.toString()));
@@ -261,10 +273,10 @@ describe('App & Rooms (e2e)', () => {
 
       const presenceEvent = c1Events.find((e) => e.kind === 'presence');
       expect(presenceEvent.participants).toHaveLength(1);
-      expect(presenceEvent.participants[0].name).toBe('Alice');
+      expect(presenceEvent.participants[0].role).toBe('host');
 
       // Connect Client 2
-      const client2 = new WebSocket(wsUrl);
+      const client2 = new WebSocket(wsUrl, { headers: { 'x-mock-user-id': bobId } });
       const c2Events: any[] = [];
       client2.on('message', (data) => {
         c2Events.push(JSON.parse(data.toString()));
@@ -286,7 +298,7 @@ describe('App & Rooms (e2e)', () => {
       // Wait for Client 1 to receive Bob's join event
       await new Promise<void>((resolve) => {
         const interval = setInterval(() => {
-          if (c1Events.some((e) => e.kind === 'join' && e.participant.name === 'Bob')) {
+          if (c1Events.some((e) => e.kind === 'join')) {
             clearInterval(interval);
             resolve();
           }
