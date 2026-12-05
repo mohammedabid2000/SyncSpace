@@ -47,12 +47,13 @@ describe('SessionsService', () => {
   it('starts a browser when creating a session and stops it when deleting', async () => {
     const session = await service.create();
     expect(session).toMatchObject({
-      id: 1,
       status: 'created',
       containerId: 'neko-container-1',
       httpPort: 8180,
       udpPort: 55000,
     });
+    expect(session.id).toBeGreaterThan(0);
+    expect(session.id).toBeLessThanOrEqual(2_147_483_647);
     expect(session.credentials.ownerPassword).toMatch(/^[0-9a-f]{64}$/);
     expect(session.credentials.viewerPassword).toMatch(/^[0-9a-f]{64}$/);
     expect(session.credentials.ownerPassword).not.toBe(session.credentials.viewerPassword);
@@ -60,13 +61,13 @@ describe('SessionsService', () => {
     expect(startLocal).toHaveBeenCalledWith(
       8180,
       55000,
-      1,
+      session.id,
       session.credentials.ownerPassword,
       session.credentials.viewerPassword,
     );
     const stored = await service.get(session.id);
     expect(stored).toEqual({
-      id: 1,
+      id: session.id,
       status: 'created',
       containerId: 'neko-container-1',
       httpPort: 8180,
@@ -81,19 +82,21 @@ describe('SessionsService', () => {
   it('gives concurrent sessions separate ports and reuses a released slot', async () => {
     const first = await service.create();
     const second = await service.create();
-    expect(second).toMatchObject({ id: 2, httpPort: 8181, udpPort: 55001 });
+    expect(second).toMatchObject({ httpPort: 8181, udpPort: 55001 });
+    expect(second.id).not.toBe(first.id);
     expect(startLocal).toHaveBeenNthCalledWith(
       2,
       8181,
       55001,
-      2,
+      second.id,
       second.credentials.ownerPassword,
       second.credentials.viewerPassword,
     );
     expect(first.credentials.ownerPassword).not.toBe(second.credentials.ownerPassword);
     await service.delete(first.id);
     const third = await service.create();
-    expect(third).toMatchObject({ id: 3, httpPort: 8180, udpPort: 55000 });
+    expect(third).toMatchObject({ httpPort: 8180, udpPort: 55000 });
+    expect(third.id).not.toBe(second.id);
   });
 
   it('releases a reserved port when starting Neko fails', async () => {
@@ -101,7 +104,7 @@ describe('SessionsService', () => {
     await expect(service.create()).rejects.toThrow('Docker start failed');
 
     const session = await service.create();
-    expect(session).toMatchObject({ id: 2, httpPort: 8180, udpPort: 55000 });
+    expect(session).toMatchObject({ httpPort: 8180, udpPort: 55000 });
   });
 
   it('restores labeled containers and reserves their ports on startup', async () => {
@@ -122,7 +125,8 @@ describe('SessionsService', () => {
     });
 
     const next = await service.create();
-    expect(next).toMatchObject({ id: 8, httpPort: 8181, udpPort: 55001 });
+    expect(next).toMatchObject({ httpPort: 8181, udpPort: 55001 });
+    expect(next.id).not.toBe(7);
   });
 
   it('restores sessions created with the previous HTTP port range', async () => {
@@ -142,7 +146,8 @@ describe('SessionsService', () => {
     });
 
     const next = await service.create();
-    expect(next).toMatchObject({ id: 8, httpPort: 8180, udpPort: 55000 });
+    expect(next).toMatchObject({ httpPort: 8180, udpPort: 55000 });
+    expect(next.id).not.toBe(7);
     await service.delete(7);
     expect(stopLocal).toHaveBeenCalledWith('old-container');
   });
@@ -153,6 +158,6 @@ describe('SessionsService', () => {
 
     await expect(service.get(first.id)).rejects.toThrow('Session not found');
     const second = await service.create();
-    expect(second).toMatchObject({ id: 2, httpPort: 8180, udpPort: 55000 });
+    expect(second).toMatchObject({ httpPort: 8180, udpPort: 55000 });
   });
 });
