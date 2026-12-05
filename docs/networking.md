@@ -72,7 +72,7 @@ Every host binding is on `127.0.0.1`, so nothing is reachable from other machine
 | `/api/auth/…` | `http://auth:4000/auth/…` | Login and register are limited to 20 attempts per minute per client (burst of 10), then `429`. |
 | `/api/…` | `http://backend:3000/…` | The `/api` prefix is stripped: `/api/rooms` → `/rooms`. Bodies limited to 10 MB. |
 | `/ws/…` | `http://backend:3000/…` | WebSocket upgrade: `wss://host/ws/rooms/<id>` → `/rooms/<id>`. Idle timeout 1 h. GET only, so it can't be used to call REST routes. |
-| `/neko/<id>/…` | `http://syncspace-neko-<id>:8080/neko/<id>/…` | Path kept as is: each Neko runs with `NEKO_SERVER_PATH_PREFIX=/neko/<id>`. `<id>` is 1 to 6 digits. The name is resolved per request (Docker DNS), since containers come and go; no container gives `502`. WebSocket upgrade, idle timeout 1 h. |
+| `/neko/<id>/…` | `http://syncspace-neko-<id>:8080/neko/<id>/…` | Path kept as is: each Neko runs with `NEKO_SERVER_PATH_PREFIX=/neko/<id>`. `<id>` is 1 to 10 digits (the orchestrator picks a random 32-bit ID). The name is resolved per request (Docker DNS), since containers come and go; no container gives `502`. WebSocket upgrade, idle timeout 1 h. |
 | `/healthz` | Nginx itself | Used by the Nginx healthcheck. |
 | everything else | `http://frontend:3000` | React Router decides what to show (`/signin`, `/room/:id` …). |
 
