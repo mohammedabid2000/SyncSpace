@@ -1,5 +1,12 @@
-import { Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { AuthenticatedUser } from '../types/authenticated-user.type.js';
+import {
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type {
+  AuthenticatedUser,
+  InternalVerifyResponse,
+} from '../types/authenticated-user.type.js';
 
 const logger = new Logger('verifyAccessToken');
 
@@ -8,12 +15,16 @@ const logger = new Logger('verifyAccessToken');
  * (AUTH_MOCK=true) and is never honoured when NODE_ENV=production.
  */
 export function isAuthMockEnabled(): boolean {
-  return process.env.AUTH_MOCK === 'true' && process.env.NODE_ENV !== 'production';
+  return (
+    process.env.AUTH_MOCK === 'true' && process.env.NODE_ENV !== 'production'
+  );
 }
 
 function mockUser(headers: Record<string, unknown>): AuthenticatedUser {
   return {
-    sub: (headers['x-mock-user-id'] as string) || '00000000-0000-0000-0000-000000000001',
+    sub:
+      (headers['x-mock-user-id'] as string) ||
+      '00000000-0000-0000-0000-000000000001',
     username: (headers['x-mock-username'] as string) || 'flex',
     email: (headers['x-mock-email'] as string) || 'flex@syncspace.local',
     globalRole: (headers['x-mock-role'] as string) || 'USER',
@@ -48,7 +59,9 @@ export async function verifyAccessToken(
       body: '{}',
     });
   } catch (error) {
-    logger.error(`Auth service unreachable at ${authServiceUrl}: ${String(error)}`);
+    logger.error(
+      `Auth service unreachable at ${authServiceUrl}: ${String(error)}`,
+    );
     throw new ServiceUnavailableException('Authentication service unavailable');
   }
 
@@ -56,19 +69,47 @@ export async function verifyAccessToken(
     throw new UnauthorizedException('Invalid or expired authentication token');
   }
 
-  const body = (await response.json()) as Partial<AuthenticatedUser>;
-  if (!body.sub) {
+  const body = (await response
+    .json()
+    .catch(() => null)) as InternalVerifyResponse | null;
+  const user = toAuthenticatedUser(body);
+  if (!user) {
     throw new UnauthorizedException('Invalid or expired authentication token');
   }
+  return user;
+}
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * Maps the auth service's /internal/verify body to the backend's user. The
+ * profile is synced from these values, so a body without a real username and
+ * email is rejected rather than filled in with defaults.
+ */
+export function toAuthenticatedUser(
+  body: InternalVerifyResponse | null | undefined,
+): AuthenticatedUser | null {
+  if (!body || body.valid !== true) return null;
+  const { sub, username, email, globalRole } = body;
+  if (
+    !isNonEmptyString(sub) ||
+    !isNonEmptyString(username) ||
+    !isNonEmptyString(email)
+  ) {
+    return null;
+  }
   return {
-    sub: body.sub,
-    username: body.username ?? '',
-    email: body.email ?? '',
-    globalRole: body.globalRole ?? 'USER',
+    sub,
+    username,
+    email,
+    globalRole: globalRole === 'ADMIN' ? 'ADMIN' : 'USER',
   };
 }
 
 export function bearerToken(header: unknown): string | null {
-  return typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
+  return typeof header === 'string' && header.startsWith('Bearer ')
+    ? header.slice(7)
+    : null;
 }

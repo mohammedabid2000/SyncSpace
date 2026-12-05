@@ -31,7 +31,7 @@ export class RoomsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() createRoomDto: CreateRoomDto,
   ) {
-    return this.roomsService.create(user.sub, createRoomDto);
+    return this.roomsService.create(user, createRoomDto);
   }
 
   @Get()
@@ -78,7 +78,7 @@ export class RoomsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.roomsService.joinRoom(id, user.sub);
+    return this.roomsService.joinRoom(id, user);
   }
 
   @Post(':id/leave')
