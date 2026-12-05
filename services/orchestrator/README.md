@@ -14,13 +14,14 @@ ORCHESTRATOR_API_TOKEN=local-dev-token npm run start:dev
 
 Dockerode uses the default Docker socket. For rootless Docker, set `DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock` before starting the app. The API listens on port 3000 by default; set `PORT` to change it. The token above is only a local example. Use a long random token for any shared environment, keep it out of Git, and give it only to the main backend.
 
-Pull the Neko Firefox image before starting a session:
+Pull the Neko Firefox image before starting a session. For a standalone local run, create the proxy network once if it does not exist:
 
 ```sh
 docker pull ghcr.io/m1k1o/neko/firefox:latest
+docker network create syncspace-neko
 ```
 
-Each running session gets a unique port pair. The app currently uses HTTP ports `8180–8279` and UDP ports `55000–55099`, reusing a pair after its session stops. For local testing, open the URL using the `httpPort` returned by `POST /sessions`, for example `http://localhost:8180`. The creation response includes separate random owner and viewer passwords. The owner can watch and control Firefox without Neko admin rights; viewers can watch but cannot control. Neither role can share media or access the Neko clipboard.
+Each running session gets a random positive ID within PostgreSQL's signed 32-bit `Int` range and a unique port slot. UDP ports `55000–55099` are published for WebRTC media. HTTP port 8080 stays inside the `syncspace-neko` Docker network; the matching Nginx route must forward `/neko/<sessionId>/` to the named container `syncspace-neko-<sessionId>`. The orchestrator still returns an `httpPort` slot for recovery of older sessions, but clients should use the protected room connection response's `path` instead. The creation response includes separate random owner and viewer passwords. The owner can watch and control Firefox without Neko admin rights; viewers can watch but cannot control. Neither role can share media or access the Neko clipboard.
 
 The session list is reconstructed from running, labeled Docker containers when Nest restarts. Session reads and creation also remove records for containers that stopped outside the API and release their ports. This prototype expects the Docker daemon to be available at startup. Credentials appear only in the creation response; the trusted backend must save them because GET and list do not return them later.
 
@@ -49,15 +50,7 @@ Run `npm run build`, `npm test`, and `npm run test:e2e` to verify the prototype.
 
 ## Run with Compose
 
-From the repository root, start the service with a private token:
-
-```sh
-export ORCHESTRATOR_API_TOKEN="$(openssl rand -hex 32)"
-docker compose up -d --build orchestrator
-curl -H "x-orchestrator-token: $ORCHESTRATOR_API_TOKEN" -X POST http://127.0.0.1:3100/sessions
-```
-
-The orchestrator listens on `orchestrator:3100` for the backend and on `127.0.0.1:3100` for local testing. Compose mounts `/var/run/docker.sock`, so this setup uses a Docker daemon with that socket and an account allowed to access it. Use the returned `httpPort` for the Neko browser. New sessions begin at `http://localhost:8180`. Sessions created with the earlier port range can still be found and stopped after an orchestrator restart.
+The backend reaches the orchestrator at `orchestrator:3100` inside Docker; there is no host port for the session API. Set the same `ORCHESTRATOR_API_TOKEN` for both services through `.env`, then create a room through the backend. The backend stores the Neko session and returns `path`, `role`, and the matching password from `GET /rooms/:id/neko-connection` to an authorized member. The HTTPS Nginx route and the `syncspace-neko` network must be deployed together with this change. Docker Compose connects only the socket proxy to the host Docker socket; the orchestrator reaches Docker through that proxy. Sessions created with the earlier HTTP port range can still be found and stopped after an orchestrator restart.
 
 Neko advertises `127.0.0.1` for WebRTC by default. When the browser runs on Windows and Docker runs in WSL with NAT networking, set `NEKO_WEBRTC_NAT1TO1` to the WSL IPv4 address before running Compose:
 
@@ -65,4 +58,4 @@ Neko advertises `127.0.0.1` for WebRTC by default. When the browser runs on Wind
 export NEKO_WEBRTC_NAT1TO1="$(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1)"
 ```
 
-Recreate an existing Neko session after changing that value. The WSL address can change after a restart. Other viewers need an address they can reach and a protected HTTP connection path. Neko's UDP port must also be reachable for WebRTC. Compose does not configure the frontend or main backend to create room sessions yet.
+Recreate an existing Neko session after changing that value. The WSL address can change after a restart. Other viewers need an address they can reach and a protected HTTP connection path. Neko's UDP port must also be reachable for WebRTC.
