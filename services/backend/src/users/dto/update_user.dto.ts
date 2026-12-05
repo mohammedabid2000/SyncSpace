@@ -12,10 +12,9 @@ export class UpdateUserDto {
 
   @IsString()
   @IsOptional()
-  @MinLength(6, { message: 'passwordHash must be at least 6 characters long' })
-  passwordHash?: string;
+  displayName?: string;
 
   @IsString()
   @IsOptional()
-  displayName?: string;
+  avatar?: string;
 }

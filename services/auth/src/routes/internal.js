@@ -1,0 +1,41 @@
+export async function internalRoutes(fastify) {
+  fastify.post(
+    '/internal/verify',
+    {
+      schema: {
+        tags: ['Internal (Backend Only)'],
+        summary: 'Verify an access JWT for internal SyncSpace microservices (Dev 3 Backend)',
+        body: {
+          type: ['object', 'null'],
+          additionalProperties: false,
+          properties: {
+            token: { type: 'string', minLength: 1 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const authHeader = request.headers.authorization;
+      const headerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      const token = request.body?.token ?? headerToken;
+
+      if (!token) {
+        return reply.code(401).send({ valid: false, error: 'Missing token' });
+      }
+
+      try {
+        const payload = fastify.jwt.verify(token);
+        return reply.code(200).send({
+          valid: true,
+          sub: payload.sub,
+          userId: payload.sub,
+          username: payload.username,
+          email: payload.email,
+          globalRole: payload.role,
+        });
+      } catch {
+        return reply.code(401).send({ valid: false, error: 'Invalid or expired token' });
+      }
+    },
+  );
+}
