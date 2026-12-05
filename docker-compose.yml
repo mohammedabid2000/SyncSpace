@@ -1,12 +1,22 @@
-# Default Makefile target starts frontend, nginx and PostgreSQL for local development.
 
 networks:
+  # No route in from the host and no route out to the internet; only the
+  # containers attached to it can reach Postgres.
   database:
     internal: true
     driver: bridge
   frontend:
     driver: bridge
   backend:
+    driver: bridge
+  # Only the orchestrator and the Docker socket proxy; no route out.
+  docker-api:
+    internal: true
+    driver: bridge
+  # Neko containers started by the orchestrator join this network so nginx
+  # can reach them by name. Fixed name because the orchestrator uses it.
+  neko:
+    name: syncspace-neko
     driver: bridge
 
 volumes:
@@ -15,12 +25,14 @@ volumes:
   elasticsearch_data:
   prometheus_data:
   grafana_data:
+  nginx_access_logs:
+  filebeat_data:
 
 services:
   # Keep the image's working ModSecurity/CRS configuration and templates.
   nginx:
     build: ./infra/nginx
-    # container_name: syncspace-nginx
+    container_name: syncspace-nginx
     restart: unless-stopped
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
@@ -31,17 +43,34 @@ services:
       SERVER_NAME: localhost
       NGINX_ALWAYS_TLS_REDIRECT: "on"
       MODSEC_RULE_ENGINE: "On"
+      # The CRS default has no PATCH or DELETE, which the REST API needs.
+      ALLOWED_METHODS: "GET HEAD POST OPTIONS PATCH DELETE"
+      # Audit only blocked or failed requests, as one JSON line each, next to
+      # the access log so Filebeat ships both. Parts A, H and Z keep the
+      # client, request line and matched rules. Headers (B) and bodies
+      # (I, J, E) are left out so tokens, cookies and passwords never reach
+      # the disk or Elasticsearch.
+      MODSEC_AUDIT_LOG: /var/log/syncspace/modsec_audit.json
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG_PARTS: AHZ
       SSL_CERT_FILE: /etc/nginx/conf/server.crt
       SSL_CERT_KEY_FILE: /etc/nginx/conf/server.key
       SSL_OCSP_STAPLING: "off"
     volumes:
       - ./infra/nginx/certs/server.crt:/etc/nginx/conf/server.crt:ro
       - ./infra/nginx/certs/server.key:/etc/nginx/conf/server.key:ro
+      - nginx_access_logs:/var/log/syncspace
     depends_on:
       frontend:
         condition: service_healthy
+      backend:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
     networks:
       - frontend
+      - backend
+      - neko
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--insecure", "https://localhost:8443/healthz"]
       interval: 10s
@@ -51,25 +80,23 @@ services:
 
   # ---------- POSTGRESQL ----------
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: syncspace-postgres
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-syncspace}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-syncspace}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in your environment file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in your environment file}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"
     networks:
       - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   # Optional metrics service; start alongside Prometheus when testing monitoring.
   postgres-exporter:
@@ -85,6 +112,7 @@ services:
         condition: service_healthy
     networks:
       - database
+      - backend
 
   # ---------- VAULT ----------
   vault:
@@ -101,7 +129,7 @@ services:
     networks:
       - backend
     ports:
-      - "8200:8200"
+      - "127.0.0.1:8200:8200"
 
   # ---------- ELASTICSEARCH ----------
   elasticsearch:
@@ -123,16 +151,68 @@ services:
       timeout: 10s
       retries: 5
 
+  # Create the log index template and a writer with access to that index pattern.
+  logstash-init:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    restart: "no"
+    entrypoint: ["/usr/share/kibana/node/bin/node", "/usr/local/bin/logstash-init.cjs"]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
+    volumes:
+      - ./infra/elk/logstash/init.cjs:/usr/local/bin/logstash-init.cjs:ro
+      - ./infra/elk/elasticsearch/ilm-policy.json:/usr/local/share/ilm-policy.json:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - backend
+
   # ---------- LOGSTASH ----------
   logstash:
     image: docker.elastic.co/logstash/logstash:8.11.0
     container_name: syncspace-logstash
     restart: unless-stopped
     volumes:
-      - ./infra/elk/logstash/pipeline:/usr/share/logstash/pipeline
-      - ./infra/elk/logstash/config:/usr/share/logstash/config
+      - ./infra/elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
     environment:
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme_elastic_password}
+      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      PIPELINE_WORKERS: "1"
+      MONITORING_ENABLED: "false"
+    depends_on:
+      logstash-init:
+        condition: service_completed_successfully
+    networks:
+      - backend
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.11.0
+    restart: unless-stopped
+    command: ["-e"]
+    volumes:
+      - ./infra/elk/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - nginx_access_logs:/var/log/syncspace:ro
+      - filebeat_data:/usr/share/filebeat/data
+    depends_on:
+      nginx:
+        condition: service_healthy
+      logstash:
+        condition: service_started
+    networks:
+      - backend
+
+  # Set the Kibana service credential in Elasticsearch before Kibana starts.
+  kibana-init:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    restart: "no"
+    entrypoint: ["/usr/share/kibana/node/bin/node", "/usr/local/bin/kibana-init.cjs"]
+    environment:
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+      KIBANA_PASSWORD: ${KIBANA_PASSWORD:-changeme_kibana_password}
+    volumes:
+      - ./infra/elk/kibana/init.cjs:/usr/local/bin/kibana-init.cjs:ro
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -149,10 +229,10 @@ services:
       - ELASTICSEARCH_USERNAME=kibana_system
       - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:-changeme_kibana_password}
     ports:
-      - "5601:5601"
+      - "127.0.0.1:5601:5601"
     depends_on:
-      elasticsearch:
-        condition: service_healthy
+      kibana-init:
+        condition: service_completed_successfully
     networks:
       - backend
 
@@ -171,7 +251,7 @@ services:
     networks:
       - backend
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
 
   # ---------- GRAFANA ----------
   grafana:
@@ -188,7 +268,7 @@ services:
     networks:
       - backend
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     depends_on:
       - prometheus
 
@@ -221,30 +301,92 @@ services:
       - backend
 
   # ---------- BACKEND ----------
+  # One-off job: apply pending Prisma migrations, then exit 0. Uses the
+  # backend's build stage, which still has the Prisma CLI.
+  backend-migrate:
+    build:
+      context: ./services/backend
+      target: builder
+    restart: "no"
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+
   backend:
     build: ./services/backend
     container_name: syncspace-backend
     depends_on:
       postgres:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/test"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
-    ports:
-      - "${PORT:-3000}:3000"
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      # Every request's bearer token is checked against the auth service.
+      # Mock auth (AUTH_MOCK=true) is ignored when NODE_ENV=production.
+      AUTH_SERVICE_URL: http://auth:4000
+      AUTH_MOCK: "false"
+      # Sent as x-orchestrator-token when a room starts or stops its Neko
+      # session; must be the same value the orchestrator gets.
+      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
     networks:
       - database
       - backend
 
+  # ---------- AUTH ----------
+  # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.
+  # No host port: nginx exposes only /api/auth/, so /internal/verify and the
+  # Swagger page at /docs are reachable only from the backend network.
+  auth:
+    build: ./services/auth
+    container_name: syncspace-auth
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      # The service refuses to start with fewer than 32 characters.
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 characters) in your environment file}
+      CORS_ORIGIN: https://localhost:${HTTPS_PORT:-8443}
+      # Send the refresh cookie only to the auth routes. NODE_ENV=production
+      # already marks it Secure, which works because the site is HTTPS-only.
+      COOKIE_PATH: /api/auth
+    networks:
+      - database
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
   # Production Vite build served by the frontend's own Nginx on port 3000.
   frontend:
-    build: ./services/frontend
+    build:
+      context: ./services/frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_REALTIME_URL: ${VITE_REALTIME_URL:-/ws}
     container_name: syncspace-frontend
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3001}:3000"
     networks:
       - frontend
     healthcheck:
@@ -254,13 +396,46 @@ services:
       retries: 5
       start_period: 10s
 
-  # ---------- ORCHESTRATOR (Uncomment when Hamza creates the folder) ----------
-  # orchestrator:
-  #   build: ./services/orchestrator
-  #   container_name: syncspace-orchestrator
-  #   restart: unless-stopped
-  #   env_file: .env
-  #   volumes:
-  #     - /var/run/docker.sock:/var/run/docker.sock
-  #   networks:
-  #     - backend
+  # Only this proxy touches the Docker socket. It allows the container
+  # endpoints the orchestrator uses (ping, list, create, start, stop, remove)
+  # and refuses images, volumes, networks, exec, swarm and system calls.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    container_name: syncspace-docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      EXEC: 0
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      INFO: 0
+    volumes:
+      # Rootless Docker keeps its socket under /run/user/<uid>/; the Makefile
+      # sets DOCKER_SOCKET from the active Docker context.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+    networks:
+      - docker-api
+
+  # Neko containers are created by this service through the socket proxy.
+  orchestrator:
+    build: ./services/orchestrator
+    container_name: syncspace-orchestrator
+    restart: unless-stopped
+    environment:
+      PORT: 3100
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
+      NEKO_WEBRTC_NAT1TO1: ${NEKO_WEBRTC_NAT1TO1:-127.0.0.1}
+    depends_on:
+      - docker-socket-proxy
+    networks:
+      - backend
+      - docker-api
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3100/docker/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
