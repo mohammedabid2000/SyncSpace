@@ -6,7 +6,7 @@ export async function internalRoutes(fastify) {
         tags: ['Internal (Backend Only)'],
         summary: 'Verify an access JWT for internal SyncSpace microservices (Dev 3 Backend)',
         body: {
-          type: 'object',
+          type: ['object', 'null'],
           additionalProperties: false,
           properties: {
             token: { type: 'string', minLength: 1 },

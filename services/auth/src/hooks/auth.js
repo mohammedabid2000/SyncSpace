@@ -20,6 +20,23 @@ async function authPlugin(fastify, { jwtSecret }) {
       return reply.code(401).send({ error: 'Invalid or expired access token' });
     }
   });
+
+  fastify.decorate('requireAdmin', async (request, reply) => {
+    const result = await fastify.db.query(
+      'SELECT global_role FROM auth.users WHERE id = $1',
+      [request.user.sub],
+    );
+
+    const user = result.rows[0];
+
+    if (!user) {
+      return reply.code(401).send({ error: 'User account no longer exists' });
+    }
+
+    if (user.global_role !== 'ADMIN') {
+      return reply.code(403).send({ error: 'Admin privileges required' });
+    }
+  });
 }
 
 export default fp(authPlugin);
