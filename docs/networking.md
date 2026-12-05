@@ -47,10 +47,8 @@ Two rules decide who can talk to whom:
 |---|---|---|---|
 | nginx | 8080 | `127.0.0.1:8080` | Only answers `301` → `https://localhost:8443`. |
 | nginx | 8443 | `127.0.0.1:8443` | TLS, ModSecurity, routing. The one public entry point. |
-| frontend | 3000 | `127.0.0.1:3000` | Debug only: skips TLS and the WAF. |
-| backend | 3000 | `127.0.0.1:3002` | Debug only: skips TLS and the WAF. |
 | auth | 4000 | none | Through nginx only (`/api/auth/`). `/internal/verify` and `/docs` stay on the `backend` network. |
-| orchestrator | 3100 | `127.0.0.1:3100` | Session API, protected by `ORCHESTRATOR_API_TOKEN`. |
+| orchestrator | 3100 | none | Session API, protected by `ORCHESTRATOR_API_TOKEN`. |
 | docker-socket-proxy | 2375 | none | Reachable only on `docker-api`. |
 | postgres | 5432 | none | Internal network only. |
 | elasticsearch | 9200 | none | |
