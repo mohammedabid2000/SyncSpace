@@ -155,7 +155,7 @@ export class RoomsService {
     const session = await this.prisma.roomNekoSession.findUnique({
       where: { roomId },
       select: {
-        httpPort: true,
+        sessionId: true,
         ownerPassword: true,
         viewerPassword: true,
       },
@@ -166,7 +166,7 @@ export class RoomsService {
 
     const isOwner = member.role === RoomRole.OWNER;
     return {
-      httpPort: session.httpPort,
+      path: `/neko/${session.sessionId}/`,
       role: isOwner ? 'owner' : 'viewer',
       password: isOwner ? session.ownerPassword : session.viewerPassword,
     };
