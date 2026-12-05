@@ -1,11 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RoomsService } from './rooms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { RoomRole } from '@prisma/client';
+import { Prisma, RoomRole } from '@prisma/client';
+import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { vi, describe, beforeEach, it, expect } from 'vitest';
 import { OrchestratorClient } from './orchestrator.client.js';
 
+
+/** Caller as the auth service's verified token describes them. */
+function caller(sub: string): AuthenticatedUser {
+  return { sub, username: `real_${sub}`, email: `${sub}@mail.test`, globalRole: 'USER' };
+}
 
 describe('RoomsService', () => {
   let service: RoomsService;
@@ -33,7 +39,7 @@ describe('RoomsService', () => {
     };
     user: {
       findUnique: ReturnType<typeof vi.fn>;
-      create: ReturnType<typeof vi.fn>;
+      upsert: ReturnType<typeof vi.fn>;
     };
     message: {
       findMany: ReturnType<typeof vi.fn>;
@@ -63,7 +69,7 @@ describe('RoomsService', () => {
       },
       user: {
         findUnique: vi.fn(),
-        create: vi.fn(),
+        upsert: vi.fn().mockResolvedValue({}),
       },
       message: {
         findMany: vi.fn(),
@@ -113,7 +119,6 @@ describe('RoomsService', () => {
     it('should create room and assign OWNER role to creator', async () => {
       const userId = 'user-123';
       const dto = { name: 'Gaming Room', description: 'Fun room', isPrivate: false };
-      prisma.user.findUnique.mockResolvedValue({ id: userId });
       prisma.room.create.mockResolvedValue({
         id: 'room-1',
         name: dto.name,
@@ -121,7 +126,7 @@ describe('RoomsService', () => {
         members: [{ userId, role: RoomRole.OWNER }],
       });
 
-      const result = await service.create(userId, dto);
+      const result = await service.create(caller(userId), dto);
       expect(prisma.room.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -150,11 +155,45 @@ describe('RoomsService', () => {
     it('stops the Neko session when saving the room fails', async () => {
       const userId = 'user-123';
       const databaseError = new Error('database unavailable');
-      prisma.user.findUnique.mockResolvedValue({ id: userId });
       prisma.room.create.mockRejectedValue(databaseError);
 
-      await expect(service.create(userId, { name: 'Failed Room' })).rejects.toBe(databaseError);
+      await expect(service.create(caller(userId), { name: 'Failed Room' })).rejects.toBe(databaseError);
       expect(fakeOrchestrator.deleteSession).toHaveBeenCalledWith(7);
+    });
+
+    it('syncs the profile from the token instead of generating a placeholder', async () => {
+      const user: AuthenticatedUser = {
+        sub: '3c3c6263-0000-4000-8000-000000000000',
+        username: 'flex',
+        email: 'flex@gmail.test',
+        globalRole: 'USER',
+      };
+      prisma.room.create.mockResolvedValue({ id: 'room-1' });
+
+      await service.create(user, { name: 'Room' });
+
+      expect(prisma.user.upsert).toHaveBeenCalledWith({
+        where: { id: user.sub },
+        update: { username: 'flex', email: 'flex@gmail.test' },
+        create: { id: user.sub, username: 'flex', email: 'flex@gmail.test' },
+      });
+      const written = JSON.stringify(prisma.user.upsert.mock.calls);
+      expect(written).not.toContain('user_3c3c6263');
+      expect(written).not.toContain('@syncspace.local');
+    });
+
+    it('reports a username/email clash with another profile as a conflict', async () => {
+      prisma.user.upsert.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(service.create(caller('user-123'), { name: 'Room' })).rejects.toThrow(
+        ConflictException,
+      );
+      expect(fakeOrchestrator.createSession).not.toHaveBeenCalled();
     });
   });
 
@@ -244,29 +283,26 @@ describe('RoomsService', () => {
 
   describe('joinRoom', () => {
     it('should reject joining private room without invite', async () => {
-      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
       prisma.room.findUnique.mockResolvedValue({
         id: 'room-priv',
         isPrivate: true,
         members: [],
       });
 
-      await expect(service.joinRoom('room-priv', 'user-1')).rejects.toThrow(ForbiddenException);
+      await expect(service.joinRoom('room-priv', caller('user-1'))).rejects.toThrow(ForbiddenException);
     });
 
     it('should reject if already a member', async () => {
-      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
       prisma.room.findUnique.mockResolvedValue({
         id: 'room-pub',
         isPrivate: false,
         members: [{ userId: 'user-1', role: RoomRole.MEMBER }],
       });
 
-      await expect(service.joinRoom('room-pub', 'user-1')).rejects.toThrow(ConflictException);
+      await expect(service.joinRoom('room-pub', caller('user-1'))).rejects.toThrow(ConflictException);
     });
 
     it('should successfully join a public room', async () => {
-      prisma.user.findUnique.mockResolvedValue({ id: 'user-2' });
       prisma.room.findUnique.mockResolvedValue({
         id: 'room-pub',
         isPrivate: false,
@@ -279,8 +315,13 @@ describe('RoomsService', () => {
         role: RoomRole.MEMBER,
       });
 
-      const res = await service.joinRoom('room-pub', 'user-2');
+      const res = await service.joinRoom('room-pub', caller('user-2'));
       expect(res.role).toBe(RoomRole.MEMBER);
+      expect(prisma.user.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: { username: 'real_user-2', email: 'user-2@mail.test' },
+        }),
+      );
     });
   });
 
