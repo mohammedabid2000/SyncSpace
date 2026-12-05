@@ -368,6 +368,10 @@ services:
       # Send the refresh cookie only to the auth routes. NODE_ENV=production
       # already marks it Secure, which works because the site is HTTPS-only.
       COOKIE_PATH: /api/auth
+      # Whoever registers with this email becomes a global ADMIN. Testing
+      # placeholder only: anyone who knows it can claim admin, so it must be
+      # removed (moved to Vault) before the evaluation.
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-deleteme@todelete.del}
     networks:
       - database
       - backend
