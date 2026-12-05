@@ -8,7 +8,6 @@ import { UsersModule } from './users/users.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { FriendsModule } from './friends/friends.module.js';
-import { WorkspacesModule } from './workspaces/workspaces.module.js';
 
 @Module({
   imports: [
@@ -18,7 +17,6 @@ import { WorkspacesModule } from './workspaces/workspaces.module.js';
     RoomsModule,
     RealtimeModule,
     FriendsModule,
-    WorkspacesModule,
   ],
   controllers: [AppController],
   providers: [
