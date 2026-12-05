@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -41,6 +42,15 @@ export class RoomsController {
   @Get(':id')
   async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.roomsService.findOne(id);
+  }
+
+  @Get(':id/neko-connection')
+  @Header('Cache-Control', 'no-store')
+  async getNekoConnection(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.roomsService.getNekoConnection(id, user.sub);
   }
 
   @Get(':id/messages')
