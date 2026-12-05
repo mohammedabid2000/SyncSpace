@@ -41,7 +41,6 @@ export class RoomsService {
           name: data.name,
           description: data.description,
           isPrivate: data.isPrivate ?? false,
-          workspaceId: data.workspaceId,
           members: {
             create: {
               userId,
