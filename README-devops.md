@@ -7,7 +7,7 @@
 
 #### Neko installation and architecture entry point https://neko.m1k1o.net/docs/v3/installation
 
-#### Vault development-server behavior https://developer.hashicorp.com/vault/docs/concepts/dev-server
+#### Vault server configuration and seal/unseal https://developer.hashicorp.com/vault/docs/concepts/seal
 
 #### Prometheus overview https://prometheus.io/docs/introduction/overview/!
 
@@ -63,7 +63,8 @@ Room lifecycle :
 
 **Three Docker networks** (`docker-compose.yml`):
 - `frontend`: nginx and frontend only.
-- `backend`: nginx, backend, Vault, the ELK containers and monitoring.
+- `backend`: nginx, backend, the ELK containers and monitoring.
+- `vault` (internal): Vault and the services that read secrets from it.
 - `database`: `internal: true`, so it has no route in from the host and no route out to the internet. Only `postgres`, `backend`, `backend-migrate` and `postgres-exporter` are on it. Nginx can't reach the database, because it shares no network with it.
 - `docker-api`: `internal: true`, only the orchestrator and the Docker socket proxy.
 
@@ -78,7 +79,7 @@ Inside a network, containers find each other by service name: `http://backend:30
 | elasticsearch | 9200 | none | Stores and searches logs |
 | logstash | 5044 | none | Receives events from Filebeat |
 | kibana | 5601 | `127.0.0.1:5601` | Log UI |
-| vault | 8200 | `127.0.0.1:8200` | Secrets store (dev mode) |
+| vault | 8200 | none (internal `vault` network) | Secrets store, server mode |
 | prometheus / grafana | 9090 / 3000 | `127.0.0.1:9090`, `127.0.0.1:3001` | Metrics, dashboards provisioned from `infra/grafana/` |
 
 **Start order** uses `depends_on` with healthchecks:
@@ -169,11 +170,11 @@ Details: [networking](docs/networking.md) · [security](docs/security.md) · [de
 - Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
 - Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
 - Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
+- Vault in server mode: secrets generated or copied into Vault by `vault-init`, one read-only token per service, loaded at startup by `infra/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
 - ELK: Nginx access log and WAF audit log → Filebeat → Logstash → Elasticsearch → Kibana, with least-privilege accounts, no secrets in the logs, and 30-day retention.
 - CI: Compose validation, build and unit tests for the frontend, backend and orchestrator, Docker image builds, Trivy scan. CD over SSH, skipped until the server secrets exist.
 
 **Still open**
-- Vault: move from dev mode to server mode, and have the services read their secrets from it (with Dev 4).
 - Auth service (`auth` branch): add it to compose and route `/api/auth/` once it is merged. Agree with Dev 3 and Dev 4 which service owns the `users` tables.
 - Neko on a server: firewall for the UDP range, TURN server, container resource limits (with Dev 2).
 - Backend application logs → ELK; a saved Kibana dashboard.

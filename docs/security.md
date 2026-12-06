@@ -35,7 +35,7 @@ Only audit parts **A, H and Z** are kept: client, request line, status and match
 ## 3. Network isolation
 
 - **Postgres** is only on the `database` network, which is `internal`. Nginx and the internet cannot reach it, and it cannot reach the internet.
-- **Host ports** are all bound to `127.0.0.1`, so other machines on the same network cannot reach Kibana, Vault, Prometheus or the debug ports.
+- **Host ports** are all bound to `127.0.0.1`, so other machines on the same network cannot reach Kibana, Prometheus or Grafana. Vault has no host port at all.
 - **The backend** is only reachable from outside through Nginx, so every request passes the WAF. Port 3002 is for local debugging.
 
 ## 4. Docker socket hardening
@@ -59,7 +59,35 @@ docker exec syncspace-orchestrator wget -qS -O /dev/null http://docker-socket-pr
 
 ## 5. Secrets
 
-- Credentials live in `.env`, which Git ignores. `.env.example` holds placeholders only, and `make up` refuses the example `JWT_SECRET`.
+### Vault
+
+The application secrets live in **HashiCorp Vault**, in server mode (`infra/vault/config.hcl`): encrypted on disk in the `vault_data` volume, on the internal `vault` network, with no host port.
+
+| Secret | Read by | Origin |
+|---|---|---|
+| `JWT_SECRET` | auth | Generated in Vault on the first start (64 hex characters), kept afterwards. |
+| `ORCHESTRATOR_API_TOKEN` | backend, orchestrator | Generated in Vault on the first start, kept afterwards. |
+| `DATABASE_URL` | auth, backend, backend-migrate | Copied from `.env` on each `make up` (Postgres itself still needs the password from `.env` to create its data directory). |
+| `ADMIN_BOOTSTRAP_EMAIL` | auth | Copied from `.env` on each `make up`. |
+
+How it works:
+
+1. **`vault-init`** (`infra/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
+2. It writes **one policy per service**, which can only *read* that service's path, and creates **one token per service** in its own volume (`vault_token_auth`…). Each service mounts only its own volume, read-only. The previous token is revoked on each run.
+3. Each service starts through **`infra/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
+4. An **audit log** (`/vault/logs/audit.log`) records every request, with secret values hashed.
+
+What this gives you:
+
+- `docker inspect` on auth, backend or orchestrator shows **no secret** in the environment.
+- The auth token reads `secret/auth` (200) but gets **403** on `secret/backend`, on `secret/orchestrator`, and when writing.
+- Nothing outside the `vault` network can reach Vault: not the host, not nginx.
+
+**Limits:** with a single unseal key stored next to Vault, anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5). Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
+
+### Other credentials
+
+- `.env` (ignored by Git) keeps only what cannot come from Vault: the Postgres, Elasticsearch, Kibana and Grafana bootstrap passwords. `.env.example` holds placeholders only.
 - Each ELK component has its own least-privilege account:
   - Logstash writes as `syncspace_log_writer`, which can only create documents in `syncspace-nginx-access-*` and `syncspace-waf-audit-*`;
   - Kibana connects as `kibana_system`;
@@ -74,7 +102,7 @@ The `syncspace-logs` lifecycle policy deletes daily log indices 30 days after cr
 
 | Item | Owner |
 |---|---|
-| Vault runs in **dev mode**: in-memory, root token from `.env`. Move to server mode with file storage, unsealing, and one policy per service, then have the services read their secrets from Vault instead of `.env`. | DevOps + Dev 4 |
+| Vault unseal key is stored on the same host (see the limits above). Auto-unseal or Shamir key holders on a real server. | DevOps, at deployment |
 | cAdvisor mounts `/var/run` read-only, which includes the Docker socket, so the socket proxy is not the only container that can reach it. | DevOps |
 | `postgres-exporter` uses the application's database user. Give it a read-only `pg_monitor` role. | DevOps |
 | The backend's `/users` routes and the room WebSocket have no authentication. | Dev 3 |
