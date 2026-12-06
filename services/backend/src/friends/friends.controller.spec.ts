@@ -2,6 +2,7 @@ import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { FriendsController } from './friends.controller.js';
 import { FriendsService } from './friends.service.js';
+import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 
 describe('FriendsController', () => {
@@ -41,6 +42,8 @@ describe('FriendsController', () => {
           provide: FriendsService,
           useValue: service,
         },
+        // AuthGuard's dependency; the guard itself is not exercised here.
+        { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
       ],
     }).compile();
 
