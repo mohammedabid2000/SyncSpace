@@ -264,7 +264,10 @@ services:
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./infra/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      # Data source and dashboard loader, read by Grafana at startup.
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      # The dashboard JSON files the loader points to.
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
     networks:
       - backend
     ports:
@@ -289,7 +292,7 @@ services:
 
   # ---------- CADVISOR ----------
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    image: ghcr.io/google/cadvisor:v0.61.1
     container_name: syncspace-cadvisor
     restart: unless-stopped
     volumes:
