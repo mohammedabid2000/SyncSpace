@@ -21,13 +21,13 @@ Open <https://localhost:8443> and accept the self-signed certificate.
 
 ## What `make up` does
 
-1. `make env` creates `.env` from `.env.example` if there is none, with a random `JWT_SECRET` and `ORCHESTRATOR_API_TOKEN`. It stops if `JWT_SECRET` is missing, shorter than 32 characters or still the public example, because the auth service would not start and nginx waits for it.
+1. `make env` creates `.env` from `.env.example` if there is none. `JWT_SECRET` and `ORCHESTRATOR_API_TOKEN` are not in it: `vault-init` generates them inside Vault on the first start (see [security.md](security.md#vault)).
 2. `make certs` creates `infra/nginx/certs/server.crt` and `server.key` if they don't exist yet.
 3. The Makefile reads the Docker socket path from the active Docker context (`DOCKER_SOCKET`), so the socket proxy works with rootless Docker too.
 4. `docker compose up -d --build` starts the services listed in `SERVICES`. The start order is in [networking.md](networking.md#start-order). Database migrations run automatically through the `backend-migrate` job.
 5. `make neko-image` pulls the Neko image if the host doesn't have it, because the socket proxy blocks image pulls. It comes last and retries, so a failed download never keeps the site down, but `make up` then ends with an error.
 
-The other `changeme_*` values (Elasticsearch, Kibana, Logstash, Grafana, Vault) and the PostgreSQL password are not generated: most are stored in a volume on first start, so changing them later needs extra steps. Set them before the first `make` on a server.
+The other `changeme_*` values (Elasticsearch, Kibana, Logstash, Grafana) and the PostgreSQL password are not generated: most are stored in a volume on first start, so changing them later needs extra steps. Set them before the first `make` on a server.
 
 ## Make targets
 
@@ -55,8 +55,7 @@ The other `changeme_*` values (Elasticsearch, Kibana, Logstash, Grafana, Vault) 
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | postgres, backend, backend-migrate | URL-encode special characters if you set `DATABASE_URL` yourself. |
 | `ELASTIC_PASSWORD`, `KIBANA_PASSWORD`, `LOGSTASH_ES_PASSWORD` | ELK | The last two need at least 6 characters. |
-| `JWT_SECRET` | auth | Signs access tokens. At least 32 characters; `openssl rand -hex 32`. |
-| `ORCHESTRATOR_API_TOKEN` | orchestrator, backend | Empty means every session request is refused. |
+| `ADMIN_BOOTSTRAP_EMAIL` | auth, through Vault | Whoever registers with it becomes a global admin. Keep it private; empty means no automatic admin. |
 | `NEKO_WEBRTC_NAT1TO1` | orchestrator → Neko | `127.0.0.1` locally, the server's public IP in production. |
 | `VITE_API_URL`, `VITE_REALTIME_URL` | frontend build | Default to `/api` and `/ws`. Baked in at build time, so rebuild the frontend after changing them. |
 | `HTTP_PORT`, `HTTPS_PORT` | nginx | Unprivileged defaults (8080/8443) for rootless Docker. |

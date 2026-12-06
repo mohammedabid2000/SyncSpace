@@ -55,7 +55,7 @@ Other infrastructure definitions remain in Compose, but starting them is separat
 work: Logstash configuration, Kibana credential initialization, dashboards and
 exporters still need completion. A clean Compose config check does not prove those
 services are operational. Do not start the full stack expecting it to be complete.
-The example credentials and Vault dev mode are for local development only.
+The example credentials in `.env.example` are for local development only.
 
 Rootless Docker cannot bind privileged host ports 80/443 by default. The local
 ports above avoid changing host security settings. Override HTTP_PORT/HTTPS_PORT

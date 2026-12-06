@@ -18,10 +18,21 @@ networks:
   neko:
     name: syncspace-neko
     driver: bridge
+  # Vault and the services that read secrets from it; no route out, no host port.
+  vault:
+    internal: true
+    driver: bridge
 
 volumes:
   postgres_data:
   vault_data:
+  # Unseal key and root token; mounted only by vault-init.
+  vault_init:
+  vault_logs:
+  # One token per service, each volume mounted only by its own service.
+  vault_token_auth:
+  vault_token_backend:
+  vault_token_orchestrator:
   elasticsearch_data:
   prometheus_data:
   grafana_data:
@@ -115,21 +126,50 @@ services:
       - backend
 
   # ---------- VAULT ----------
+  # Server mode (infra/vault/config.hcl): secrets encrypted on disk. Starts
+  # sealed after every restart; vault-init unseals it. Healthy once unsealed.
   vault:
-    image: hashicorp/vault:1.15
+    image: hashicorp/vault:1.21
     container_name: syncspace-vault
     restart: unless-stopped
+    command: ["server"]
     cap_add:
       - IPC_LOCK
     environment:
-      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_TOKEN}
-      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
     volumes:
+      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
       - vault_data:/vault/file
+      - vault_logs:/vault/logs
     networks:
-      - backend
-    ports:
-      - "127.0.0.1:8200:8200"
+      - vault
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # One-shot job on every `make up`: initialize (first run), unseal, write the
+  # secrets and one read-only token per service (infra/vault/init.sh).
+  vault-init:
+    image: hashicorp/vault:1.21
+    restart: "no"
+    entrypoint: ["/bin/sh", "/vault/init.sh"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+    volumes:
+      - ./infra/vault/init.sh:/vault/init.sh:ro
+      - vault_init:/vault/init
+      - vault_token_auth:/vault/tokens/auth
+      - vault_token_backend:/vault/tokens/backend
+      - vault_token_orchestrator:/vault/tokens/orchestrator
+    depends_on:
+      vault:
+        condition: service_started
+    networks:
+      - vault
 
   # ---------- ELASTICSEARCH ----------
   elasticsearch:
@@ -311,22 +351,39 @@ services:
       context: ./services/backend
       target: builder
     restart: "no"
+    # DATABASE_URL comes from Vault (secret/backend), loaded before the command.
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["npx", "prisma", "migrate", "deploy"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      VAULT_SECRET_PATH: secret/data/backend
+      VAULT_TOKEN_FILE: /run/vault/token
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
         condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
     networks:
       - database
+      - vault
 
   backend:
     build: ./services/backend
     container_name: syncspace-backend
+    # DATABASE_URL and ORCHESTRATOR_API_TOKEN come from Vault (secret/backend).
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["node", "dist/main.js"]
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
         condition: service_healthy
       backend-migrate:
+        condition: service_completed_successfully
+      vault-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/test"]
@@ -338,17 +395,16 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      VAULT_SECRET_PATH: secret/data/backend
+      VAULT_TOKEN_FILE: /run/vault/token
       # Every request's bearer token is checked against the auth service.
       # Mock auth (AUTH_MOCK=true) is ignored when NODE_ENV=production.
       AUTH_SERVICE_URL: http://auth:4000
       AUTH_MOCK: "false"
-      # Sent as x-orchestrator-token when a room starts or stops its Neko
-      # session; must be the same value the orchestrator gets.
-      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
     networks:
       - database
       - backend
+      - vault
 
   # ---------- AUTH ----------
   # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.
@@ -357,27 +413,32 @@ services:
   auth:
     build: ./services/auth
     container_name: syncspace-auth
+    # JWT_SECRET, DATABASE_URL and ADMIN_BOOTSTRAP_EMAIL come from Vault
+    # (secret/auth). The JWT secret is generated there on the first start.
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["node", "src/server.js"]
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_auth:/run/vault:ro
     depends_on:
       postgres:
         condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
-      # The service refuses to start with fewer than 32 characters.
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 characters) in your environment file}
+      VAULT_SECRET_PATH: secret/data/auth
+      VAULT_TOKEN_FILE: /run/vault/token
       CORS_ORIGIN: https://localhost:${HTTPS_PORT:-8443}
       # Send the refresh cookie only to the auth routes. NODE_ENV=production
       # already marks it Secure, which works because the site is HTTPS-only.
       COOKIE_PATH: /api/auth
-      # Whoever registers with this email becomes a global ADMIN. Testing
-      # placeholder only: anyone who knows it can claim admin, so it must be
-      # removed (moved to Vault) before the evaluation.
-      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-deleteme@todelete.del}
     networks:
       - database
       - backend
+      - vault
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -430,16 +491,27 @@ services:
     build: ./services/orchestrator
     container_name: syncspace-orchestrator
     restart: unless-stopped
+    # ORCHESTRATOR_API_TOKEN comes from Vault (secret/orchestrator).
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["node", "dist/main.js"]
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_orchestrator:/run/vault:ro
     environment:
       PORT: 3100
       DOCKER_HOST: tcp://docker-socket-proxy:2375
-      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
+      VAULT_SECRET_PATH: secret/data/orchestrator
+      VAULT_TOKEN_FILE: /run/vault/token
       NEKO_WEBRTC_NAT1TO1: ${NEKO_WEBRTC_NAT1TO1:-127.0.0.1}
     depends_on:
-      - docker-socket-proxy
+      docker-socket-proxy:
+        condition: service_started
+      vault-init:
+        condition: service_completed_successfully
     networks:
       - backend
       - docker-api
+      - vault
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3100/docker/health"]
       interval: 10s
