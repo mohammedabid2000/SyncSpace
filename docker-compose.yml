@@ -340,9 +340,7 @@ services:
       PORT: 3000
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
       # Every request's bearer token is checked against the auth service.
-      # Mock auth (AUTH_MOCK=true) is ignored when NODE_ENV=production.
       AUTH_SERVICE_URL: http://auth:4000
-      AUTH_MOCK: "false"
       # Sent as x-orchestrator-token when a room starts or stops its Neko
       # session; must be the same value the orchestrator gets.
       ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN:-}
