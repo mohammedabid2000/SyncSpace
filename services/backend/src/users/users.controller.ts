@@ -44,14 +44,23 @@ export class UsersController {
     return this.usersService.createUser(createUserDto);
   }
 
+  /** Admins see full profiles; everyone else gets them without email. */
   @Get()
-  async findAll() {
-    return this.usersService.findAllUsers();
+  async findAll(@CurrentUser() user: AuthenticatedUser) {
+    return isAdmin(user)
+      ? this.usersService.findAllUsers()
+      : this.usersService.findAllPublicUsers();
   }
 
+  /** Your own profile and admins include email; other profiles do not. */
   @Get(':id')
-  async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
-    return this.usersService.findUserById(id);
+  async findOne(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return user.sub === id || isAdmin(user)
+      ? this.usersService.findUserById(id)
+      : this.usersService.findPublicUserById(id);
   }
 
   @Patch(':id')
@@ -62,12 +71,6 @@ export class UsersController {
   ) {
     assertSelfOrAdmin(user, id);
     return this.usersService.updateUser(id, updateUserDto);
-  }
-
-  @Delete()
-  async removeAll(@CurrentUser() user: AuthenticatedUser) {
-    assertAdmin(user);
-    return this.usersService.removeAllUsers();
   }
 
   @Delete(':id')

@@ -3,6 +3,18 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateUserDto } from './dto/create_user.dto.js';
 import { UpdateUserDto } from './dto/update_user.dto.js';
 
+/**
+ * Fields any signed-in user may see about another user. Email is left out on
+ * purpose: only the user themself and admins get it (see UsersController).
+ */
+export const PUBLIC_USER_SELECT = {
+  id: true,
+  username: true,
+  displayName: true,
+  avatar: true,
+  createdAt: true,
+} as const;
+
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -50,9 +62,29 @@ export class UsersService {
     });
   }
 
+  /** Every user, without private fields such as email. */
+  async findAllPublicUsers() {
+    return this.prisma.user.findMany({
+      select: PUBLIC_USER_SELECT,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async findUserById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
+    });
+    if (!user) {
+      throw new NotFoundException(`User with ID ${id} not found`);
+    }
+    return user;
+  }
+
+  /** One user, without private fields such as email. */
+  async findPublicUserById(id: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: PUBLIC_USER_SELECT,
     });
     if (!user) {
       throw new NotFoundException(`User with ID ${id} not found`);
@@ -66,10 +98,6 @@ export class UsersService {
       where: { id },
       data,
     });
-  }
-
-  async removeAllUsers() {
-    return this.prisma.user.deleteMany({});
   }
 
   async removeUserById(id: string) {
