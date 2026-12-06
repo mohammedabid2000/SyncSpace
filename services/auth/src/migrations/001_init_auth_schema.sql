@@ -46,3 +46,6 @@ CREATE TABLE IF NOT EXISTS auth.oauth_accounts (
 
 CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id
   ON auth.refresh_tokens (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user_id
+  ON auth.oauth_accounts (user_id);
