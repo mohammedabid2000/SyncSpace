@@ -2,14 +2,16 @@ import type { Account } from "../data/types";
 
 // Where the session is kept between page loads.
 //
-// It holds no token yet. When Dev 4's auth service exists, the access token joins
-// this object and the refresh token stays in an HttpOnly cookie — out of reach of
-// any script, which is the point of putting it there rather than here.
+// The access token lives in this object; the refresh token stays in an HttpOnly
+// cookie, out of reach of any script, which is the point of putting it there
+// rather than here.
 
 const SESSION_KEY = "syncspace.session";
 
 export interface Session {
   account: Account;
+  /** Short-lived access JWT from the auth service; absent until login is wired. */
+  accessToken?: string;
 }
 
 export function readSession(): Session | null {
@@ -29,4 +31,9 @@ export function writeSession(session: Session | null) {
   } catch {
     // Not being able to persist is no reason to fail the sign-in
   }
+}
+
+/** The current access token, read fresh each call so a refreshed one is picked up. */
+export function readAccessToken(): string | null {
+  return readSession()?.accessToken ?? null;
 }
