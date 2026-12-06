@@ -35,9 +35,10 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
 | Network | Members | `internal` | Why |
 |---|---|---|---|
 | `frontend` | nginx, frontend | no | Nginx fetches the static React build from the frontend container. |
-| `backend` | nginx, auth, backend, orchestrator, Vault, the ELK containers, monitoring | no | Application and observability traffic. |
+| `backend` | nginx, auth, backend, orchestrator, the ELK containers, monitoring | no | Application and observability traffic. |
 | `database` | postgres, auth, backend, backend-migrate, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
 | `docker-api` | orchestrator, docker-socket-proxy | **yes** | The only path to the Docker daemon, reachable by the orchestrator alone. |
+| `vault` | vault, vault-init, auth, backend, backend-migrate, orchestrator | **yes** | Only the services that read secrets can reach Vault. |
 | `syncspace-neko` | nginx, the Neko containers | no | Nginx reaches each Neko by name. Fixed name (not prefixed by Compose) because the orchestrator attaches new containers to it. Not internal: Firefox inside Neko needs the internet. |
 
 Two rules decide who can talk to whom:
@@ -58,7 +59,7 @@ Two rules decide who can talk to whom:
 | elasticsearch | 9200 | none | |
 | logstash | 5044 (Beats), 9600 (API) | none | |
 | kibana | 5601 | `127.0.0.1:5601` | |
-| vault | 8200 | `127.0.0.1:8200` | Dev mode for now. |
+| vault | 8200 | none | Reachable only on the internal `vault` network. |
 | prometheus | 9090 | `127.0.0.1:9090` | |
 | grafana | 3000 | `127.0.0.1:3001` | |
 | syncspace-neko-* | 8080/tcp, one UDP port each | UDP only, chosen by the orchestrator | The page and its WebSocket go through Nginx (`/neko/<id>/`); WebRTC media does not. |
