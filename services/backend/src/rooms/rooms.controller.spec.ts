@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { RoomsController } from './rooms.controller.js';
 import { RoomsService } from './rooms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import { RoomRole } from '@prisma/client';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
@@ -50,6 +51,8 @@ describe('RoomsController', () => {
           provide: RoomsService,
           useValue: service,
         },
+        // AuthGuard's dependency; the guard itself is not exercised here.
+        { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
         {
           provide: PrismaService,
           useValue: {
