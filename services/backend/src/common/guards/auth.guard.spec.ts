@@ -5,14 +5,18 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { AuthGuard } from './auth.guard.js';
+import { UserProfileSyncService } from '../auth/user-profile-sync.service.js';
 
 describe('AuthGuard', () => {
   const originalEnv = { ...process.env };
   const originalFetch = globalThis.fetch;
 
+  let profiles: { sync: ReturnType<typeof vi.fn> };
+
   beforeEach(() => {
     process.env = { ...originalEnv };
     vi.restoreAllMocks();
+    profiles = { sync: vi.fn().mockResolvedValue(undefined) };
   });
 
   afterEach(() => {
@@ -34,8 +38,7 @@ describe('AuthGuard', () => {
     };
   };
 
-  it('sends an empty JSON body to /internal/verify when AUTH_MOCK=false', async () => {
-    process.env.AUTH_MOCK = 'false';
+  it('sends an empty JSON body to /internal/verify and syncs the profile', async () => {
     process.env.AUTH_SERVICE_URL = 'http://auth:4000';
 
     const verifiedUser = {
@@ -52,7 +55,7 @@ describe('AuthGuard', () => {
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const guard = new AuthGuard();
+    const guard = new AuthGuard(profiles as unknown as UserProfileSyncService);
     const { ctx, request } = createMockContext({
       authorization: 'Bearer test-token',
     });
@@ -69,17 +72,17 @@ describe('AuthGuard', () => {
       body: '{}',
     });
     expect(request.user).toEqual(verifiedUser);
+    expect(profiles.sync).toHaveBeenCalledWith(verifiedUser);
   });
 
   it('throws UnauthorizedException when auth service returns non-ok response', async () => {
-    process.env.AUTH_MOCK = 'false';
     process.env.AUTH_SERVICE_URL = 'http://auth:4000';
 
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
     }) as unknown as typeof fetch;
 
-    const guard = new AuthGuard();
+    const guard = new AuthGuard(profiles as unknown as UserProfileSyncService);
     const { ctx } = createMockContext({
       authorization: 'Bearer bad-token',
     });
@@ -88,47 +91,42 @@ describe('AuthGuard', () => {
   });
 
   it('rejects a request with no token instead of using a mock user', async () => {
-    delete process.env.AUTH_MOCK;
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const { ctx } = createMockContext({ 'x-mock-user-id': 'attacker' });
-    await expect(new AuthGuard().canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    await expect(new AuthGuard(profiles as unknown as UserProfileSyncService).canActivate(ctx)).rejects.toThrow(UnauthorizedException);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('does not trust an unsigned JWT', async () => {
-    delete process.env.AUTH_MOCK;
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: false }) as unknown as typeof fetch;
     const forged = `x.${Buffer.from(JSON.stringify({ sub: 'admin', globalRole: 'ADMIN' })).toString('base64')}.x`;
 
     const { ctx } = createMockContext({ authorization: `Bearer ${forged}` });
-    await expect(new AuthGuard().canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    await expect(new AuthGuard(profiles as unknown as UserProfileSyncService).canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
 
   it('fails closed with 503 when the auth service is unreachable', async () => {
-    process.env.AUTH_MOCK = 'false';
     globalThis.fetch = vi.fn().mockRejectedValue(new Error('ECONNREFUSED')) as unknown as typeof fetch;
 
     const { ctx, request } = createMockContext({ authorization: 'Bearer test-token' });
-    await expect(new AuthGuard().canActivate(ctx)).rejects.toThrow(ServiceUnavailableException);
+    await expect(new AuthGuard(profiles as unknown as UserProfileSyncService).canActivate(ctx)).rejects.toThrow(ServiceUnavailableException);
     expect(request.user).toBeUndefined();
   });
 
-  it('uses the mock user only when AUTH_MOCK=true outside production', async () => {
+  it('ignores AUTH_MOCK and x-mock-* headers: there is no mock login', async () => {
     process.env.AUTH_MOCK = 'true';
     process.env.NODE_ENV = 'development';
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
     const { ctx, request } = createMockContext({ 'x-mock-user-id': 'dev-user' });
-
-    await expect(new AuthGuard().canActivate(ctx)).resolves.toBe(true);
-    expect(request.user).toMatchObject({ sub: 'dev-user' });
-  });
-
-  it('ignores AUTH_MOCK=true in production', async () => {
-    process.env.AUTH_MOCK = 'true';
-    process.env.NODE_ENV = 'production';
-    const { ctx } = createMockContext({ 'x-mock-user-id': 'attacker' });
-
-    await expect(new AuthGuard().canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    await expect(
+      new AuthGuard(profiles as unknown as UserProfileSyncService).canActivate(ctx),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(profiles.sync).not.toHaveBeenCalled();
+    expect(request.user).toBeUndefined();
   });
 });

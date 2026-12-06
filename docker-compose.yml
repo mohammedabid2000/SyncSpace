@@ -398,9 +398,7 @@ services:
       VAULT_SECRET_PATH: secret/data/backend
       VAULT_TOKEN_FILE: /run/vault/token
       # Every request's bearer token is checked against the auth service.
-      # Mock auth (AUTH_MOCK=true) is ignored when NODE_ENV=production.
       AUTH_SERVICE_URL: http://auth:4000
-      AUTH_MOCK: "false"
     networks:
       - database
       - backend
