@@ -24,7 +24,7 @@ export function loadConfig() {
 
   const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null;
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || null;
-  const googleRedirectUri = process.env.GOOGLE_REDIRECT_URL?.trim() || null;
+  const googleRedirectUri = process.env.GOOGLE_REDIRECT_URI?.trim() || null;
   const googleEnabled = Boolean(
     googleClientId && googleClientSecret && googleRedirectUri,
   );
