@@ -43,10 +43,6 @@ describe('toAuthenticatedUser', () => {
 describe('verifyAccessToken', () => {
   const originalEnv = { ...process.env };
 
-  beforeEach(() => {
-    process.env.AUTH_MOCK = 'false';
-  });
-
   afterEach(() => {
     process.env = { ...originalEnv };
     vi.unstubAllGlobals();
