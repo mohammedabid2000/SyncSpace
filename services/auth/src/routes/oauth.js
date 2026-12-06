@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { issueRefreshSession } from './auth.js';
 
-const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth/v2/auth';
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 const OAUTH_STATE_COOKIE = 'oauth_state';
@@ -120,7 +120,7 @@ async function findOrCreateGoogleUser(db, config, profile) {
 
     await db.query(
       `INSERT INTO auth.oauth_accounts (user_id, provider, provider_user_id, email)
-      VALUE ($1, 'google', $2, $3)
+      VALUES ($1, 'google', $2, $3)
       ON CONFLICT (provider, provider_user_id) DO NOTHING`,
       [userId, profile.googleSub, profile.email],
     );
@@ -137,7 +137,7 @@ async function findOrCreateGoogleUser(db, config, profile) {
 
   const createdUser = await db.query(
     `INSERT INTO auth.users (username, email, password_hash, display_name, global_role)
-    VALUE ($1, $2, NULL, $3, $4)
+    VALUES ($1, $2, NULL, $3, $4)
     RETURNING id`,
     [username, profile.email, displayName, globalRole],
   );
@@ -147,7 +147,8 @@ async function findOrCreateGoogleUser(db, config, profile) {
   await db.query(
     `INSERT INTO auth.oauth_accounts (user_id, provider, provider_user_id, email)
     VALUES ($1, 'google', $2, $3)
-    ON CONFLICT (provider, provider_user_id) DO NOTHING`
+    ON CONFLICT (provider, provider_user_id) DO NOTHING`,
+    [newUserId, profile.googleSub, profile.email],
   );
 
   return newUserId;
@@ -228,8 +229,25 @@ export async function oauthRoutes(fastify) {
         );
 
         const profile = await fetchGoogleUserProfile(googleAccessToken);
-      } catch {
 
+        if (!profile.googleSub || !profile.email || !profile.emailVerified) {
+          return reply
+            .code(403)
+            .send({ error: 'Google account email must be verified' });
+        }
+
+        const userId = await findOrCreateGoogleUser(
+          fastify.db,
+          fastify.config,
+          profile,
+        );
+
+        await issueRefreshSession(fastify, reply, userId);
+
+        return reply.redirect(`${fastify.config.frontendUrl}/home`);
+      } catch (err) {
+        request.log.error({ err }, 'Google OAuth callback failed');
+        return reply.code(502).send({ error: 'Google authentication failed' });
       }
     },
   );
