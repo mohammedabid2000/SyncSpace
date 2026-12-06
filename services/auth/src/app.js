@@ -8,6 +8,7 @@ import { healthRoutes } from './routes/health.js';
 import { authRoutes } from './routes/auth.js';
 import { internalRoutes } from './routes/internal.js';
 import { rbacRoutes } from './routes/rbac.js';
+import { oauthRoutes } from './routes/oauth.js';
 
 export async function buildApp({ db, config, logger = true }) {
   const fastify = Fastify({
@@ -58,6 +59,7 @@ export async function buildApp({ db, config, logger = true }) {
   await fastify.register(authRoutes);
   await fastify.register(internalRoutes);
   await fastify.register(rbacRoutes);
+  await fastify.register(oauthRoutes);
 
   return fastify;
 }
