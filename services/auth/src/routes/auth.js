@@ -34,7 +34,7 @@ function getRefreshCookieOption(config) {
   return {
     httpOnly: true,
     secure: config.cookieSecure,
-    sameSite: 'Strict',
+    sameSite: 'strict',
     path: config.cookiePath,
   };
 }
