@@ -78,8 +78,8 @@ Inside a network, containers find each other by service name: `http://backend:30
 | elasticsearch | 9200 | none | Stores and searches logs |
 | logstash | 5044 | none | Receives events from Filebeat |
 | kibana | 5601 | `127.0.0.1:5601` | Log UI |
-| vault | 8200 | **`0.0.0.0:8200`** ⚠ | Secrets store (dev mode) |
-| prometheus / grafana | 9090 / 3000 | **`0.0.0.0:9090`, `0.0.0.0:3001`** ⚠ | Metrics |
+| vault | 8200 | `127.0.0.1:8200` | Secrets store (dev mode) |
+| prometheus / grafana | 9090 / 3000 | `127.0.0.1:9090`, `127.0.0.1:3001` | Metrics, dashboards provisioned from `infra/grafana/` |
 
 **Start order** uses `depends_on` with healthchecks:
 1. `postgres` reports healthy (`pg_isready`), then `backend` starts.
