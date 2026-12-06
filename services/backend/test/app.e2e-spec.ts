@@ -62,6 +62,8 @@ describe('App & Rooms (e2e)', () => {
     const found = getRes.body.find((u: { username: string }) => u.username === newUser.username);
     expect(found).toBeDefined();
     expect(found.id).toBe(postRes.body.id);
+    // A normal user must not see other users' emails.
+    expect(found).not.toHaveProperty('email');
   });
 
   it('/users (POST) - rejects invalid DTO payload with 400', async () => {
