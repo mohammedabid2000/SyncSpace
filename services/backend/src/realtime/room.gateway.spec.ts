@@ -2,6 +2,7 @@ import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { RoomGateway } from './room.gateway.js';
 import { PresenceService } from './presence.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import { WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
 
@@ -16,6 +17,7 @@ describe('RoomGateway', () => {
   const originalEnv = { ...process.env };
   let gateway: RoomGateway;
   let presence: PresenceService;
+  let profiles: { sync: ReturnType<typeof vi.fn> };
   let prisma: {
     user: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
     room: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
@@ -23,7 +25,7 @@ describe('RoomGateway', () => {
   };
 
   beforeEach(() => {
-    process.env = { ...originalEnv, AUTH_MOCK: 'false' };
+    process.env = { ...originalEnv };
     globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const token = String((init.headers as Record<string, string>).Authorization).slice(7);
       const user = TOKENS[token];
@@ -74,7 +76,12 @@ describe('RoomGateway', () => {
       },
     };
 
-    gateway = new RoomGateway(presence, prisma as unknown as PrismaService);
+    profiles = { sync: vi.fn().mockResolvedValue(undefined) };
+    gateway = new RoomGateway(
+      presence,
+      prisma as unknown as PrismaService,
+      profiles as unknown as UserProfileSyncService,
+    );
   });
 
   afterEach(() => {
@@ -114,6 +121,21 @@ describe('RoomGateway', () => {
 
   it('rejects a connection without a token', async () => {
     const ws = connect('/rooms/room-101');
+    await flush();
+    expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
+    expect(profiles.sync).not.toHaveBeenCalled();
+  });
+
+  it('syncs the profile right after the token is verified', async () => {
+    const ws = connect('/rooms/room-101?token=tok-alice');
+    await flush();
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(profiles.sync).toHaveBeenCalledWith(expect.objectContaining({ sub: ALICE.sub }));
+  });
+
+  it('rejects the socket if the profile cannot be synced', async () => {
+    profiles.sync.mockRejectedValueOnce(new Error('username taken'));
+    const ws = connect('/rooms/room-101?token=tok-alice');
     await flush();
     expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
   });
