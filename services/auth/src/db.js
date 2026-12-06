@@ -40,5 +40,5 @@ export function createDatabase(databaseUrl) {
     initSchema,
     ping,
     close,
-  }
-};
+  };
+}
