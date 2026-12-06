@@ -6,7 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { RoomRole } from '@prisma/client';
+import { Prisma, RoomRole } from '@prisma/client';
+import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { OrchestratorClient } from './orchestrator.client.js';
@@ -18,22 +19,32 @@ export class RoomsService {
     private readonly orchestratorClient: OrchestratorClient,
   ) {}
 
-  private async ensureUserExists(userId: string) {
-    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!existing) {
-      await this.prisma.user.create({
-        data: {
-          id: userId,
-          username: `user_${userId.slice(0, 8)}`,
-          email: `${userId}@syncspace.local`,
-          displayName: 'SyncSpace User',
-        },
+  /**
+   * Creates or refreshes the caller's profile from their verified access
+   * token, so the backend's users row carries the same username and email as
+   * auth.users. Overwrites the generated placeholders older rows may still have.
+   * displayName and avatar are left alone: the token does not carry them.
+   */
+  private async syncUserProfile(user: AuthenticatedUser) {
+    try {
+      await this.prisma.user.upsert({
+        where: { id: user.sub },
+        update: { username: user.username, email: user.email },
+        create: { id: user.sub, username: user.username, email: user.email },
       });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(
+          'Your username or email is already used by another SyncSpace profile',
+        );
+      }
+      throw error;
     }
   }
 
-  async create(userId: string, data: CreateRoomDto) {
-    await this.ensureUserExists(userId);
+  async create(user: AuthenticatedUser, data: CreateRoomDto) {
+    await this.syncUserProfile(user);
+    const userId = user.sub;
     const session = await this.orchestratorClient.createSession();
     try {
       return await this.prisma.room.create({
@@ -199,8 +210,9 @@ export class RoomsService {
     });
   }
 
-  async joinRoom(roomId: string, userId: string) {
-    await this.ensureUserExists(userId);
+  async joinRoom(roomId: string, user: AuthenticatedUser) {
+    await this.syncUserProfile(user);
+    const userId = user.sub;
 
     const room = await this.prisma.room.findUnique({
       where: { id: roomId },
