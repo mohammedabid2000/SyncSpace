@@ -160,41 +160,6 @@ describe('RoomsService', () => {
       await expect(service.create(caller(userId), { name: 'Failed Room' })).rejects.toBe(databaseError);
       expect(fakeOrchestrator.deleteSession).toHaveBeenCalledWith(7);
     });
-
-    it('syncs the profile from the token instead of generating a placeholder', async () => {
-      const user: AuthenticatedUser = {
-        sub: '3c3c6263-0000-4000-8000-000000000000',
-        username: 'flex',
-        email: 'flex@gmail.test',
-        globalRole: 'USER',
-      };
-      prisma.room.create.mockResolvedValue({ id: 'room-1' });
-
-      await service.create(user, { name: 'Room' });
-
-      expect(prisma.user.upsert).toHaveBeenCalledWith({
-        where: { id: user.sub },
-        update: { username: 'flex', email: 'flex@gmail.test' },
-        create: { id: user.sub, username: 'flex', email: 'flex@gmail.test' },
-      });
-      const written = JSON.stringify(prisma.user.upsert.mock.calls);
-      expect(written).not.toContain('user_3c3c6263');
-      expect(written).not.toContain('@syncspace.local');
-    });
-
-    it('reports a username/email clash with another profile as a conflict', async () => {
-      prisma.user.upsert.mockRejectedValue(
-        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-          code: 'P2002',
-          clientVersion: 'test',
-        }),
-      );
-
-      await expect(service.create(caller('user-123'), { name: 'Room' })).rejects.toThrow(
-        ConflictException,
-      );
-      expect(fakeOrchestrator.createSession).not.toHaveBeenCalled();
-    });
   });
 
   describe('getNekoConnection', () => {
@@ -317,11 +282,6 @@ describe('RoomsService', () => {
 
       const res = await service.joinRoom('room-pub', caller('user-2'));
       expect(res.role).toBe(RoomRole.MEMBER);
-      expect(prisma.user.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          update: { username: 'real_user-2', email: 'user-2@mail.test' },
-        }),
-      );
     });
   });
 
@@ -406,6 +366,21 @@ describe('RoomsService', () => {
       expect(prisma.message.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { roomId: 'room-1' } }),
       );
+    });
+
+    it('returns the latest messages, oldest first', async () => {
+      // The database answers newest first because of orderBy desc + take.
+      prisma.message.findMany.mockResolvedValue([
+        { id: 'm3', content: 'third', createdAt: new Date(3000), sender: { username: 'a', displayName: null } },
+        { id: 'm2', content: 'second', createdAt: new Date(2000), sender: { username: 'a', displayName: null } },
+      ]);
+
+      const res = await service.getRoomMessages('room-1', 2);
+
+      expect(prisma.message.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: { createdAt: 'desc' }, take: 2 }),
+      );
+      expect(res.map((m) => m.id)).toEqual(['m2', 'm3']);
     });
   });
 });

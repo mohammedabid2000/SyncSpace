@@ -13,6 +13,7 @@ import { PresenceService } from './presence.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ChatMessage, Participant, RoomEvent, RoomRole } from './types.js';
 import { bearerToken, verifyAccessToken } from '../common/auth/verify-token.js';
+import { ProfileSyncService } from '../common/auth/profile-sync.service.js';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 
 const MAX_CHAT_LENGTH = 2000;
@@ -39,6 +40,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly presence: PresenceService,
     private readonly prisma: PrismaService,
+    private readonly profileSync: ProfileSyncService,
   ) {}
 
   handleConnection(client: WebSocket, req: IncomingMessage): void {
@@ -60,7 +62,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // Authenticate in the background, but attach the message listener now so a
     // "join" sent right after the socket opens is not lost: every handler waits
     // for the session first.
-    const sessionPromise = this.authenticate(roomId, token, req.headers).catch(
+    const sessionPromise = this.authenticate(roomId, token).catch(
       (err: unknown) => {
         this.logger.warn(`Rejected WebSocket for room ${roomId}: ${String(err)}`);
         client.close(1008, 'Unauthorized');
@@ -106,9 +108,9 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private async authenticate(
     roomId: string,
     token: string | null,
-    headers: IncomingMessage['headers'],
   ): Promise<SocketSession> {
-    const user = await verifyAccessToken(token, headers);
+    const user = await verifyAccessToken(token);
+    await this.profileSync.sync(user);
 
     const room = await this.prisma.room.findUnique({
       where: { id: roomId },

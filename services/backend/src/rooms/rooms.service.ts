@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { Prisma, RoomRole } from '@prisma/client';
+import { RoomRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
@@ -19,31 +19,7 @@ export class RoomsService {
     private readonly orchestratorClient: OrchestratorClient,
   ) {}
 
-  /**
-   * Creates or refreshes the caller's profile from their verified access
-   * token, so the backend's users row carries the same username and email as
-   * auth.users. Overwrites the generated placeholders older rows may still have.
-   * displayName and avatar are left alone: the token does not carry them.
-   */
-  private async syncUserProfile(user: AuthenticatedUser) {
-    try {
-      await this.prisma.user.upsert({
-        where: { id: user.sub },
-        update: { username: user.username, email: user.email },
-        create: { id: user.sub, username: user.username, email: user.email },
-      });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException(
-          'Your username or email is already used by another SyncSpace profile',
-        );
-      }
-      throw error;
-    }
-  }
-
   async create(user: AuthenticatedUser, data: CreateRoomDto) {
-    await this.syncUserProfile(user);
     const userId = user.sub;
     const session = await this.orchestratorClient.createSession();
     try {
@@ -211,7 +187,6 @@ export class RoomsService {
   }
 
   async joinRoom(roomId: string, user: AuthenticatedUser) {
-    await this.syncUserProfile(user);
     const userId = user.sub;
 
     const room = await this.prisma.room.findUnique({
@@ -363,8 +338,9 @@ export class RoomsService {
     });
   }
 
+  /** The latest `limit` messages of the room, oldest first. */
   async getRoomMessages(roomId: string, limit = 50) {
-    const messages = await this.prisma.message.findMany({
+    const latest = await this.prisma.message.findMany({
       where: { roomId },
       include: {
         sender: {
@@ -374,11 +350,12 @@ export class RoomsService {
           },
         },
       },
-      orderBy: { createdAt: 'asc' },
+      // Newest first so `take` keeps the latest, then back to chronological.
+      orderBy: { createdAt: 'desc' },
       take: limit,
     });
 
-    return messages.map((m) => ({
+    return latest.reverse().map((m) => ({
       id: m.id,
       author: m.sender.displayName || m.sender.username,
       text: m.content,

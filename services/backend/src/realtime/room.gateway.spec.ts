@@ -2,6 +2,7 @@ import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { RoomGateway } from './room.gateway.js';
 import { PresenceService } from './presence.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ProfileSyncService } from '../common/auth/profile-sync.service.js';
 import { WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
 
@@ -16,6 +17,7 @@ describe('RoomGateway', () => {
   const originalEnv = { ...process.env };
   let gateway: RoomGateway;
   let presence: PresenceService;
+  let profileSync: { sync: ReturnType<typeof vi.fn> };
   let prisma: {
     user: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
     room: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
@@ -23,7 +25,7 @@ describe('RoomGateway', () => {
   };
 
   beforeEach(() => {
-    process.env = { ...originalEnv, AUTH_MOCK: 'false' };
+    process.env = { ...originalEnv };
     globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const token = String((init.headers as Record<string, string>).Authorization).slice(7);
       const user = TOKENS[token];
@@ -74,7 +76,12 @@ describe('RoomGateway', () => {
       },
     };
 
-    gateway = new RoomGateway(presence, prisma as unknown as PrismaService);
+    profileSync = { sync: vi.fn().mockResolvedValue(undefined) };
+    gateway = new RoomGateway(
+      presence,
+      prisma as unknown as PrismaService,
+      profileSync as unknown as ProfileSyncService,
+    );
   });
 
   afterEach(() => {
@@ -122,6 +129,18 @@ describe('RoomGateway', () => {
     const ws = connect('/rooms/room-101?token=forged');
     await flush();
     expect(ws.close).toHaveBeenCalledWith(1008, 'Unauthorized');
+  });
+
+  it('creates or refreshes the profile of a verified user on connect', async () => {
+    connect('/rooms/room-101?token=tok-alice');
+    await flush();
+    expect(profileSync.sync).toHaveBeenCalledWith(ALICE);
+  });
+
+  it('does not touch profiles for a rejected token', async () => {
+    connect('/rooms/room-101?token=forged');
+    await flush();
+    expect(profileSync.sync).not.toHaveBeenCalled();
   });
 
   it('rejects a room that does not exist instead of creating it', async () => {

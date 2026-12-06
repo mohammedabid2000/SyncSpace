@@ -2,6 +2,7 @@ import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
 import { FriendsController } from './friends.controller.js';
 import { FriendsService } from './friends.service.js';
+import { ProfileSyncService } from '../common/auth/profile-sync.service.js';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 
 describe('FriendsController', () => {
@@ -37,6 +38,7 @@ describe('FriendsController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [FriendsController],
       providers: [
+        { provide: ProfileSyncService, useValue: { sync: vi.fn() } },
         {
           provide: FriendsService,
           useValue: service,
