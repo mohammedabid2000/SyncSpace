@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { toAuthenticatedUser, verifyAccessToken } from './verify-token.js';
 
@@ -42,10 +42,6 @@ describe('toAuthenticatedUser', () => {
 
 describe('verifyAccessToken', () => {
   const originalEnv = { ...process.env };
-
-  beforeEach(() => {
-    process.env.AUTH_MOCK = 'false';
-  });
 
   afterEach(() => {
     process.env = { ...originalEnv };

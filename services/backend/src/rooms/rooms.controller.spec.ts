@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RoomsController } from './rooms.controller.js';
 import { RoomsService } from './rooms.service.js';
+import { ProfileSyncService } from '../common/auth/profile-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RoomRole } from '@prisma/client';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
@@ -46,6 +47,7 @@ describe('RoomsController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RoomsController],
       providers: [
+        { provide: ProfileSyncService, useValue: { sync: vi.fn() } },
         {
           provide: RoomsService,
           useValue: service,

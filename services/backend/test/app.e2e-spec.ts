@@ -6,6 +6,8 @@ import { AppModule } from './../src/app.module.js';
 import { RoomWsAdapter } from '../src/realtime/ws.adapter.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { WebSocket } from 'ws';
+import { randomUUID } from 'node:crypto';
+import { ADMIN_ID, authAs } from './mock-auth.js';
 
 describe('App & Rooms (e2e)', () => {
   let app: INestApplication<App>;
@@ -46,7 +48,7 @@ describe('App & Rooms (e2e)', () => {
 
     const postRes = await request(app.getHttpServer())
       .post('/users')
-      .set('x-mock-role', 'ADMIN')
+      .set(authAs(ADMIN_ID, { globalRole: 'ADMIN' }))
       .send(newUser)
       .expect(201);
 
@@ -56,6 +58,7 @@ describe('App & Rooms (e2e)', () => {
 
     const getRes = await request(app.getHttpServer())
       .get('/users')
+      .set(authAs(ADMIN_ID))
       .expect(200);
 
     expect(Array.isArray(getRes.body)).toBe(true);
@@ -75,7 +78,7 @@ describe('App & Rooms (e2e)', () => {
 
     const res = await request(app.getHttpServer())
       .post('/users')
-      .set('x-mock-role', 'ADMIN')
+      .set(authAs(ADMIN_ID, { globalRole: 'ADMIN' }))
       .send(invalidUser)
       .expect(400);
 
@@ -85,6 +88,7 @@ describe('App & Rooms (e2e)', () => {
   it('/users/:id (GET) - rejects non-UUID parameter with 400', async () => {
     await request(app.getHttpServer())
       .get('/users/123-not-a-uuid')
+      .set(authAs(ADMIN_ID))
       .expect(400);
   });
 
@@ -92,7 +96,7 @@ describe('App & Rooms (e2e)', () => {
     const uniqueSuffix = Date.now();
     const created = await request(app.getHttpServer())
       .post('/users')
-      .set('x-mock-role', 'ADMIN')
+      .set(authAs(ADMIN_ID, { globalRole: 'ADMIN' }))
       .send({
         username: `update_${uniqueSuffix}`,
         email: `update_${uniqueSuffix}@example.com`,
@@ -102,11 +106,38 @@ describe('App & Rooms (e2e)', () => {
 
     const updateRes = await request(app.getHttpServer())
       .patch(`/users/${created.body.id}`)
-      .set('x-mock-role', 'ADMIN')
+      .set(authAs(ADMIN_ID, { globalRole: 'ADMIN' }))
       .send({ displayName: 'Updated Name' })
       .expect(200);
 
     expect(updateRes.body.displayName).toBe('Updated Name');
+  });
+
+  it('gives a user who just registered a profile on their first request, without a room', async () => {
+    const prisma = app.get(PrismaService);
+    const newcomer = randomUUID();
+    const friend = randomUUID();
+
+    // GET /users/<own id> used to be 404 until the user created or joined a room.
+    const me = await request(app.getHttpServer())
+      .get(`/users/${newcomer}`)
+      .set(authAs(newcomer))
+      .expect(200);
+    expect(me.body.username).toBe(`e2e_${newcomer}`);
+
+    // The friend signs in once, so they have a profile too.
+    await request(app.getHttpServer()).get('/friends').set(authAs(friend)).expect(200);
+
+    // Sending a request used to be a 500 (friendships_requester_id_fkey) for a
+    // sender with no profile, and a 404 for a target with none.
+    await request(app.getHttpServer())
+      .post('/friends/request')
+      .set(authAs(newcomer))
+      .send({ targetUserId: friend })
+      .expect(201);
+
+    await prisma.friendship.deleteMany({ where: { requesterId: newcomer } });
+    await prisma.user.deleteMany({ where: { id: { in: [newcomer, friend] } } });
   });
 
   describe('/rooms (Phase 4 RBAC & Access Control)', () => {
@@ -117,7 +148,7 @@ describe('App & Rooms (e2e)', () => {
     it('creates a room and assigns OWNER role to creator', async () => {
       const res = await request(app.getHttpServer())
         .post('/rooms')
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .send({
           name: 'Watch Party',
           description: 'Streaming movies',
@@ -136,7 +167,7 @@ describe('App & Rooms (e2e)', () => {
       // Create private room as owner
       const created = await request(app.getHttpServer())
         .post('/rooms')
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .send({
           name: 'Secret Strategy Room',
           isPrivate: true,
@@ -148,20 +179,20 @@ describe('App & Rooms (e2e)', () => {
       // Owner can access
       await request(app.getHttpServer())
         .get(`/rooms/${roomId}`)
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .expect(200);
 
       // Outsider is blocked
       await request(app.getHttpServer())
         .get(`/rooms/${roomId}`)
-        .set('x-mock-user-id', outsiderId)
+        .set(authAs(outsiderId))
         .expect(403);
     });
 
     it('allows joining public rooms and enforces OWNER-only updates', async () => {
       const created = await request(app.getHttpServer())
         .post('/rooms')
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .send({
           name: 'Open Lounge',
           isPrivate: false,
@@ -173,20 +204,20 @@ describe('App & Rooms (e2e)', () => {
       // Member joins public room
       await request(app.getHttpServer())
         .post(`/rooms/${roomId}/join`)
-        .set('x-mock-user-id', memberId)
+        .set(authAs(memberId))
         .expect(201);
 
       // Member cannot update room (only OWNER)
       await request(app.getHttpServer())
         .patch(`/rooms/${roomId}`)
-        .set('x-mock-user-id', memberId)
+        .set(authAs(memberId))
         .send({ name: 'Hacked Name' })
         .expect(403);
 
       // Owner can update room
       const updated = await request(app.getHttpServer())
         .patch(`/rooms/${roomId}`)
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .send({ name: 'Renamed Lounge' })
         .expect(200);
 
@@ -195,20 +226,20 @@ describe('App & Rooms (e2e)', () => {
       // Member cannot delete room
       await request(app.getHttpServer())
         .delete(`/rooms/${roomId}`)
-        .set('x-mock-user-id', memberId)
+        .set(authAs(memberId))
         .expect(403);
 
       // Owner can delete room
       await request(app.getHttpServer())
         .delete(`/rooms/${roomId}`)
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .expect(200);
     });
 
     it('fetches room chat history via GET /rooms/:id/messages', async () => {
       const created = await request(app.getHttpServer())
         .post('/rooms')
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .send({
           name: 'Chat Room',
           isPrivate: false,
@@ -219,7 +250,7 @@ describe('App & Rooms (e2e)', () => {
 
       const res = await request(app.getHttpServer())
         .get(`/rooms/${roomId}/messages`)
-        .set('x-mock-user-id', ownerId)
+        .set(authAs(ownerId))
         .expect(200);
 
       expect(Array.isArray(res.body)).toBe(true);
@@ -236,7 +267,7 @@ describe('App & Rooms (e2e)', () => {
       const bobId = '55555555-5555-4555-8555-555555555555';
       const created = await request(app.getHttpServer())
         .post('/rooms')
-        .set('x-mock-user-id', aliceId)
+        .set(authAs(aliceId))
         .send({ name: 'WS Test Room', isPrivate: false })
         .expect(201);
       const roomId = created.body.id;
@@ -244,7 +275,7 @@ describe('App & Rooms (e2e)', () => {
       const wsUrl = `ws://127.0.0.1:${port}/rooms/${roomId}`;
 
       // Connect Client 1 (the room owner)
-      const client1 = new WebSocket(wsUrl, { headers: { 'x-mock-user-id': aliceId } });
+      const client1 = new WebSocket(wsUrl, { headers: authAs(aliceId) });
       const c1Events: any[] = [];
       client1.on('message', (data) => {
         c1Events.push(JSON.parse(data.toString()));
@@ -278,7 +309,7 @@ describe('App & Rooms (e2e)', () => {
       expect(presenceEvent.participants[0].role).toBe('host');
 
       // Connect Client 2
-      const client2 = new WebSocket(wsUrl, { headers: { 'x-mock-user-id': bobId } });
+      const client2 = new WebSocket(wsUrl, { headers: authAs(bobId) });
       const c2Events: any[] = [];
       client2.on('message', (data) => {
         c2Events.push(JSON.parse(data.toString()));
@@ -345,6 +376,9 @@ describe('App & Rooms (e2e)', () => {
   describe('/friends (Phase 7 Friendships & Social)', () => {
     const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    // Same username/email as the rows seeded below, so profile sync keeps them.
+    const asA = authAs(userA, { username: 'user_a_friend', email: 'user_a@syncspace.local' });
+    const asB = authAs(userB, { username: 'user_b_friend', email: 'user_b@syncspace.local' });
 
 
     beforeEach(async () => {
@@ -395,7 +429,7 @@ describe('App & Rooms (e2e)', () => {
       // 1. User A sends request to User B
       const requestRes = await request(app.getHttpServer())
         .post('/friends/request')
-        .set('x-mock-user-id', userA)
+        .set(asA)
         .send({ targetUserId: userB });
 
       if (requestRes.status !== 201) {
@@ -410,7 +444,7 @@ describe('App & Rooms (e2e)', () => {
       // 2. User B checks pending requests
       const bRequests = await request(app.getHttpServer())
         .get('/friends/requests')
-        .set('x-mock-user-id', userB)
+        .set(asB)
         .expect(200);
 
       expect(bRequests.body.incoming).toHaveLength(1);
@@ -419,19 +453,19 @@ describe('App & Rooms (e2e)', () => {
       // 3. User A cannot self-accept
       await request(app.getHttpServer())
         .patch(`/friends/${friendshipId}/accept`)
-        .set('x-mock-user-id', userA)
+        .set(asA)
         .expect(403);
 
       // 4. User B accepts
       await request(app.getHttpServer())
         .patch(`/friends/${friendshipId}/accept`)
-        .set('x-mock-user-id', userB)
+        .set(asB)
         .expect(200);
 
       // 5. Both users see each other on /friends
       const aFriends = await request(app.getHttpServer())
         .get('/friends')
-        .set('x-mock-user-id', userA)
+        .set(asA)
         .expect(200);
 
       expect(aFriends.body).toHaveLength(1);
@@ -439,7 +473,7 @@ describe('App & Rooms (e2e)', () => {
 
       const bFriends = await request(app.getHttpServer())
         .get('/friends')
-        .set('x-mock-user-id', userB)
+        .set(asB)
         .expect(200);
 
       expect(bFriends.body).toHaveLength(1);
@@ -448,7 +482,7 @@ describe('App & Rooms (e2e)', () => {
       // 6. User search
       const searchRes = await request(app.getHttpServer())
         .get('/friends/search?q=user_b_friend')
-        .set('x-mock-user-id', userA)
+        .set(asA)
         .expect(200);
 
       expect(searchRes.body).toHaveLength(1);
@@ -458,12 +492,12 @@ describe('App & Rooms (e2e)', () => {
       // 7. Unfriend
       await request(app.getHttpServer())
         .delete(`/friends/${friendshipId}`)
-        .set('x-mock-user-id', userA)
+        .set(asA)
         .expect(200);
 
       const aFriendsAfter = await request(app.getHttpServer())
         .get('/friends')
-        .set('x-mock-user-id', userA)
+        .set(asA)
         .expect(200);
 
       expect(aFriendsAfter.body).toHaveLength(0);

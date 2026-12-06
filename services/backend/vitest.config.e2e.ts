@@ -6,7 +6,9 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
-    // The e2e suite authenticates with x-mock-* headers instead of real tokens.
-    env: { AUTH_MOCK: 'true', NODE_ENV: 'test' },
+    // Signs requests in with fake tokens from test/mock-auth.ts instead of
+    // calling the auth service. The app itself has no mock login.
+    setupFiles: ['./test/mock-auth.ts'],
+    env: { NODE_ENV: 'test' },
   },
 });
