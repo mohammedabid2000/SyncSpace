@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { UsersService } from './users.service.js';
+import { PUBLIC_USER_SELECT, UsersService } from './users.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NotFoundException } from '@nestjs/common';
 
@@ -14,7 +14,6 @@ describe('UsersService', () => {
       findMany: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
-      deleteMany: vi.fn(),
       delete: vi.fn(),
     },
   };
@@ -115,6 +114,38 @@ describe('UsersService', () => {
     });
   });
 
+  describe('findAllPublicUsers', () => {
+    it('selects only public fields (no email)', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([]);
+
+      await service.findAllPublicUsers();
+
+      const args = mockPrisma.user.findMany.mock.calls[0][0];
+      expect(args.orderBy).toEqual({ createdAt: 'desc' });
+      expect(args.select).toEqual(PUBLIC_USER_SELECT);
+      expect(args.select).not.toHaveProperty('email');
+    });
+  });
+
+  describe('findPublicUserById', () => {
+    it('selects only public fields (no email)', async () => {
+      const { email: _email, ...publicUser } = sampleUser;
+      mockPrisma.user.findUnique.mockResolvedValue(publicUser);
+
+      const result = await service.findPublicUserById(sampleUser.id);
+
+      const args = mockPrisma.user.findUnique.mock.calls[0][0];
+      expect(args.select).not.toHaveProperty('email');
+      expect(result).toEqual(publicUser);
+    });
+
+    it('throws NotFoundException if user does not exist', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.findPublicUserById('missing')).rejects.toThrow(NotFoundException);
+    });
+  });
+
   describe('findUserById', () => {
     it('returns user if found', async () => {
       mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
@@ -155,16 +186,6 @@ describe('UsersService', () => {
       await expect(
         service.updateUser('non-existent-id', { displayName: 'Ghost' }),
       ).rejects.toThrow(NotFoundException);
-    });
-  });
-
-  describe('removeAllUsers', () => {
-    it('deletes all users', async () => {
-      mockPrisma.user.deleteMany.mockResolvedValue({ count: 5 });
-
-      const result = await service.removeAllUsers();
-      expect(mockPrisma.user.deleteMany).toHaveBeenCalledWith({});
-      expect(result).toEqual({ count: 5 });
     });
   });
 
