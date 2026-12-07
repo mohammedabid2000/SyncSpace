@@ -22,6 +22,10 @@ networks:
   vault:
     internal: true
     driver: bridge
+  # Redis and the backend only; no route out, no host port.
+  redis:
+    internal: true
+    driver: bridge
 
 volumes:
   postgres_data:
@@ -124,6 +128,23 @@ services:
     networks:
       - database
       - backend
+
+  # ---------- REDIS ----------
+  # Pub/sub between backend instances, so a room event reaches sockets
+  # connected to any of them. Holds no data worth keeping, so no volume and
+  # no persistence.
+  redis:
+    image: redis:8-alpine
+    container_name: syncspace-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # ---------- VAULT ----------
   # Server mode (infra/vault/config.hcl): secrets encrypted on disk. Starts
@@ -385,6 +406,8 @@ services:
         condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/test"]
       interval: 10s
@@ -399,10 +422,13 @@ services:
       VAULT_TOKEN_FILE: /run/vault/token
       # Every request's bearer token is checked against the auth service.
       AUTH_SERVICE_URL: http://auth:4000
+      # Room events are relayed between backend instances through Redis.
+      REDIS_URL: redis://redis:6379
     networks:
       - database
       - backend
       - vault
+      - redis
 
   # ---------- AUTH ----------
   # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.
