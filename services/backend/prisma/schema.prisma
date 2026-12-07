@@ -33,24 +33,8 @@ model User {
   referencedMemberships RoomMember[]   @relation("MemberReferencedByUser")
   sentFriendRequests    Friendship[]   @relation("FriendshipRequester")
   receivedFriendships   Friendship[]   @relation("FriendshipAddressee")
-  ownedWorkspaces       Workspace[]    @relation("WorkspaceOwner")
 
   @@map("users")
-}
-
-model Workspace {
-  id          String   @id @default(uuid())
-  name        String
-  slug        String   @unique
-  description String?
-  ownerId     String   @map("owner_id")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  owner User   @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  rooms Room[]
-
-  @@map("workspaces")
 }
 
 model Room {
@@ -58,16 +42,30 @@ model Room {
   name        String
   description String?
   isPrivate   Boolean  @default(false) @map("is_private")
-  workspaceId String?  @map("workspace_id")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
+  nekoSession RoomNekoSession?
 
-  workspace         Workspace?   @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   members           RoomMember[] @relation("MemberRoom")
   referencedMembers RoomMember[] @relation("MemberReferencedRoom")
   messages          Message[]
 
   @@map("rooms")
+}
+
+model RoomNekoSession {
+  roomId String @id @map("room_id")
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  // @map -> is for name of the sql column
+  sessionId       Int     @unique @map("session_id") // @unique -> cannot be assigned to two rooms
+  httpPort        Int     @map("http_port")
+  udpPort         Int     @map("udp_port")
+  ownerPassword   String  @map("owner_password")
+  viewerPassword  String  @map("viewer_password")
+
+
+  @@map("room_neko_sessions")
 }
 
 model RoomMember {

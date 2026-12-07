@@ -23,6 +23,9 @@ Use `node:24-alpine` for the frontend. Commit the updated `package-lock.json`.
 | `502 Bad Gateway` on `/api/` or `/ws/` | Backend down or still starting. | `make logs SERVICES=backend`. Nginx waits for the backend healthcheck, but a crash after startup still gives 502. |
 | `403 Forbidden` on a normal request | A ModSecurity rule matched. | Kibana → `syncspace-waf-audit-*`, find the request, read `waf.transaction.messages`. Fix the request, or add a narrow CRS exclusion for that rule ID and path. |
 | Browser certificate warning | Self-signed local certificate. | Expected locally. `make certs FORCE=1` regenerates it. |
+| auth, backend or orchestrator restarting, logs say `[vault] ... HTTP 503, retry` | Vault restarted (after a reboot, for example) and is sealed again. | Run `make up`: `vault-init` unseals it and the services start. |
+| `vault-init` exits with `keys are missing (vault_init volume lost)` | The `vault_init` volume was deleted but `vault_data` was not, so Vault can no longer be unsealed. | `make re` (deletes all volumes and starts over). |
+| `429 Too Many Requests` on login | The nginx rate limit. | Wait a few seconds. |
 | `make up` fails on port 8080/8443 | Something else uses the port. | Set `HTTP_PORT`/`HTTPS_PORT` in `.env`. |
 
 ## Backend and database
@@ -38,9 +41,9 @@ Use `node:24-alpine` for the frontend. Commit the updated `package-lock.json`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `401` on `/sessions` | `ORCHESTRATOR_API_TOKEN` empty or the header is wrong. | Set the token in `.env` and send `x-orchestrator-token`. |
+| `401` on `/sessions` | The backend and orchestrator tokens differ (one started before `vault-init` ran again). | `docker compose restart backend orchestrator`; both read `secret/*/ORCHESTRATOR_API_TOKEN` from Vault. |
 | `/docker/health` fails, proxy logs show connection errors | The proxy can't reach the Docker socket. | `make` sets `DOCKER_SOCKET` from `docker context inspect`. Check `echo $DOCKER_SOCKET` and that the path exists. |
-| Session start fails with `No such image` | The proxy blocks image pulls. | `docker pull ghcr.io/m1k1o/neko/firefox:latest` on the host. |
+| Session start fails with `No such image` | The proxy blocks image pulls. | `make neko-image` on the host. |
 | Video stays black but the page loads | WebRTC UDP can't reach the browser. | Check `NEKO_WEBRTC_NAT1TO1` and that the session's UDP port is published and not firewalled. |
 
 ## Logs (ELK)

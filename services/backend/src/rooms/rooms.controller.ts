@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -30,7 +31,7 @@ export class RoomsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() createRoomDto: CreateRoomDto,
   ) {
-    return this.roomsService.create(user.sub, createRoomDto);
+    return this.roomsService.create(user, createRoomDto);
   }
 
   @Get()
@@ -41,6 +42,15 @@ export class RoomsController {
   @Get(':id')
   async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.roomsService.findOne(id);
+  }
+
+  @Get(':id/neko-connection')
+  @Header('Cache-Control', 'no-store')
+  async getNekoConnection(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.roomsService.getNekoConnection(id, user.sub);
   }
 
   @Get(':id/messages')
@@ -68,7 +78,7 @@ export class RoomsController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.roomsService.joinRoom(id, user.sub);
+    return this.roomsService.joinRoom(id, user);
   }
 
   @Post(':id/leave')

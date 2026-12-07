@@ -1,4 +1,4 @@
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class CreateRoomDto {
   @IsString()
@@ -13,8 +13,4 @@ export class CreateRoomDto {
   @IsBoolean()
   @IsOptional()
   isPrivate?: boolean;
-
-  @IsUUID('all', { message: 'workspaceId must be a valid UUID' })
-  @IsOptional()
-  workspaceId?: string;
 }

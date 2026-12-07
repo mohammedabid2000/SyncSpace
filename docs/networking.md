@@ -13,14 +13,18 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
                │ nginx + ModSecurity  │──────────────────────► frontend:3000  (built React app)
                │ TLS ends here        │
                └─────────┬────────────┘   backend network
+                         ├── /api/auth/* ──► auth:4000  (accounts and tokens)
                          ├── /api/*  ──► backend:3000  (NestJS REST)
-                         └── /ws/*   ──► backend:3000  (NestJS WebSocket gateway)
+                         ├── /ws/*   ──► backend:3000  (NestJS WebSocket gateway)
+                         │
+                         │ neko network
+                         └── /neko/<id>/* ──► syncspace-neko-<id>:8080  (shared browser)
                                             │
                                             │ database network (internal)
                                             ▼
                     backend-migrate ──► postgres:5432
 
-  orchestrator:3100 ──tcp:2375──► docker-socket-proxy ──► Docker socket ──► neko-room-* containers
+  orchestrator:3100 ──tcp:2375──► docker-socket-proxy ──► Docker socket ──► syncspace-neko-* containers
           (backend network)        (docker-api network, internal)            (UDP media straight to browsers)
 
   nginx ─► access.json + modsec_audit.json ─► filebeat ─:5044─► logstash ─:9200─► elasticsearch ◄─ kibana:5601
@@ -31,9 +35,11 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
 | Network | Members | `internal` | Why |
 |---|---|---|---|
 | `frontend` | nginx, frontend | no | Nginx fetches the static React build from the frontend container. |
-| `backend` | nginx, backend, orchestrator, Vault, the ELK containers, monitoring | no | Application and observability traffic. |
-| `database` | postgres, backend, backend-migrate, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
+| `backend` | nginx, auth, backend, orchestrator, the ELK containers, monitoring | no | Application and observability traffic. |
+| `database` | postgres, auth, backend, backend-migrate, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
 | `docker-api` | orchestrator, docker-socket-proxy | **yes** | The only path to the Docker daemon, reachable by the orchestrator alone. |
+| `vault` | vault, vault-init, auth, backend, backend-migrate, orchestrator | **yes** | Only the services that read secrets can reach Vault. |
+| `syncspace-neko` | nginx, the Neko containers | no | Nginx reaches each Neko by name. Fixed name (not prefixed by Compose) because the orchestrator attaches new containers to it. Not internal: Firefox inside Neko needs the internet. |
 
 Two rules decide who can talk to whom:
 
@@ -46,18 +52,17 @@ Two rules decide who can talk to whom:
 |---|---|---|---|
 | nginx | 8080 | `127.0.0.1:8080` | Only answers `301` → `https://localhost:8443`. |
 | nginx | 8443 | `127.0.0.1:8443` | TLS, ModSecurity, routing. The one public entry point. |
-| frontend | 3000 | `127.0.0.1:3000` | Debug only: skips TLS and the WAF. |
-| backend | 3000 | `127.0.0.1:3002` | Debug only: skips TLS and the WAF. |
-| orchestrator | 3100 | `127.0.0.1:3100` | Session API, protected by `ORCHESTRATOR_API_TOKEN`. |
+| auth | 4000 | none | Through nginx only (`/api/auth/`). `/internal/verify` and `/docs` stay on the `backend` network. |
+| orchestrator | 3100 | none | Session API, protected by `ORCHESTRATOR_API_TOKEN`. |
 | docker-socket-proxy | 2375 | none | Reachable only on `docker-api`. |
 | postgres | 5432 | none | Internal network only. |
 | elasticsearch | 9200 | none | |
 | logstash | 5044 (Beats), 9600 (API) | none | |
 | kibana | 5601 | `127.0.0.1:5601` | |
-| vault | 8200 | `127.0.0.1:8200` | Dev mode for now. |
+| vault | 8200 | none | Reachable only on the internal `vault` network. |
 | prometheus | 9090 | `127.0.0.1:9090` | |
 | grafana | 3000 | `127.0.0.1:3001` | |
-| neko-room-* | 8080/tcp, one UDP port each | host ports chosen by the orchestrator | WebRTC media does not pass through Nginx. |
+| syncspace-neko-* | 8080/tcp, one UDP port each | UDP only, chosen by the orchestrator | The page and its WebSocket go through Nginx (`/neko/<id>/`); WebRTC media does not. |
 
 Every host binding is on `127.0.0.1`, so nothing is reachable from other machines on your network. On a server, only 443 (Nginx) and the Neko UDP range should be opened in the firewall.
 
@@ -65,8 +70,10 @@ Every host binding is on `127.0.0.1`, so nothing is reachable from other machine
 
 | Path | Goes to | Notes |
 |---|---|---|
+| `/api/auth/…` | `http://auth:4000/auth/…` | Login and register are limited to 20 attempts per minute per client (burst of 10), then `429`. |
 | `/api/…` | `http://backend:3000/…` | The `/api` prefix is stripped: `/api/rooms` → `/rooms`. Bodies limited to 10 MB. |
-| `/ws/…` | `http://backend:3000/…` | WebSocket upgrade: `wss://host/ws/rooms/<id>` → `/rooms/<id>`. Idle timeout 1 h. |
+| `/ws/…` | `http://backend:3000/…` | WebSocket upgrade: `wss://host/ws/rooms/<id>` → `/rooms/<id>`. Idle timeout 1 h. GET only, so it can't be used to call REST routes. |
+| `/neko/<id>/…` | `http://syncspace-neko-<id>:8080/neko/<id>/…` | Path kept as is: each Neko runs with `NEKO_SERVER_PATH_PREFIX=/neko/<id>`. `<id>` is 1 to 10 digits (the orchestrator picks a random 32-bit ID). The name is resolved per request (Docker DNS), since containers come and go; no container gives `502`. WebSocket upgrade, idle timeout 1 h. |
 | `/healthz` | Nginx itself | Used by the Nginx healthcheck. |
 | everything else | `http://frontend:3000` | React Router decides what to show (`/signin`, `/room/:id` …). |
 
