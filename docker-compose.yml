@@ -1,4 +1,15 @@
 
+# Application logs: Docker sends every line a service writes to stdout or
+# stderr to Logstash (GELF over UDP; pipeline infra/elk/logstash/pipeline/app.conf).
+# The address is seen from the Docker daemon, hence the host port on Logstash.
+# `docker compose logs` keeps working: Docker also keeps a local copy.
+x-gelf-logging: &gelf-logging
+  driver: gelf
+  options:
+    gelf-address: "udp://127.0.0.1:12201"
+    # Sent with each line, so Logstash knows which service wrote it.
+    labels: com.docker.compose.service
+
 networks:
   # No route in from the host and no route out to the internet; only the
   # containers attached to it can reach Postgres.
@@ -34,6 +45,8 @@ volumes:
   vault_token_backend:
   vault_token_orchestrator:
   elasticsearch_data:
+  # Nightly snapshots of the log indices (archive kept 90 days).
+  elasticsearch_snapshots:
   prometheus_data:
   grafana_data:
   nginx_access_logs:
@@ -94,6 +107,7 @@ services:
     image: postgres:17-alpine
     container_name: syncspace-postgres
     restart: unless-stopped
+    logging: *gelf-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in your environment file}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}
@@ -133,6 +147,7 @@ services:
     image: hashicorp/vault:1.21
     container_name: syncspace-vault
     restart: unless-stopped
+    logging: *gelf-logging
     command: ["server"]
     cap_add:
       - IPC_LOCK
@@ -156,6 +171,7 @@ services:
   vault-init:
     image: hashicorp/vault:1.21
     restart: "no"
+    logging: *gelf-logging
     entrypoint: ["/bin/sh", "/vault/init.sh"]
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
@@ -179,6 +195,7 @@ services:
     image: hashicorp/vault:1.21
     container_name: syncspace-vault-unseal
     restart: unless-stopped
+    logging: *gelf-logging
     entrypoint: ["/bin/sh", "/vault/unseal.sh"]
     volumes:
       - ./infra/vault/unseal.sh:/vault/unseal.sh:ro
@@ -190,8 +207,9 @@ services:
       - vault
 
   # ---------- ELASTICSEARCH ----------
+  # The official image plus the snapshot directory (infra/elk/elasticsearch).
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    build: ./infra/elk/elasticsearch
     container_name: syncspace-elasticsearch
     restart: unless-stopped
     environment:
@@ -199,8 +217,11 @@ services:
       - xpack.security.enabled=true
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme_elastic_password}
       - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+      # Where snapshot repositories may live (logstash-init registers one).
+      - path.repo=/usr/share/elasticsearch/snapshots
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
+      - elasticsearch_snapshots:/usr/share/elasticsearch/snapshots
     networks:
       - backend
     healthcheck:
@@ -209,7 +230,8 @@ services:
       timeout: 10s
       retries: 5
 
-  # Create the log index template and a writer with access to that index pattern.
+  # Prepare Elasticsearch for the logs: retention, nightly snapshots, the index
+  # templates and the writer account Logstash uses (infra/elk/logstash/init.cjs).
   logstash-init:
     image: docker.elastic.co/kibana/kibana:8.11.0
     restart: "no"
@@ -233,11 +255,19 @@ services:
     restart: unless-stopped
     volumes:
       - ./infra/elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
+      # Two pipelines: gateway (Filebeat) and app (GELF from Docker).
+      - ./infra/elk/logstash/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
     environment:
       LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
       LS_JAVA_OPTS: -Xms256m -Xmx256m
       PIPELINE_WORKERS: "1"
-      MONITORING_ENABLED: "false"
+      # The image enables X-Pack monitoring, which polls Elasticsearch without
+      # credentials and logs an error every 30 s. Not used here.
+      XPACK_MONITORING_ENABLED: "false"
+    # GELF input. The Docker daemon, not a container, sends the app logs, so
+    # it needs a host port; loopback only, nothing outside the machine.
+    ports:
+      - "127.0.0.1:12201:12201/udp"
     depends_on:
       logstash-init:
         condition: service_completed_successfully
@@ -286,11 +316,32 @@ services:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
       - ELASTICSEARCH_USERNAME=kibana_system
       - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:-changeme_kibana_password}
+      # No usage data sent to Elastic, and no banner asking about it.
+      - TELEMETRY_OPTIN=false
+      - TELEMETRY_ALLOWCHANGINGOPTINSTATUS=false
     ports:
       - "127.0.0.1:5601:5601"
     depends_on:
       kibana-init:
         condition: service_completed_successfully
+    networks:
+      - backend
+
+  # One-shot job on every `make up`: once Kibana answers, import the SyncSpace
+  # data views, saved searches and dashboards (infra/elk/kibana/dashboards.ndjson).
+  kibana-dashboards:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    restart: "no"
+    entrypoint: ["/usr/share/kibana/node/bin/node", "--no-warnings", "/usr/local/bin/kibana-dashboards.cjs"]
+    environment:
+      KIBANA_URL: http://kibana:5601
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+    volumes:
+      - ./infra/elk/kibana/dashboards.cjs:/usr/local/bin/kibana-dashboards.cjs:ro
+      - ./infra/elk/kibana/dashboards.ndjson:/usr/local/share/kibana-dashboards.ndjson:ro
+    depends_on:
+      kibana:
+        condition: service_started
     networks:
       - backend
 
@@ -369,6 +420,7 @@ services:
       context: ./services/backend
       target: builder
     restart: "no"
+    logging: *gelf-logging
     # DATABASE_URL comes from Vault (secret/backend), loaded before the command.
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["npx", "prisma", "migrate", "deploy"]
@@ -410,6 +462,7 @@ services:
       retries: 5
       start_period: 20s
     restart: unless-stopped
+    logging: *gelf-logging
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -442,6 +495,7 @@ services:
       vault-init:
         condition: service_completed_successfully
     restart: unless-stopped
+    logging: *gelf-logging
     environment:
       NODE_ENV: production
       PORT: 4000
@@ -471,6 +525,7 @@ services:
         VITE_REALTIME_URL: ${VITE_REALTIME_URL:-/ws}
     container_name: syncspace-frontend
     restart: unless-stopped
+    logging: *gelf-logging
     networks:
       - frontend
     healthcheck:
@@ -507,6 +562,7 @@ services:
     build: ./services/orchestrator
     container_name: syncspace-orchestrator
     restart: unless-stopped
+    logging: *gelf-logging
     # ORCHESTRATOR_API_TOKEN comes from Vault (secret/orchestrator).
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "dist/main.js"]

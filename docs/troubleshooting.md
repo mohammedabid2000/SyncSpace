@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `make ps`. A healthy stack shows every long-running service as `Up` (with `(healthy)` where a healthcheck exists), and the one-off jobs `backend-migrate`, `logstash-init` and `kibana-init` as `Exited (0)`. Anything `Restarting` or `Exited (1)`: read its logs first with `make logs SERVICES=<name>`.
+Start with `make ps`. A healthy stack shows every long-running service as `Up` (with `(healthy)` where a healthcheck exists), and the one-off jobs `vault-init`, `backend-migrate`, `logstash-init`, `kibana-init` and `kibana-dashboards` as `Exited (0)`. Anything `Restarting` or `Exited (1)`: read its logs first with `make logs SERVICES=<name>`.
 
 ## Build
 
@@ -51,7 +51,9 @@ Use `node:24-alpine` for the frontend. Commit the updated `package-lock.json`.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Kibana says it is not ready | Still starting (1–2 min), or `kibana-init` failed. | `make logs SERVICES="kibana-init kibana"`. |
-| Discover is empty | Wrong data view or time range. | Data view `syncspace-nginx-access-*` (or `syncspace-waf-audit-*`), timestamp `@timestamp`, "Last 15 minutes", then make a fresh request. |
+| Discover is empty | Wrong data view or time range. | Pick the data view (gateway, WAF or application logs) and "Last 15 minutes", then make a fresh request. |
+| No SyncSpace dashboards in Kibana | `kibana-dashboards` failed (Kibana too slow to start, wrong `ELASTIC_PASSWORD`). | `docker compose logs kibana-dashboards`, then `make up` to import again. |
+| No application logs (`syncspace-app-*`) | Logstash was down when the lines were written (GELF over UDP is not resent), or its UDP port is missing. | `docker port syncspace-logstash` must show `12201/udp`; `docker inspect -f '{{.HostConfig.LogConfig.Type}}' syncspace-backend` must print `gelf`. `docker logs` still has the lines. |
 | Still empty | Pipeline broken somewhere. | Follow a request: `docker exec syncspace-nginx tail -1 /var/log/syncspace/access.json` → `docker exec syncspace-filebeat-1 filebeat test output` → `make logs SERVICES=logstash`. |
 | `logstash-init` exits 1 | Wrong `ELASTIC_PASSWORD`, or `LOGSTASH_ES_PASSWORD` shorter than 6 characters. | Fix `.env`, then `make up`. |
 | Elasticsearch never becomes healthy | Not enough memory. | Free RAM, or lower `ES_JAVA_OPTS`. |

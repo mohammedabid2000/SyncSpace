@@ -90,7 +90,7 @@ What this gives you:
 
 - `.env` (ignored by Git) keeps only what cannot come from Vault: the Postgres, Elasticsearch, Kibana and Grafana bootstrap passwords. `.env.example` holds placeholders only.
 - Each ELK component has its own least-privilege account:
-  - Logstash writes as `syncspace_log_writer`, which can only create documents in `syncspace-nginx-access-*` and `syncspace-waf-audit-*`;
+  - Logstash writes as `syncspace_log_writer`, which can only create documents in `syncspace-nginx-access-*`, `syncspace-waf-audit-*` and `syncspace-app-*`;
   - Kibana connects as `kibana_system`;
   - only the one-off init jobs use the `elastic` superuser.
 - Trivy scans the repository for leaked secrets and HIGH/CRITICAL vulnerabilities in CI.
@@ -98,6 +98,8 @@ What this gives you:
 ## 6. Log retention
 
 The `syncspace-logs` lifecycle policy deletes daily log indices 30 days after creation, so logs (which contain client IPs) are not kept forever. `logstash-init` loads it from `infra/elk/elasticsearch/ilm-policy.json`.
+
+A nightly snapshot of the log indices is kept 90 days on the `elasticsearch_snapshots` volume (archive and restore: `docs/kibana.md`). The access log has the path without its query string, the auth service's request logs carry no headers (Logstash drops them if present), and Kibana sends no usage data to Elastic.
 
 ## Still open
 
