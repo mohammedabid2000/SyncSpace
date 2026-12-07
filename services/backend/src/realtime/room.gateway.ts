@@ -204,8 +204,11 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (me.role !== 'host') return;
         if (event.role !== 'controller' && event.role !== 'spectator') return;
         if (event.name === me.name) return;
+        // The target may be connected to another instance, where the
+        // broadcast updates its role; only a single instance can tell that
+        // nobody by that name is in the room.
         const updated = this.presence.updateRole(roomId, event.name, event.role);
-        if (updated) {
+        if (updated || this.presence.isDistributed) {
           this.presence.broadcast(roomId, { kind: 'role', name: event.name, role: event.role });
         }
         break;
