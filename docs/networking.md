@@ -28,6 +28,7 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
           (backend network)        (docker-api network, internal)            (UDP media straight to browsers)
 
   nginx ─► access.json + modsec_audit.json ─► filebeat ─:5044─► logstash ─:9200─► elasticsearch ◄─ kibana:5601
+  services' stdout/stderr ─► Docker gelf driver ─udp 127.0.0.1:12201─► logstash
 ```
 
 ## Networks
@@ -57,7 +58,7 @@ Two rules decide who can talk to whom:
 | docker-socket-proxy | 2375 | none | Reachable only on `docker-api`. |
 | postgres | 5432 | none | Internal network only. |
 | elasticsearch | 9200 | none | |
-| logstash | 5044 (Beats), 9600 (API) | none | |
+| logstash | 5044 (Beats), 12201/udp (GELF), 9600 (API) | `127.0.0.1:12201/udp` | The Docker daemon, not a container, sends the services' logs, so GELF needs a (loopback) host port. |
 | kibana | 5601 | `127.0.0.1:5601` | |
 | vault | 8200 | none | Reachable only on the internal `vault` network. |
 | prometheus | 9090 | `127.0.0.1:9090` | |
@@ -86,7 +87,7 @@ The frontend is built with `VITE_API_URL=/api` and `VITE_REALTIME_URL=/ws`. They
 1. `postgres` healthy → `backend-migrate` runs `prisma migrate deploy` and exits 0 → `backend` starts.
 2. `backend` and `frontend` healthy → `nginx` starts.
 3. `nginx` healthy → `filebeat` starts.
-4. `elasticsearch` healthy → `logstash-init` and `kibana-init` run once and exit 0 → `logstash` and `kibana` start.
+4. `elasticsearch` healthy → `logstash-init` and `kibana-init` run once and exit 0 → `logstash` and `kibana` start → `kibana-dashboards` waits for Kibana, imports the dashboards and exits 0.
 5. `docker-socket-proxy` started → `orchestrator` starts.
 
 ## WebRTC and Neko
