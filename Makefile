@@ -2,7 +2,7 @@
 # Checked with the shell each time, because "make up" may create .env.
 ENV_FILE ?= $(shell test -e .env && echo .env || echo .env.example)
 COMPOSE = docker compose --env-file $(ENV_FILE)
-SERVICES ?= vault vault-init vault-unseal frontend nginx postgres auth backend elasticsearch logstash kibana filebeat prometheus grafana node-exporter cadvisor postgres-exporter docker-socket-proxy orchestrator
+SERVICES ?= vault vault-init vault-unseal frontend nginx postgres auth backend elasticsearch logstash kibana kibana-dashboards filebeat prometheus grafana node-exporter cadvisor postgres-exporter docker-socket-proxy orchestrator
 # Must match the image in services/orchestrator/src/neko/neko.service.ts.
 NEKO_IMAGE ?= ghcr.io/m1k1o/neko/firefox:latest
 # Socket of the active Docker context (rootless Docker uses /run/user/<uid>/docker.sock).
@@ -51,6 +51,9 @@ test:
 	curl -ks -o /dev/null -w "%{http_code}" --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" --max-time 3 "$(HTTPS_URL)/ws/rooms/make-test" | grep -q 101
 	$(COMPOSE) exec -T orchestrator wget -q -O /dev/null http://127.0.0.1:3100/docker/health
 	$(COMPOSE) exec -T vault vault status >/dev/null
+	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" "localhost:9200/_cluster/health?wait_for_status=green&timeout=30s"'
+	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" localhost:9200/_slm/policy/syncspace-daily-snapshots'
+	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" http://kibana:5601/api/saved_objects/dashboard/syncspace-gateway'
 
 db-up:
 	$(COMPOSE) up -d --wait postgres
