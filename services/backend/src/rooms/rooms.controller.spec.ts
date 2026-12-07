@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { RoomsController } from './rooms.controller.js';
 import { RoomsService } from './rooms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import { RoomRole } from '@prisma/client';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
@@ -50,6 +51,8 @@ describe('RoomsController', () => {
           provide: RoomsService,
           useValue: service,
         },
+        // AuthGuard's dependency; the guard itself is not exercised here.
+        { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
         {
           provide: PrismaService,
           useValue: {
@@ -66,12 +69,12 @@ describe('RoomsController', () => {
     expect(controller).toBeDefined();
   });
 
-  it('create delegates to service.create with user.sub', async () => {
+  it('create delegates to service.create with the caller', async () => {
     const dto = { name: 'Test Room', isPrivate: false };
     service.create.mockResolvedValue({ id: 'r1', ...dto });
 
     const res = await controller.create(mockUser, dto);
-    expect(service.create).toHaveBeenCalledWith(mockUser.sub, dto);
+    expect(service.create).toHaveBeenCalledWith(mockUser, dto);
     expect(res).toEqual({ id: 'r1', ...dto });
   });
 
@@ -107,7 +110,7 @@ describe('RoomsController', () => {
   it('join delegates to service.joinRoom', async () => {
     service.joinRoom.mockResolvedValue({ id: 'm1', role: RoomRole.MEMBER });
     const res = await controller.join('r1', mockUser);
-    expect(service.joinRoom).toHaveBeenCalledWith('r1', mockUser.sub);
+    expect(service.joinRoom).toHaveBeenCalledWith('r1', mockUser);
     expect(res.role).toBe(RoomRole.MEMBER);
   });
 

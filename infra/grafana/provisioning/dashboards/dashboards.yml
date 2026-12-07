@@ -1,0 +1,14 @@
+# Loaded by Grafana at startup: every .json file in /etc/grafana/dashboards
+# (infra/grafana/dashboards in the repo) becomes a dashboard in the
+# "SyncSpace" folder.
+apiVersion: 1
+
+providers:
+  - name: syncspace
+    folder: SyncSpace
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards

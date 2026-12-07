@@ -13,6 +13,7 @@ export class NekoService {
     viewerPassword: string,
   ): Promise<string> {
     const id = await this.dockerService.startContainer({
+      name: `syncspace-neko-${sessionId}`,
       Image: 'ghcr.io/m1k1o/neko/firefox:latest',
       Labels: {
         'com.syncspace.neko': 'true',
@@ -21,6 +22,8 @@ export class NekoService {
         'com.syncspace.session-id': String(sessionId),
       },
       Env: [
+        `NEKO_SERVER_PATH_PREFIX=/neko/${sessionId}`,
+        'NEKO_SERVER_PROXY=true',
         `NEKO_WEBRTC_UDPMUX=${udpPort}`,
         `NEKO_WEBRTC_NAT1TO1=${process.env.NEKO_WEBRTC_NAT1TO1 || '127.0.0.1'}`,
         `NEKO_MEMBER_MULTIUSER_USER_PASSWORD=${viewerPassword}`,
@@ -34,8 +37,8 @@ export class NekoService {
       },
       HostConfig: {
         AutoRemove: true,
+        NetworkMode: 'syncspace-neko',
         PortBindings: {
-          '8080/tcp': [{ HostPort: String(httpPort) }],
           [`${udpPort}/udp`]: [{ HostPort: String(udpPort) }],
         },
       },

@@ -1,7 +1,10 @@
 # Prefer local configuration; fall back to the local development example.
-ENV_FILE ?= $(if $(wildcard .env),.env,.env.example)
+# Checked with the shell each time, because "make up" may create .env.
+ENV_FILE ?= $(shell test -e .env && echo .env || echo .env.example)
 COMPOSE = docker compose --env-file $(ENV_FILE)
-SERVICES ?= frontend nginx postgres backend elasticsearch logstash kibana filebeat prometheus docker-socket-proxy orchestrator
+SERVICES ?= vault vault-init frontend nginx postgres auth backend elasticsearch logstash kibana filebeat prometheus grafana node-exporter cadvisor postgres-exporter docker-socket-proxy orchestrator
+# Must match the image in services/orchestrator/src/neko/neko.service.ts.
+NEKO_IMAGE ?= ghcr.io/m1k1o/neko/firefox:latest
 # Socket of the active Docker context (rootless Docker uses /run/user/<uid>/docker.sock).
 DOCKER_SOCKET ?= $(patsubst unix://%,%,$(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null))
 export DOCKER_SOCKET
@@ -9,10 +12,14 @@ HTTP_URL ?= http://localhost:8080
 HTTPS_URL ?= https://localhost:8443
 
 .DEFAULT_GOAL := up
-.PHONY: up down logs re config ps test db-up db-test psql update-db certs
+.PHONY: up down logs re config ps test db-up db-test psql update-db certs env neko-image
 
-up: certs
+# The Neko image comes last, so a failed download never keeps the site down.
+PULL_NEKO = $(if $(filter orchestrator,$(SERVICES)),$(MAKE) --no-print-directory neko-image)
+
+up: env certs
 	$(COMPOSE) up -d --build $(SERVICES)
+	$(PULL_NEKO)
 
 down:
 	$(COMPOSE) down
@@ -20,9 +27,10 @@ down:
 logs:
 	$(COMPOSE) logs -f $(SERVICES)
 
-re: certs
+re: env certs
 	$(COMPOSE) down -v
 	$(COMPOSE) up -d --build --force-recreate $(SERVICES)
+	$(PULL_NEKO)
 
 config:
 	$(COMPOSE) config --quiet
@@ -34,13 +42,15 @@ test:
 	test "$$(curl -kfsS "$(HTTPS_URL)/api/test")" = "The Back end Already healthy"
 	$(COMPOSE) exec -T frontend nginx -t
 	$(COMPOSE) exec -T nginx nginx -t
-	curl --fail --silent --show-error --output /dev/null http://localhost:3000/
+	$(COMPOSE) exec -T frontend wget -q -O /dev/null http://127.0.0.1:3000/
 	curl --fail --silent --show-error --insecure --output /dev/null $(HTTPS_URL)/
 	curl --fail --silent --show-error --insecure --output /dev/null $(HTTPS_URL)/signin
 	curl --fail --silent --show-error --insecure $(HTTPS_URL)/healthz
 	curl -kfsS "$(HTTPS_URL)/api/health/db" | grep -q '"database":"connected"'
+	curl -ks -o /dev/null -w "%{http_code}" "$(HTTPS_URL)/api/auth/me" | grep -q 401
 	curl -ks -o /dev/null -w "%{http_code}" --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" --max-time 3 "$(HTTPS_URL)/ws/rooms/make-test" | grep -q 101
-	curl -fsS http://127.0.0.1:3100/docker/health > /dev/null
+	$(COMPOSE) exec -T orchestrator wget -q -O /dev/null http://127.0.0.1:3100/docker/health
+	$(COMPOSE) exec -T vault vault status >/dev/null
 
 db-up:
 	$(COMPOSE) up -d --wait postgres
@@ -55,6 +65,18 @@ psql:
 # Apply the configured password without deleting PostgreSQL data.
 update-db:
 	bash scripts/update-db.sh "$(ENV_FILE)"
+
+# Create .env on first use. An ENV_FILE given on the command line is only
+# checked, never created. Application secrets live in Vault, not in .env.
+env:
+	bash scripts/prepare-env.sh $(if $(filter command line environment,$(origin ENV_FILE)),"$(ENV_FILE)",)
+
+# The socket proxy blocks image pulls, so the orchestrator needs this image to
+# be on the host already.
+neko-image:
+	@docker image inspect $(NEKO_IMAGE) >/dev/null 2>&1 && exit 0; \
+	for try in 1 2 3; do docker pull $(NEKO_IMAGE) && exit 0; echo "Neko image: attempt $$try of 3 failed."; done; \
+	echo "The stack is up, but rooms cannot start a browser. Run 'make neko-image' again." >&2; exit 1
 
 # FORCE=1 rotates the local certificate; recreate nginx after rotation.
 certs:

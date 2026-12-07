@@ -66,6 +66,10 @@ export class PresenceService {
     return room ? Array.from(room.values()) : [];
   }
 
+  getParticipantBySocket(roomId: string, socket: WebSocket): Participant | null {
+    return this.rooms.get(roomId)?.get(socket) ?? null;
+  }
+
   getSockets(roomId: string, excludeSocket?: WebSocket): WebSocket[] {
     const room = this.rooms.get(roomId);
     if (!room) return [];
