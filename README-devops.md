@@ -170,7 +170,7 @@ Details: [networking](docs/networking.md) · [security](docs/security.md) · [de
 - Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
 - Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
 - Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
-- Vault in server mode: secrets generated or copied into Vault by `vault-init`, one read-only token per service, loaded at startup by `infra/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
+- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed again by `vault-unseal` after any restart, one read-only token per service, loaded at startup by `infra/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
 - ELK: Nginx access log and WAF audit log → Filebeat → Logstash → Elasticsearch → Kibana, with least-privilege accounts, no secrets in the logs, and 30-day retention.
 - CI: Compose validation, build and unit tests for the frontend, backend and orchestrator, Docker image builds, Trivy scan. CD over SSH, skipped until the server secrets exist.
 

@@ -127,7 +127,8 @@ services:
 
   # ---------- VAULT ----------
   # Server mode (infra/vault/config.hcl): secrets encrypted on disk. Starts
-  # sealed after every restart; vault-init unseals it. Healthy once unsealed.
+  # sealed after every restart; vault-init (on `make up`) and vault-unseal
+  # (after any other restart) unseal it. Healthy once unsealed.
   vault:
     image: hashicorp/vault:1.21
     container_name: syncspace-vault
@@ -168,6 +169,23 @@ services:
     depends_on:
       vault:
         condition: service_started
+    networks:
+      - vault
+
+  # Vault seals itself whenever its container restarts (crash, docker restart,
+  # host reboot), but vault-init only runs on `make up`. This loop unseals it
+  # again within 5 s so the services recover on their own (infra/vault/unseal.sh).
+  vault-unseal:
+    image: hashicorp/vault:1.21
+    container_name: syncspace-vault-unseal
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/vault/unseal.sh"]
+    volumes:
+      - ./infra/vault/unseal.sh:/vault/unseal.sh:ro
+      - vault_init:/vault/init:ro
+    depends_on:
+      vault-init:
+        condition: service_completed_successfully
     networks:
       - vault
 
