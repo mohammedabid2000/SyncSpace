@@ -315,19 +315,27 @@ Suppose an attacker copies Docker's `vault_data` folder off the host's hard disk
 1. **Server Mode vs Dev Mode & Sealed vs Unsealed:** Why does SyncSpace run Vault in **Server Mode** (`config.hcl`) instead of `vault server -dev`, and why does Vault ALWAYS wake up **SEALED** after a container restart?
 
 answer:
+-dev is made for testing, it puts the secrets in plain text (no encryption) and deletes them everytime (no persistence).
+fog in the eyes
 
 2. **The `IPC_LOCK` Linux Trick:** Why does `docker-compose.yml` give `syncspace-vault` the **`IPC_LOCK`** capability (think C's `mlock()` + Linux swap space!)?
 
 answer:
+to call mlock() and tell the kernel to pin our vault data in RAM forever, and never take it to the swap in case of low memory or in any case!
 
 3. **The `minishell` Entrypoint Trick (`load-secrets.mjs`):** When you run `docker inspect syncspace-auth`, why are `JWT_SECRET` and `DATABASE_URL` **completely invisible** — yet your `services/auth/src/config.js` can STILL read `process.env.JWT_SECRET` without importing any Vault library?
 
 answer:
+`load-secrets.mjs` spawn my server.js and gives it all the env variables it needs.
+`docker inspect syncspace-auth` cannot see them because we literally injected the env vars in the run time not the build time!
+`docker exec syncspace-auth env` mayhap could see them? (fog in the eyes)
 
 4. **Least Privilege & KV v2 Path:** Suppose a hacker breaks into `syncspace-backend`, steals `/run/vault/token`, and tries `GET http://vault:8200/v1/secret/data/auth` to steal `JWT_SECRET`. What **2 things** does Vault do in response — and why does the URL have **`/data/`** in the middle?
 
 answer:
+fog in the eyes
 
 5. **Honest Defense Trade-Off (Part 3):** Name **TWO** trade-offs we intentionally made in SyncSpace's Vault setup so `make up` works smoothly for 42 evaluation, and tell me how a real big-company production deployment upgrades each one!
 
 answer:
+fog in the eyes
