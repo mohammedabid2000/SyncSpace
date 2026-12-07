@@ -38,7 +38,7 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
 | `backend` | nginx, auth, backend, orchestrator, the ELK containers, monitoring | no | Application and observability traffic. |
 | `database` | postgres, auth, backend, backend-migrate, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
 | `docker-api` | orchestrator, docker-socket-proxy | **yes** | The only path to the Docker daemon, reachable by the orchestrator alone. |
-| `vault` | vault, vault-init, auth, backend, backend-migrate, orchestrator | **yes** | Only the services that read secrets can reach Vault. |
+| `vault` | vault, vault-init, vault-unseal, auth, backend, backend-migrate, orchestrator | **yes** | Only the services that read secrets can reach Vault. |
 | `syncspace-neko` | nginx, the Neko containers | no | Nginx reaches each Neko by name. Fixed name (not prefixed by Compose) because the orchestrator attaches new containers to it. Not internal: Firefox inside Neko needs the internet. |
 
 Two rules decide who can talk to whom:
