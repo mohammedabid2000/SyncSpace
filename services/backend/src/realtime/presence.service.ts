@@ -1,12 +1,26 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { WebSocket } from 'ws';
 import { Participant, RoomEvent, RoomRole } from './types.js';
+import { RoomEventBus } from './room-event-bus.js';
 
 @Injectable()
 export class PresenceService {
   private readonly logger = new Logger(PresenceService.name);
   private readonly rooms = new Map<string, Map<WebSocket, Participant>>();
   private readonly socketToRoom = new Map<WebSocket, string>();
+
+  /**
+   * The roster here holds only this instance's sockets; the bus copies
+   * broadcasts to the other instances so their sockets get them too.
+   */
+  constructor(@Optional() private readonly bus?: RoomEventBus) {
+    bus?.onRemoteEvent((roomId, event) => this.applyRemoteEvent(roomId, event));
+  }
+
+  /** True when other backend instances may hold participants of a room. */
+  get isDistributed(): boolean {
+    return this.bus?.enabled ?? false;
+  }
 
   addParticipant(
     roomId: string,
@@ -101,7 +115,24 @@ export class PresenceService {
     return null;
   }
 
+  /**
+   * Sends an event to every socket in the room on every instance, except
+   * excludeSocket (which is always local to this instance).
+   */
   broadcast(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
+    this.deliverLocally(roomId, event, excludeSocket);
+    this.bus?.publish(roomId, event);
+  }
+
+  /** An event broadcast by another instance: mirror its state change, then deliver. */
+  private applyRemoteEvent(roomId: string, event: RoomEvent): void {
+    if (event.kind === 'role') {
+      this.updateRole(roomId, event.name, event.role);
+    }
+    this.deliverLocally(roomId, event);
+  }
+
+  private deliverLocally(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
     const sockets = this.getSockets(roomId, excludeSocket);
     if (sockets.length === 0) return;
 
