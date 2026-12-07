@@ -74,8 +74,9 @@ How it works:
 
 1. **`vault-init`** (`infra/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
 2. It writes **one policy per service**, which can only *read* that service's path, and creates **one token per service** in its own volume (`vault_token_auth`…). Each service mounts only its own volume, read-only. The previous token is revoked on each run.
-3. Each service starts through **`infra/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
-4. An **audit log** (`/vault/logs/audit.log`) records every request, with secret values hashed.
+3. **`vault-unseal`** (`infra/vault/unseal.sh`) runs all the time. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot), and `vault-init` only runs on `make up`, so this loop checks every 5 s and unseals Vault again with the same key. The services recover on their own; no `make up` is needed.
+4. Each service starts through **`infra/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
+5. An **audit log** (`/vault/logs/audit.log`) records every request, with secret values hashed.
 
 What this gives you:
 
@@ -83,7 +84,7 @@ What this gives you:
 - The auth token reads `secret/auth` (200) but gets **403** on `secret/backend`, on `secret/orchestrator`, and when writing.
 - Nothing outside the `vault` network can reach Vault: not the host, not nginx.
 
-**Limits:** with a single unseal key stored next to Vault, anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5). Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
+**Limits:** with a single unseal key stored next to Vault (read by `vault-init` and `vault-unseal`), anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5). Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
 
 ### Other credentials
 

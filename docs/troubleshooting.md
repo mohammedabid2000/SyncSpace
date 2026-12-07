@@ -23,7 +23,7 @@ Use `node:24-alpine` for the frontend. Commit the updated `package-lock.json`.
 | `502 Bad Gateway` on `/api/` or `/ws/` | Backend down or still starting. | `make logs SERVICES=backend`. Nginx waits for the backend healthcheck, but a crash after startup still gives 502. |
 | `403 Forbidden` on a normal request | A ModSecurity rule matched. | Kibana → `syncspace-waf-audit-*`, find the request, read `waf.transaction.messages`. Fix the request, or add a narrow CRS exclusion for that rule ID and path. |
 | Browser certificate warning | Self-signed local certificate. | Expected locally. `make certs FORCE=1` regenerates it. |
-| auth, backend or orchestrator restarting, logs say `[vault] ... HTTP 503, retry` | Vault restarted (after a reboot, for example) and is sealed again. | Run `make up`: `vault-init` unseals it and the services start. |
+| auth, backend or orchestrator restarting, logs say `[vault] ... HTTP 503, retry` | Vault restarted (after a reboot, for example) and is sealed again. | `vault-unseal` unseals it within 5 s and the services start on their next try. If it lasts longer, check `docker logs syncspace-vault-unseal`, then run `make up`. |
 | `vault-init` exits with `keys are missing (vault_init volume lost)` | The `vault_init` volume was deleted but `vault_data` was not, so Vault can no longer be unsealed. | `make re` (deletes all volumes and starts over). |
 | `429 Too Many Requests` on login | The nginx rate limit. | Wait a few seconds. |
 | `make up` fails on port 8080/8443 | Something else uses the port. | Set `HTTP_PORT`/`HTTPS_PORT` in `.env`. |
