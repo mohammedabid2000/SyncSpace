@@ -1,88 +1,62 @@
-# Task 6: HashiCorp Vault — All-in-One Master Guide (Zero-Fog Theory + Build `services/vault/` + Live Labs)
+# Task 6: HashiCorp Vault — Complete Word-by-Word, Line-by-Line Master Guide
 
-> **STOP! THIS IS THE ONLY FILE YOU NEED FOR TASK 6!**  
-> Ignore `06_hashicorp_vault_theory.md` — **100% of Task 6 lives right here in one place**, from the simplest bank-safe story all the way to building your own standalone **`services/vault/`** microservice (~100 lines total!) and hacking it live in your terminal!
+> **Promise of This File:**  
+> **ZERO skipped lines. ZERO unexplained flags. ZERO mystery symbols. ZERO "where did that variable come from?"**  
+> Every single line, word, flag, redirect (`2>&1`), parameter expansion (`${VAR:-}`), and JS operator (`??`, `...`) in all 3 files of **`services/vault/`** is broken down so completely that you could delete the files and rewrite them from a blank screen — or modify any part live in front of a 42 evaluator!
 >
 > **Where You Are in the 7-Task Journey:**  
 > `Task 1: Foundation (DONE)` -> `Task 2: Passwords & JWT (DONE)` -> `Task 3: Refresh Sessions & Logout (DONE)` -> `Task 4: Global RBAC & Admin CRUD (DONE)` -> `Task 5: Google OAuth 2.0 (DONE)` -> **`[YOU ARE HERE] Task 6: HashiCorp Vault (2 Bonus Pts with WAF!)`** -> `Task 7: HTTPS Nginx & Defense`
 
 ---
 
-## ACT 0 — The 60-Second Swiss Bank Story (Kill 100% of the Fog First!)
-
-Forget every scary DevOps buzzword! Picture a **real Swiss Bank Vault** — every single HashiCorp Vault term is just ONE real object in that bank:
+## ACT 0 — The 60-Second Swiss Bank Picture (Know the Players Before Any Code!)
 
 | Real Swiss Bank Object | SyncSpace HashiCorp Vault Equivalent | Plain-English Role |
 | :--- | :--- | :--- |
-| **The Armored Bank Building** | **`syncspace-vault`** container (`hashicorp/vault:1.21`) | Encrypted HTTP server on port `8200` (inside a private `vault` Docker network — **ZERO host ports**, NO browser can touch it!). |
-| **The Locked Steel Vault Room** | **`/vault/file`** (`vault_data` volume) | Stores every secret **encrypted with AES-256-GCM** on disk. Stealing the hard drive gives hackers unreadable garbage! |
-| **The Bank Manager's Memory** | **RAM** (pinned by Linux **`IPC_LOCK`** / `mlock()`) | The **Master Encryption Key** lives **ONLY in RAM**, NEVER on disk! If power goes off (container restarts), RAM wipes -> Vault wakes up **SEALED (LOCKED)**! |
-| **The Morning Opening Guard** | **`vault-init`** container (`services/vault/init.sh`) | Wakes up once per `make up`, unlocks the safe (**Unseal**), puts each service's secrets into separate drawers, hands out 3 read-only keycards, and **goes home (`Exited 0`)**! |
-| **3 Separate Safety Deposit Drawers** | **`secret/auth`**, **`secret/backend`**, **`secret/orchestrator`** | **KV v2** (Key-Value Version 2) drawers. Each service ONLY gets keys to **its own drawer** (**Least Privilege**)! |
-| **3 Read-Only Plastic Keycards** | **`/run/vault/token`** (`chmod 0400`, 3 separate volumes!) | `auth`'s keycard opens ONLY `secret/data/auth` (read-only!). `backend`'s keycard opens ONLY `secret/data/backend`! |
-| **The Armored Courier** | **`services/vault/load-secrets.mjs`** (35 lines!) | Runs as PID 1 inside `auth`/`backend`/`orchestrator`: flashes the keycard to Vault, receives secrets into **RAM**, and launches your real app via **`fork()` + `execve()`**! |
-| **The 24/7 Security Camera** | **`/vault/logs/audit.log`** (`vault_logs` volume) | Permanently logs **every single read or `403` hack attempt** (who, which drawer, when — with secret values HMAC-hashed!). |
-
-### Acronym Pocket Guide (100% Spelled Out)
-
-| Term | Stands For | 1-Line Meaning |
-| :--- | :--- | :--- |
-| **HCL** | **H**ashiCorp **C**onfiguration **L**anguage | Simple `{ key = value }` format for Vault configs & policies. |
-| **KV v2** | **K**ey-**V**alue Secrets Engine (Version 2) | Vault's encrypted `KEY = VALUE` filing cabinet with version history. |
-| **IPC_LOCK** | **I**nter-**P**rocess **C**ommunication Lock | Linux capability allowing C's `mlock()` so the kernel **never** swaps Vault's RAM key onto disk swap space! |
-| **mTLS** | **M**utual **T**ransport **L**ayer **S**ecurity | Two-way HTTPS where BOTH client and server verify certificates. |
-
-### The Entire Architecture on ONE Clean Diagram (Only 3 Tiny Files = ~100 Lines Total!)
-
-```mermaid
-flowchart TB
-    subgraph FILES["YOUR Standalone Microservice: services/vault/ (~100 lines total!)"]
-        F1["1. config.hcl (10 lines)\nTells Vault: encrypted file storage + port 8200"]
-        F2["2. init.sh (~55 lines)\nUnseals Vault + fills 3 drawers + creates 3 tokens"]
-        F3["3. load-secrets.mjs (35 lines)\nReads token -> fetch() -> spawn(app, secrets)"]
-    end
-
-    subgraph VNET["Private Docker Network: 'vault' (internal: true — NO host port, NO internet!)"]
-        V["syncspace-vault (:8200)\nAES-256-GCM Encrypted Safe"]
-        VI["vault-init (runs once, then EXITS!)"]
-        A["syncspace-auth\nMounts ONLY vault_token_auth (:ro)"]
-        B["syncspace-backend\nMounts ONLY vault_token_backend (:ro)"]
-        O["syncspace-orchestrator\nMounts ONLY vault_token_orchestrator (:ro)"]
-    end
-
-    F1 -->|"configures"| V
-    F2 -->|"runs inside"| VI
-    F3 -->|"entrypoint of"| A
-    VI -- "Init, unseal, write 3 drawers,\nwrite 3 policies & 3 tokens" --> V
-    A -- "GET /v1/secret/data/auth" --> V
-    B -- "GET /v1/secret/data/backend" --> V
-    O -- "GET /v1/secret/data/orchestrator" --> V
-```
+| **Armored Bank Building** | **`syncspace-vault`** container (`hashicorp/vault:1.21`) | Encrypted HTTP server on port `8200` (private `vault` network ONLY — **NO host port**, NO browser access!). |
+| **Locked Steel Vault Room** | **`/vault/file`** (`vault_data` volume) | Stores every secret **encrypted with AES-256-GCM** on disk. |
+| **Bank Manager's Memory** | **RAM** (pinned by Linux **`IPC_LOCK`** / `mlock()`) | The **Master Encryption Key** lives **ONLY in RAM**, NEVER on disk! Restart = RAM wipes = Vault wakes up **SEALED (LOCKED)**! |
+| **Morning Opening Guard** | **`vault-init`** container running **`services/vault/init.sh`** | Wakes up once per `make up`, unlocks Vault (**Unseal**), fills 3 drawers, prints 3 read-only keycards, then **exits (`Exited 0`)**! |
+| **3 Safety Deposit Drawers** | **`secret/auth`**, **`secret/backend`**, **`secret/orchestrator`** | **KV v2** (Key-Value Version 2) encrypted drawers — each service ONLY gets keys to its own drawer (**Least Privilege**)! |
+| **3 Read-Only Keycards** | **`/run/vault/token`** (`chmod 0400`, 3 separate volumes!) | `auth`'s keycard opens ONLY `secret/data/auth` (read-only). `backend`'s opens ONLY `secret/data/backend`. |
+| **Armored Courier** | **`services/vault/load-secrets.mjs`** | Runs as PID 1 inside `auth`/`backend`/`orchestrator`: reads keycard, fetches secrets into RAM, launches real app via `fork()` + `execve()`! |
+| **24/7 Security Camera** | **`/vault/logs/audit.log`** (`vault_logs` volume) | Permanently logs every read or `403` hack attempt (with secret values HMAC-SHA256 hashed!). |
 
 ---
 
-## ACT 1 — Wipe the Old `infra/vault/` & Create Your Own `services/vault/`
+## ACT 1 — MASTER VARIABLE MAP: Where EVERY Variable Comes From & Where It Goes!
 
-Start 100% fresh so **every single line of Vault code in SyncSpace is written by YOUR hands**:
-
-```bash
-rm -rf infra/vault
-mkdir -p services/vault
-```
-
----
-
-## ACT 2 — Build File #1: `services/vault/config.hcl` (ONLY 10 Lines!)
+Never wonder *"wait, where did `$DATABASE_URL` come from and where is it going?!"* again. Trace the complete journey first:
 
 ```mermaid
 flowchart LR
-    START["Docker starts syncspace-vault\ncommand: ['server']\ncap_add: [IPC_LOCK]"] --> HCL["Reads /vault/config/config.hcl"]
-    HCL --> FILE["storage 'file' -> /vault/file\n(Encrypted AES-256-GCM on disk!)"]
-    HCL --> TCP["listener 'tcp' -> 0.0.0.0:8200\n(Private vault network ONLY!)"]
-    FILE --> LOCKED["Vault wakes up SEALED (LOCKED)\nReturns HTTP 503 until unsealed!"]
+    ENV[".env file on host\n(POSTGRES_USER, POSTGRES_PASSWORD,\nPOSTGRES_DB, ADMIN_BOOTSTRAP_EMAIL,\nGOOGLE_CLIENT_ID/SECRET/REDIRECT_URI)"]
+    DC["docker-compose.yml\nPasses them into ONLY\nvault-init's environment:"]
+    INIT["services/vault/init.sh\n- Receives env vars from Docker\n- Generates JWT_SECRET & ORCH_TOKEN\n  from /dev/urandom\n- Writes all secrets into Vault drawers"]
+    VAULT[("syncspace-vault (:8200)\nAES-256-GCM encrypted\ninside vault_data volume:\n- secret/auth\n- secret/backend\n- secret/orchestrator")]
+    LOADER["services/vault/load-secrets.mjs\n(PID 1 inside auth/backend/orchestrator)\nReads VAULT_SECRET_PATH & VAULT_TOKEN_FILE\nfrom docker-compose.yml -> fetches drawer!"]
+    APP["services/auth/src/server.js\n(Child process spawned by load-secrets.mjs)\nconfig.js reads process.env.JWT_SECRET,\nDATABASE_URL, GOOGLE_CLIENT_SECRET!"]
+
+    ENV --> DC --> INIT --> VAULT --> LOADER --> APP
 ```
 
-Create **`services/vault/config.hcl`** and type these **10 lines**:
+| Variable Name | Born / Comes From | Mandatory or Optional? | Where It Goes Next |
+| :--- | :--- | :--- | :--- |
+| **`VAULT_ADDR`** | Created inside `init.sh` (line 4) & defaulted in `load-secrets.mjs` (line 4) | Built-in (`http://vault:8200`) | Used by `vault` CLI and `fetch()` to know which host:port Vault runs on. |
+| **`KEYS_FILE`** | Local shell variable in `init.sh` (line 5) = `"/vault/init/keys"` | Internal path | Points to Docker volume **`vault_init`** mounted at `/vault/init` (ONLY `vault-init` mounts it!). |
+| **`UNSEAL_KEY`** | Read from line `Unseal Key 1:` inside `$KEYS_FILE` | Created by `vault operator init` on 1st boot | Passed to `vault operator unseal "$UNSEAL_KEY"` to unlock Vault's Master Key in RAM. |
+| **`ROOT_TOKEN` → `VAULT_TOKEN`** | Read from line `Initial Root Token:` inside `$KEYS_FILE` | Created by `vault operator init` on 1st boot | Exported as `VAULT_TOKEN` so `vault` CLI commands in `init.sh` have admin permission. Dies when `vault-init` exits! |
+| **`DATABASE_URL`** | `.env` → `docker-compose.yml` (`vault-init.environment:`) → `init.sh` | **MANDATORY** (NO `:-`! Must crash if missing!) | Written into `secret/auth` and `secret/backend` → later injected into `auth` & `backend` RAM! |
+| **`ADMIN_BOOTSTRAP_EMAIL`** | `.env` → `docker-compose.yml` (`vault-init.environment:`) → `init.sh` | **OPTIONAL** (HAS `:-`! Empty = no auto-admin!) | Written into `secret/auth` → read by `services/auth/src/config.js`! |
+| **`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI`** | `.env` → `docker-compose.yml` (`vault-init.environment:`) → `init.sh` | **OPTIONAL** (HAVE `:-`! Empty = Google OAuth returns `503` without crashing!) | Written into `secret/auth` → read by `services/auth/src/config.js`! |
+| **`JWT_SECRET`** | **NEVER in `.env`!** Generated ONCE by `init.sh` via `/dev/urandom` (or read back from `secret/auth` on restarts) | Auto-generated inside Vault | Written ONLY into `secret/auth` → read ONLY by `syncspace-auth`! |
+| **`ORCH_TOKEN`** → stored as **`ORCHESTRATOR_API_TOKEN`** | **NEVER in `.env`!** Generated ONCE by `init.sh` via `/dev/urandom` (or read back from `secret/orchestrator` on restarts) | Auto-generated inside Vault | Written into `secret/backend` AND `secret/orchestrator` (so `backend` can authenticate to Hamza's `orchestrator`!). |
+| **`VAULT_SECRET_PATH`** | Set in `docker-compose.yml` (`auth.environment:` = `secret/data/auth`) | Mandatory per container | Read by `load-secrets.mjs` to build URL `http://vault:8200/v1/secret/data/auth`. |
+| **`VAULT_TOKEN_FILE`** | Set in `docker-compose.yml` (`auth.environment:` = `/run/vault/token`) | Default `/run/vault/token` | Read by `load-secrets.mjs` to load this container's private read-only token file! |
+
+---
+
+## ACT 2 — FILE #1: `services/vault/config.hcl` (Word-by-Word Dissection — ALL 10 Lines!)
 
 ```hcl
 storage "file" {
@@ -97,36 +71,37 @@ listener "tcp" {
 ui = false
 ```
 
-### Line-by-Line Explanation:
-- **`storage "file" { path = "/vault/file" }`**: Runs Vault in **Server Mode** (NEVER `-dev` mode!). Every secret is encrypted with AES-256-GCM inside `/vault/file` (persisted in Docker volume `vault_data`).
-- **`listener "tcp" { address = "0.0.0.0:8200" }`**: Opens Vault's HTTP API on port `8200` inside the container (safe because Docker puts it ONLY on the `internal: true` `vault` network with ZERO host port!).
-- **`tls_disable = true`**: Plain HTTP inside our single-host isolated Docker bridge. *(In multi-host cloud production, you flip this to `false` + mTLS.)*
-- **`ui = false`**: Turns off the web dashboard to minimize attack surface.
+### Every Single Line & Word Explained:
 
-> ### FOG-BUSTER #1 — Why Does Vault ALWAYS Wake Up SEALED (Locked) After a Restart?
-> Think of the **Bank Manager's Memory**:
-> 1. All secrets in `/vault/file` are locked with a **Master Encryption Key**.
-> 2. Vault **NEVER** writes that Master Encryption Key onto the hard drive — it keeps it **ONLY in RAM** (pinned with `IPC_LOCK` / `mlock()` so Linux never swaps it to disk!).
-> 3. Whenever the container stops or restarts, **RAM wipes to zero**!
-> 4. When Vault wakes back up, it sees encrypted gibberish in `/vault/file` and has **no Master Key in RAM** → so it starts **SEALED (LOCKED)** and refuses all requests with `HTTP 503` until `vault operator unseal <UNSEAL_KEY>` rebuilds the Master Key in RAM!
+- **Line 1: `storage "file" {`**
+  - `storage` = HCL keyword choosing **where** Vault saves its encrypted database.
+  - `"file"` = save encrypted files onto the local filesystem (instead of RAM-only `-dev` mode, which loses everything on restart!).
+- **Line 2: `path = "/vault/file"`**
+  - The directory **inside the Vault container** where Vault writes its AES-256-GCM encrypted files.
+  - Where does `/vault/file` go? Look at `docker-compose.yml`: `- vault_data:/vault/file` — so it persists inside Docker volume `vault_data` across restarts!
+- **Line 3: `}`** — Closes the `storage` block.
+- **Line 5: `listener "tcp" {`**
+  - `listener` = HCL keyword configuring Vault's network socket (just like `socket()` + `bind()` + `listen()` in `webserv`!).
+  - `"tcp"` = listen for TCP/HTTP connections.
+- **Line 6: `address = "0.0.0.0:8200"`**
+  - `0.0.0.0` = bind to all network interfaces **inside the container** so other containers on the `vault` Docker network can reach `http://vault:8200` (if you wrote `127.0.0.1:8200`, only Vault itself could reach it!).
+  - `:8200` = Vault's standard HTTP API port.
+  - Why is `0.0.0.0` safe here? Because `docker-compose.yml` has **NO `ports:`** on `vault` and puts it on `networks: [vault]` (`internal: true`)!
+- **Line 7: `tls_disable = true`**
+  - Tells Vault to speak plain HTTP (`http://`) instead of requiring TLS certificates (`https://`) on port `8200`.
+  - Safe inside a single-host `internal: true` Docker bridge; in multi-host cloud production you set `tls_disable = false` + TLS cert/key files.
+- **Line 8: `}`** — Closes the `listener` block.
+- **Line 10: `ui = false`**
+  - Disables Vault's built-in web browser admin panel. Less UI = smaller attack surface!
+
+> **Why Vault ALWAYS Starts SEALED (Locked) on Restart:**  
+> Vault encrypts `/vault/file` with a **Master Encryption Key** that lives **ONLY in RAM** (pinned via `IPC_LOCK` / `mlock()` so Linux never swaps it to disk). When the container restarts, RAM wipes to zero → Vault wakes up **SEALED** (`HTTP 503` on every request) until `vault operator unseal` rebuilds the Master Key in RAM!
 
 ---
 
-## ACT 3 — Build File #2: `services/vault/init.sh` (~55 Lines — 7 Simple Steps!)
+## ACT 3 — FILE #2: `services/vault/init.sh` (EVERY SINGLE LINE, FLAG & SYMBOL DISSECTED!)
 
-> **How to read `init.sh`:** No clever bash tricks, no nested functions — just **7 straight numbered steps** from top to bottom inside the one-shot `vault-init` container!
-
-Create **`services/vault/init.sh`** and build it step by step:
-
-### Steps 0 & 1 — Strict Mode + Wait Until Vault Wakes Up
-
-```mermaid
-flowchart LR
-    LOOP["Run: vault status"] --> RC{"Exit Code?"}
-    RC -- "1 (Still booting)" --> SLEEP["sleep 1 & retry"]
-    SLEEP --> LOOP
-    RC -- "0 (Unsealed) or 2 (Sealed)" --> NEXT["Vault is awake! Go to Step 2!"]
-```
+Here is the **clean, bug-free** `services/vault/init.sh`, followed by a **TRUE line-by-line, word-by-word, symbol-by-symbol breakdown** of EVERY SINGLE LINE from Line 1 to Line 73!
 
 ```sh
 #!/bin/sh
@@ -135,168 +110,338 @@ set -eu
 export VAULT_ADDR="http://vault:8200"
 KEYS_FILE="/vault/init/keys"
 
-# 1. Wait until Vault starts answering (exit 0 = unsealed, exit 2 = sealed, exit 1 = not ready)
 until vault status >/dev/null 2>&1 || [ $? -eq 2 ]; do
-    sleep 1
+  sleep 1
 done
-```
-- `set -eu`: Crash immediately on any failed command (`-e`) or undefined variable (`-u`) — never silently store empty passwords!
-- `until vault status ... || [ $? -eq 2 ]`: Exit `0` = awake & unsealed; exit `2` = awake & sealed (normal after boot!); exit `1` = still starting up → sleep 1s and retry.
 
----
-
-### Steps 2 & 3 — Initialize (1st Run Only) & Unseal (Every Run!)
-
-```mermaid
-flowchart LR
-    Q1{"Initialized yet?"} -- "NO (1st run ever!)" --> INIT["vault operator init\n-key-shares=1 -key-threshold=1\nSave to /vault/init/keys (umask 077)"]
-    Q1 -- "YES" --> READ["grep + awk word $4\n-> UNSEAL_KEY & ROOT_TOKEN"]
-    INIT --> READ
-    READ --> Q2{"Sealed == true?"}
-    Q2 -- "YES" --> UNSEAL["vault operator unseal UNSEAL_KEY\n(Rebuilds Master Key in RAM!)"]
-    Q2 -- "NO" --> EXP
-    UNSEAL --> EXP["export VAULT_TOKEN=ROOT_TOKEN"]
-```
-
-```sh
-# 2. First run ever: initialize Vault and save Unseal Key + Root Token
 if ! vault status -format=json 2>/dev/null | grep -q '"initialized": true'; then
-    umask 077
-    vault operator init -key-shares=1 -key-threshold=1 > "$KEYS_FILE"
-    echo "vault-init: initialized Vault"
+  umask 077
+  vault operator init -key-shares=1 -key-threshold=1 > "$KEYS_FILE"
+  echo "vault-init: initialized Vault"
 fi
 
 UNSEAL_KEY=$(grep '^Unseal Key 1:' "$KEYS_FILE" | awk '{print $4}')
 ROOT_TOKEN=$(grep '^Initial Root Token:' "$KEYS_FILE" | awk '{print $4}')
 
-# 3. Every run: unseal Vault (it always locks itself after every restart!)
 if vault status -format=json 2>/dev/null | grep -q '"sealed": true'; then
-    vault operator unseal "$UNSEAL_KEY" >/dev/null
-    echo "vault-init: unsealed Vault"
+  vault operator unseal "$UNSEAL_KEY" >/dev/null
+  echo "vault-init: unsealed Vault"
 fi
 
 export VAULT_TOKEN="$ROOT_TOKEN"
-```
-- `umask 077`: Forces `/vault/init/keys` to permissions `0600` (owner-only). And volume `vault_init` is mounted **ONLY** by `vault-init`, NEVER by `auth`, `backend`, or `orchestrator`!
-- `awk '{print $4}'`: `Unseal Key 1: ABC...` has 4 words — word `$4` is the key! Same for `Initial Root Token: hvs...`!
 
----
-
-### Steps 4, 5 & 6 — Enable KV v2 + Audit Camera + Fill the 3 Safety Deposit Drawers!
-
-```mermaid
-flowchart TB
-    ON["Step 4: Enable KV v2 at 'secret/'\n+ Enable Audit Camera at /vault/logs/audit.log"] --> GEN["Step 5: Generate JWT_SECRET & ORCH_TOKEN ONCE\nusing /dev/urandom (keep them on restarts!)"]
-    GEN --> D1["Drawer 1: secret/auth\nJWT_SECRET + DATABASE_URL\n+ ADMIN_BOOTSTRAP_EMAIL\n+ GOOGLE_CLIENT_ID / SECRET / REDIRECT_URI"]
-    GEN --> D2["Drawer 2: secret/backend\nDATABASE_URL + ORCHESTRATOR_API_TOKEN\n(NO JWT_SECRET!)"]
-    GEN --> D3["Drawer 3: secret/orchestrator\nORCHESTRATOR_API_TOKEN ONLY!\n(NO DATABASE_URL, NO JWT_SECRET!)"]
-```
-
-```sh
-# 4. Turn on KV v2 secret storage and file audit log (ignore error if already enabled)
 vault secrets enable -path=secret kv-v2 >/dev/null 2>&1 || true
 vault audit enable file file_path=/vault/logs/audit.log >/dev/null 2>&1 || true
 
-# 5. Keep existing random secrets across restarts, or generate once on first run
 JWT_SECRET=$(vault kv get -field=JWT_SECRET secret/auth 2>/dev/null || true)
 if [ -z "$JWT_SECRET" ]; then
-    JWT_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  JWT_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 fi
 
 ORCH_TOKEN=$(vault kv get -field=ORCHESTRATOR_API_TOKEN secret/orchestrator 2>/dev/null || true)
 if [ -z "$ORCH_TOKEN" ]; then
-    ORCH_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  ORCH_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 fi
 
-# 6. Write ONLY each service's own secrets (Least Privilege!)
 vault kv put secret/auth \
-    JWT_SECRET="$JWT_SECRET" \
-    DATABASE_URL="$DATABASE_URL" \
-    ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}" \
-    GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" \
-    GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
-    GOOGLE_REDIRECT_URI="${GOOGLE_REDIRECT_URI:-}" >/dev/null
+  JWT_SECRET="$JWT_SECRET" \
+  DATABASE_URL="$DATABASE_URL" \
+  ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}" \
+  GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" \
+  GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
+  GOOGLE_REDIRECT_URI="${GOOGLE_REDIRECT_URI:-}" >/dev/null
 
 vault kv put secret/backend \
-    DATABASE_URL="$DATABASE_URL" \
-    ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" >/dev/null
+  DATABASE_URL="$DATABASE_URL" \
+  ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" >/dev/null
 
 vault kv put secret/orchestrator \
-    ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" >/dev/null
-```
-- `head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'`: Reads 32 random bytes from Linux kernel, prints them as hex (`-An` = no byte offsets, `-tx1` = hex bytes), removes spaces/newlines → **64-char random hex secret (256 bits)**!
-- Checking `vault kv get` BEFORE generating means `JWT_SECRET` stays identical across Docker restarts so currently logged-in users don't get kicked out!
+  ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" >/dev/null
 
----
-
-### Step 7 — Write 3 Read-Only Policies & 3 Private Keycard Files!
-
-```mermaid
-flowchart LR
-    FOR["Loop: svc = auth, backend, orchestrator"] --> POL["Write 3-line HCL policy:\npath 'secret/data/$svc' {\n  capabilities = ['read']\n}"]
-    POL --> REV["Revoke previous run's old token"]
-    REV --> NEW["Create fresh read-only orphan token\nWrite to /vault/tokens/$svc/token\nchown 1000:1000 (USER node) + chmod 0400"]
-```
-
-```sh
-# 7. Give each service a read-only policy and its own private token file
 for svc in auth backend orchestrator; do
-    vault policy write "$svc" - >/dev/null <<EOF
+  vault policy write "$svc" - >/dev/null <<EOF
 path "secret/data/${svc}" {
   capabilities = ["read"]
 }
 EOF
 
-    token_file="/vault/tokens/${svc}/token"
-    if [ -s "$token_file" ]; then
-        vault token revoke "$(cat "$token_file")" >/dev/null 2>&1 || true
-    fi
+  token_file="/vault/tokens/${svc}/token"
+  if [ -s "$token_file" ]; then
+    vault token revoke "$(cat "$token_file")" >/dev/null 2>&1 || true
+  fi
 
-    umask 077
-    vault token create -policy="$svc" -orphan -period=768h -display-name="$svc" -field=token > "$token_file"
-    chown 1000:1000 "$token_file"
-    chmod 0400 "$token_file"
+  umask 077
+  vault token create -policy="$svc" -orphan -period=768h -display-name="$svc" -field=token > "$token_file"
+  chown 1000:1000 "$token_file"
+  chmod 0400 "$token_file"
 done
 
 echo "vault-init: done!"
 ```
 
-> ### FOG-BUSTER #2 — Why Does the Policy & URL Have **`/data/`** in the Middle (`secret/data/auth`)?
-> Think of a **KV v2 filing cabinet** where EVERY drawer has **2 separate folders**:
-> - **`secret/data/auth`** → holds the **actual secret values** (`JWT_SECRET`, `DATABASE_URL`, `GOOGLE_CLIENT_SECRET`).
-> - **`secret/metadata/auth`** → holds **version history & delete controls** (version 1, version 2, permanent destroy!).
->
-> The CLI shortcut `vault kv put secret/auth` secretly inserts `/data/` for you — **but HCL policies AND raw HTTP API calls (`GET /v1/secret/data/auth`) MUST write `/data/` explicitly!**
-> And because we give ONLY `capabilities = ["read"]` on `secret/data/${svc}`:
-> - `auth` CANNOT read `secret/data/backend` (`403`)!
-> - `backend` CANNOT read `secret/data/auth` (`403`)!
-> - Even a hacked `auth` container CANNOT overwrite or delete its own secrets (`403`)!
+---
 
-Make `init.sh` executable and verify 0 syntax errors:
-```bash
-chmod +x services/vault/init.sh
-sh -n services/vault/init.sh
-```
+### WORD-BY-WORD DISSECTION OF EVERY SINGLE LINE IN `services/vault/init.sh`
+
+#### Lines 1–5: Shell Setup & Constants
+- **Line 1: `#!/bin/sh`**
+  - `#!` (shebang) tells Linux which interpreter runs this script.
+  - **CRITICAL:** Must be `/bin/sh` (NOT `/bin/bash`!), because `hashicorp/vault:1.21` is Alpine Linux and has BusyBox `/bin/sh`, NOT `/bin/bash`!
+- **Line 2: `set -eu`**
+  - `set` turns on shell safety options:
+  - **`-e`** (*exit on error*): If ANY command returns a non-zero exit code (unless inside an `if`, `until`, or followed by `||`), STOP the whole script immediately!
+  - **`-u`** (*unset variable = error*): If you reference `$FOO` and `FOO` doesn't exist (e.g. a typo like `$ORCH_TOOKEN` or missing `DATABASE_URL`), CRASH immediately instead of silently using an empty string `""`!
+- **Line 4: `export VAULT_ADDR="http://vault:8200"`**
+  - `VAULT_ADDR` is an official environment variable that the `vault` CLI automatically reads to know *which server* to talk to.
+  - **`export`** makes `VAULT_ADDR` visible to child processes (every `vault ...` command we run below is a child process!). Without `export`, `vault` wouldn't see it!
+  - `http://vault:8200` uses Docker's internal DNS (`vault` = service name in `docker-compose.yml`).
+- **Line 5: `KEYS_FILE="/vault/init/keys"`**
+  - Plain shell variable (no `export` needed — only used inside this script).
+  - `/vault/init` is mounted to Docker volume **`vault_init`** in `docker-compose.yml`, which ONLY `vault-init` mounts.
 
 ---
 
-## ACT 4 — Build File #3: `services/vault/load-secrets.mjs` (ONLY 35 Lines — Your `minishell` Superpower!)
+#### Lines 7–9: Wait Until Vault Is Awake
+```sh
+until vault status >/dev/null 2>&1 || [ $? -eq 2 ]; do
+  sleep 1
+done
+```
+- **`until <CONDITION>; do ... done`**: Opposite of `while` — keeps looping **as long as `<CONDITION>` is FALSE**, and **stops** the instant `<CONDITION>` becomes TRUE!
+- **`vault status`**: Sends `GET http://vault:8200/v1/sys/seal-status` to Vault and returns **3 possible exit codes**:
+  - **`0`** = Vault is UP and **UNSEALED**.
+  - **`2`** = Vault is UP and **SEALED** (completely normal right after Vault starts!).
+  - **`1`** = Vault is NOT answering yet (connection refused while starting up).
+- **`>/dev/null`**: Redirects **file descriptor 1 (`stdout`)** into `/dev/null` (the black hole) so we don't spam the terminal every second.
+- **`2>&1`**: Redirects **file descriptor 2 (`stderr`, error messages)** to **wherever file descriptor 1 (`stdout`) is currently pointing** (`/dev/null`)! *(Note the `&`! Without `&`, `2>1` would create a literal file named `"1"`, and `2>$1` crashes on unbound variable `$1`!)*
+- **`||`** (logical OR): Runs the right side ONLY if the left side returned a non-zero exit code (`1` or `2`).
+- **`[ $? -eq 2 ]`**:
+  - **`$?`** = exit code of the command that just ran (`vault status`).
+  - **`-eq`** = numeric "equals" in POSIX shell (`==` for numbers).
+  - So if `vault status` exited `0` → left side is TRUE → loop STOPS!
+  - If `vault status` exited `2` (sealed) → right side `[ 2 -eq 2 ]` is TRUE → loop STOPS!
+  - If `vault status` exited `1` (not awake yet) → `[ 1 -eq 2 ]` is FALSE → runs **`sleep 1`** (pause 1 second) and tries again!
 
-> ### FOG-BUSTER #3 — Answering Your GENIUS Question About `docker inspect` AND `docker exec env`!
-> Earlier you asked: *"Okay `docker inspect` can't see `JWT_SECRET`, but could `docker exec syncspace-auth env` see it?"*
-> **NO!! NEITHER ONE CAN SEE IT!!** Look at the exact Linux process tree inside `syncspace-auth`:
->
-> ```mermaid
-> flowchart TB
->     DOCKER["Docker Container Base Env\n(ONLY PORT, NODE_ENV, VAULT_SECRET_PATH, COOKIE_PATH)\n<- docker inspect reads THIS! (ZERO SECRETS!)"]
->     DOCKER --> PID1["PID 1: node /vault/load-secrets.mjs\nReads /run/vault/token -> GET http://vault:8200/v1/secret/data/auth\nHolds { JWT_SECRET, DATABASE_URL, ... } in a JS object in RAM!"]
->     DOCKER --> EXEC["docker exec syncspace-auth env\nSpawns from Container Base Env — NOT from Child PID!\n-> ALSO PRINTS ZERO SECRETS!!"]
->     PID1 -- "spawn('node', ['src/server.js'],\n{ env: { ...process.env, ...secrets } })\n(Literally 42 minishell fork() + execve()!)" --> CHILD["Child PID: node src/server.js\nONLY THIS PROCESS HAS JWT_SECRET IN RAM!"]
-> ```
->
-> Because `load-secrets.mjs` injects secrets **at runtime ONLY into the child process's `envp`**, **BOTH** `docker inspect syncspace-auth` **AND** `docker exec syncspace-auth env` show **ZERO secrets** — while your `services/auth/src/config.js` STILL just reads `process.env.JWT_SECRET` without importing ANY Vault SDK!
+---
 
-Create **`services/vault/load-secrets.mjs`** and write these **35 lines**:
+#### Lines 11–15: Initialize Vault (ONLY on the Very First Boot Ever!)
+```sh
+if ! vault status -format=json 2>/dev/null | grep -q '"initialized": true'; then
+  umask 077
+  vault operator init -key-shares=1 -key-threshold=1 > "$KEYS_FILE"
+  echo "vault-init: initialized Vault"
+fi
+```
+- **`if ! ...; then`**: The `!` means **NOT** — run the block ONLY if the pipeline returns FALSE (meaning Vault is NOT initialized yet!).
+- **`vault status -format=json`**: Prints Vault's status as JSON (e.g. `{"initialized": false, "sealed": true, ...}`) instead of a pretty ASCII table, making it reliable to search!
+- **`2>/dev/null`**: Hides stderr errors while keeping stdout JSON going into the pipe.
+- **`|`**: Pipe — feeds stdout of `vault status` straight into stdin of `grep` (just like `pipex`!).
+- **`grep -q '"initialized": true'`**:
+  - `-q` = **quiet** (don't print matching lines — just return exit code `0` if found, `1` if not found!).
+- **`umask 077`**:
+  - Sets the shell's permission mask so any file created next strips ALL group & other permissions (`666 - 077 = 600` → `-rw-------`, owner read/write ONLY!).
+- **`vault operator init -key-shares=1 -key-threshold=1 > "$KEYS_FILE"`**:
+  - **`operator init`**: Initializes a brand-new Vault database once — generates the Master Encryption Key, encrypts it into Unseal Key share(s), and generates the Initial Root Token!
+  - **`-key-shares=1`**: Split the Unseal Key into **1** piece (real banks use `5`).
+  - **`-key-threshold=1`**: Require **1** piece to unlock Vault (real banks use `3` of `5`).
+  - **`> "$KEYS_FILE"`**: Redirects Vault's stdout (which contains the Unseal Key & Root Token) into `/vault/init/keys` so it NEVER prints to Docker logs!
+- **`echo "vault-init: initialized Vault"`**: Prints a safe status message (zero secrets!) to Docker logs.
+
+---
+
+#### Lines 17–18: Extract `UNSEAL_KEY` & `ROOT_TOKEN` From `$KEYS_FILE`
+```sh
+UNSEAL_KEY=$(grep '^Unseal Key 1:' "$KEYS_FILE" | awk '{print $4}')
+ROOT_TOKEN=$(grep '^Initial Root Token:' "$KEYS_FILE" | awk '{print $4}')
+```
+What does `/vault/init/keys` look like inside?
+```text
+Unseal Key 1: AbCdEf123456...
+Initial Root Token: hvs.XyZ987...
+```
+- **`$( ... )`** (command substitution): Runs the commands inside and captures their stdout text into the variable!
+- **`grep '^Unseal Key 1:' "$KEYS_FILE"`**:
+  - `^` = regex anchor meaning **"must be at the very start of the line"**. Finds ONLY the line starting with `Unseal Key 1:`.
+- **`| awk '{print $4}'`**:
+  - `awk` splits a line by spaces into columns:
+    - `$1` = `Unseal`
+    - `$2` = `Key`
+    - `$3` = `1:`
+    - **`$4` = `AbCdEf123456...`** (the actual key!)
+  - Same on line 18: `$1`=`Initial`, `$2`=`Root`, `$3`=`Token:`, **`$4`=`hvs.XyZ987...`**!
+
+---
+
+#### Lines 20–25: Unseal Vault (Every Restart!) & Authenticate `vault-init`
+```sh
+if vault status -format=json 2>/dev/null | grep -q '"sealed": true'; then
+  vault operator unseal "$UNSEAL_KEY" >/dev/null
+  echo "vault-init: unsealed Vault"
+fi
+
+export VAULT_TOKEN="$ROOT_TOKEN"
+```
+- **Line 20:** Checks if Vault is currently sealed (`"sealed": true`). True on every fresh start or `docker compose restart vault`!
+- **Line 21: `vault operator unseal "$UNSEAL_KEY" >/dev/null`**:
+  - Sends `UNSEAL_KEY` to Vault → Vault decrypts its Master Key into RAM → flips to `sealed: false`!
+  - `>/dev/null` suppresses Vault's status table output.
+- **Line 25: `export VAULT_TOKEN="$ROOT_TOKEN"`**:
+  - `VAULT_TOKEN` is the official env var the `vault` CLI automatically sends as header `X-Vault-Token:` on every subsequent `vault ...` command!
+  - Because `vault-init` is a short-lived script (`restart: "no"`), `VAULT_TOKEN` vanishes from memory the second this script finishes!
+
+---
+
+#### Lines 27–28: Enable KV v2 Storage & Audit Camera
+```sh
+vault secrets enable -path=secret kv-v2 >/dev/null 2>&1 || true
+vault audit enable file file_path=/vault/logs/audit.log >/dev/null 2>&1 || true
+```
+- **Line 27: `vault secrets enable -path=secret kv-v2 >/dev/null 2>&1 || true`**
+  - **`secrets enable`**: Turns on a Vault secrets engine plugin.
+  - **`-path=secret`**: Mounts it at prefix `secret/` (so drawers live at `secret/auth`, `secret/backend`, etc.).
+  - **`kv-v2`**: Key-Value Version 2 engine (encrypted key-value pairs with version history).
+  - **`>/dev/null 2>&1`**: Hides output (on the 2nd boot, Vault says *"path is already in use"* to stderr).
+  - **`|| true`**: If it's already enabled (returns exit code `2`), `|| true` turns that into exit code `0` so `set -e` does NOT abort the script!
+- **Line 28: `vault audit enable file file_path=/vault/logs/audit.log >/dev/null 2>&1 || true`**
+  - **`audit enable file`**: Turns on Vault's file-based audit logger (security camera!).
+  - **`file_path=/vault/logs/audit.log`**: Writes JSON audit entries to `/vault/logs/audit.log` (persisted in Docker volume `vault_logs`!).
+  - **`|| true`**: Safe to re-run on every boot if already enabled.
+
+---
+
+#### Lines 30–38: Generate Persistent Random Secrets (`JWT_SECRET` & `ORCH_TOKEN`)
+```sh
+JWT_SECRET=$(vault kv get -field=JWT_SECRET secret/auth 2>/dev/null || true)
+if [ -z "$JWT_SECRET" ]; then
+  JWT_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+fi
+
+ORCH_TOKEN=$(vault kv get -field=ORCHESTRATOR_API_TOKEN secret/orchestrator 2>/dev/null || true)
+if [ -z "$ORCH_TOKEN" ]; then
+  ORCH_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+fi
+```
+- **Line 30: `JWT_SECRET=$(vault kv get -field=JWT_SECRET secret/auth 2>/dev/null || true)`**
+  - **`vault kv get secret/auth`**: Tries to read drawer `secret/auth`.
+  - **`-field=JWT_SECRET`**: Prints ONLY the raw value of key `JWT_SECRET` (no table borders!).
+  - **`2>/dev/null || true`**: On the very 1st run, `secret/auth` doesn't exist yet → returns empty string `""` without crashing `set -e`!
+  - **Why do we check first?** So on the 2nd, 3rd, 10th restart, we KEEP the exact same `JWT_SECRET` (otherwise every active user's JWT would suddenly fail verification!).
+- **Line 31: `if [ -z "$JWT_SECRET" ]; then`**
+  - **`-z`** = *"is string length Zero (empty)?"* True ONLY on the very first run!
+- **Line 32: `JWT_SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')`**
+  - **`/dev/urandom`**: Linux kernel's cryptographically secure random byte generator.
+  - **`head -c 32`**: Reads exactly **32 random bytes** (256 bits of entropy!).
+  - **`| od -An -tx1`**: `od` (*octal/hex dump*) converts raw binary bytes into readable lowercase hex:
+    - **`-A n`** (*Address radix = none*): Don't print byte offset numbers (`0000000`) on the left!
+    - **`-t x1`** (*type = hexadecimal, 1 byte at a time*): Print every byte as 2 hex chars (`a3 0f 9c ...`).
+  - **`| tr -d ' \n'`**: `tr` (*translate*) with **`-d`** (*delete*) removes all spaces and newlines → one clean **64-character hex string**!
+- **Lines 35–38:** Exact same logic for `ORCH_TOKEN` (the shared secret between Dev 3's `backend` and Dev 2's `orchestrator`).
+
+---
+
+#### Lines 40–54: Store Secrets in 3 Isolated Drawers (AND Answering Your `$VAR` vs `${VAR:-}` Question!)
+```sh
+vault kv put secret/auth \
+  JWT_SECRET="$JWT_SECRET" \
+  DATABASE_URL="$DATABASE_URL" \
+  ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}" \
+  GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" \
+  GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
+  GOOGLE_REDIRECT_URI="${GOOGLE_REDIRECT_URI:-}" >/dev/null
+
+vault kv put secret/backend \
+  DATABASE_URL="$DATABASE_URL" \
+  ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" >/dev/null
+
+vault kv put secret/orchestrator \
+  ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" >/dev/null
+```
+
+> ### EXACT ANSWER TO YOUR QUESTION: Why `DATABASE_URL="$DATABASE_URL"` vs `ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}"`?!
+>
+> Look back at **Line 2 (`set -eu`)**! Remember **`-u`** crashes the script if ANY variable is unset!
+> - **1. `DATABASE_URL="$DATABASE_URL"` (NO `:-`):**
+>   - `DATABASE_URL` comes from `docker-compose.yml` (`vault-init.environment:`).
+>   - `auth` and `backend` **CANNOT function without a PostgreSQL URL!**
+>   - So we write plain `"$DATABASE_URL"` with **NO fallback**: if `DATABASE_URL` is somehow missing, **`set -u` IMMEDIATELY CRASHES `vault-init`** so you catch the broken config right away instead of storing an empty `DATABASE_URL=""` in Vault!
+> - **2. `ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}"` (WITH `:-`):**
+>   - Syntax **`${VAR:-DEFAULT}`** is POSIX **Parameter Expansion with Default**:
+>     - If `VAR` is set and non-empty → use its value (e.g. `"admin@syncspace.local"`).
+>     - If `VAR` is unset OR empty → substitute `DEFAULT` (here `""`, empty string!) **WITHOUT triggering a `set -u` crash!**
+>   - Why do `ADMIN_BOOTSTRAP_EMAIL` and `GOOGLE_CLIENT_*` use `:-`? Because they are **OPTIONAL**! On GitHub CI or a teammate's laptop without Google Cloud keys, those env vars might be unset — `${VAR:-}` safely writes `""` into Vault instead of crashing `vault-init`!
+> - **3. What does `\` at the end of lines 40–45 mean?**
+>   - Backslash `\` immediately followed by Enter = **line continuation** (tells `/bin/sh`: *"keep reading the next line as part of this exact same `vault kv put` command!"*).
+>   - **WATCH OUT:** NEVER put a trailing `\` on the **LAST** line of a command! Put `>/dev/null` on the last line with NO `\` after it!
+> - **4. What does `KEY="VALUE"` do inside `vault kv put`?**
+>   - Left of `=` is the **key name stored inside Vault** (e.g. `ORCHESTRATOR_API_TOKEN`).
+>   - Right of `=` is the **shell variable's value** (e.g. `"$ORCH_TOKEN"`).
+>   - `>/dev/null` hides Vault's confirmation table (version number/timestamp).
+
+---
+
+#### Lines 55–73: Per-Service Read-Only Policy & Private Token Creation
+```sh
+for svc in auth backend orchestrator; do
+  vault policy write "$svc" - >/dev/null <<EOF
+path "secret/data/${svc}" {
+  capabilities = ["read"]
+}
+EOF
+
+  token_file="/vault/tokens/${svc}/token"
+  if [ -s "$token_file" ]; then
+    vault token revoke "$(cat "$token_file")" >/dev/null 2>&1 || true
+  fi
+
+  umask 077
+  vault token create -policy="$svc" -orphan -period=768h -display-name="$svc" -field=token > "$token_file"
+  chown 1000:1000 "$token_file"
+  chmod 0400 "$token_file"
+done
+
+echo "vault-init: done!"
+```
+- **Line 55: `for svc in auth backend orchestrator; do`**:
+  - Runs the loop body **3 times**: first with `svc="auth"`, then `svc="backend"`, then `svc="orchestrator"`.
+- **Line 56: `vault policy write "$svc" - >/dev/null <<EOF`**:
+  - **`vault policy write "$svc"`**: Saves an access-control policy named `auth` (then `backend`, then `orchestrator`) inside Vault.
+  - **`-`** (dash): Means **"read the policy text from stdin"** instead of from a file on disk!
+  - **`<<EOF ... EOF`** (*Here-Document / Heredoc*): Feeds every line between `<<EOF` and the closing `EOF` (which MUST start at column 0 with zero leading spaces!) straight into stdin!
+- **Lines 57–59: `path "secret/data/${svc}" { capabilities = ["read"] }`**:
+  - `${svc}` expands to `auth` / `backend` / `orchestrator` (braces `{}` cleanly separate the variable name from surrounding text).
+  - **Why `/data/` in the middle?** KV v2 splits every drawer into 2 subpaths: `secret/data/<svc>` (the actual secret values) and `secret/metadata/<svc>` (version history/deletion). Policies & HTTP requests MUST include `/data/`!
+  - **`capabilities = ["read"]`**: Read-ONLY! Cannot `create`, `update`, `delete`, or `list`!
+- **Line 62: `token_file="/vault/tokens/${svc}/token"`**:
+  - In `docker-compose.yml`, `vault-init` mounts 3 **separate** Docker volumes:
+    - `vault_token_auth` → `/vault/tokens/auth`
+    - `vault_token_backend` → `/vault/tokens/backend`
+    - `vault_token_orchestrator` → `/vault/tokens/orchestrator`
+  - Later, `syncspace-auth` mounts ONLY `vault_token_auth` at `/run/vault:ro` — so `syncspace-auth` sees its token at `/run/vault/token` and literally CANNOT see `backend`'s or `orchestrator`'s tokens!
+- **Lines 63–65: `if [ -s "$token_file" ]; then vault token revoke "$(cat "$token_file")" >/dev/null 2>&1 || true; fi`**:
+  - **`[ -s "$token_file" ]`**: True if the file **exists AND size > 0 bytes** (meaning a previous `make up` already created a token).
+  - **`$(cat "$token_file")`**: Reads the old token string out of the file.
+  - **`vault token revoke ...`**: Cancels the old token inside Vault so old tokens never pile up or stay valid forever! (`|| true` ignores errors if the old token already expired.)
+- **Line 67: `umask 077`**: Ensures the new token file is created private (`0600`) before `chmod` even runs (zero race-condition window where others could read it!).
+- **Line 68: `vault token create -policy="$svc" -orphan -period=768h -display-name="$svc" -field=token > "$token_file"`**:
+  - **`vault token create`**: Asks Vault to mint a brand-new authentication token (`hvs.CAES...`).
+  - **`-policy="$svc"`**: Attaches ONLY policy `auth` (or `backend` or `orchestrator`) — Least Privilege!
+  - **`-orphan`**: Makes this token standalone (NOT a child of `ROOT_TOKEN`), so revoking `ROOT_TOKEN` would never kill running services!
+  - **`-period=768h`**: Periodic renewable token lasting 768 hours (32 days).
+  - **`-display-name="$svc"`**: Labels this token `"auth"` / `"backend"` / `"orchestrator"` inside **`/vault/logs/audit.log`** so the security camera names *which* service made every request!
+  - **`-field=token`** *(NO SPACE between `-` and `field`!)*: Outputs ONLY the raw token string (no ASCII table!).
+  - **`> "$token_file"`**: Writes that token directly into the service's private volume file.
+- **Line 69: `chown 1000:1000 "$token_file"`**:
+  - Changes file owner & group to **UID `1000` / GID `1000`** — because your `services/auth/Dockerfile` runs as non-root **`USER node`** (whose UID inside `node:22-alpine` is `1000`!). Without this, `root`-owned `0400` would give `USER node` `EACCES: permission denied`!
+- **Line 70: `chmod 0400 "$token_file"`**:
+  - **`0400`** (`-r--------`): Owner (`node`, UID 1000) can ONLY **read (`4`)** — nobody can write, execute, or read as another user! (Plus `docker-compose.yml` also mounts the volume `:ro` read-only!)
+- **Line 71: `done`** — Ends the `for` loop.
+- **Line 73: `echo "vault-init: done!"`** — Logs success, and `vault-init` exits with code `0` (`restart: "no"`), releasing `depends_on: condition: service_completed_successfully` so `auth`, `backend`, and `orchestrator` now start!
+
+---
+
+## ACT 4 — FILE #3: `services/vault/load-secrets.mjs` (EVERY SINGLE LINE & OPERATOR DISSECTED!)
+
+Here is the **complete, bug-free** 32-line `services/vault/load-secrets.mjs`, followed by **every single line and JavaScript token explained**:
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -307,10 +452,8 @@ const secretPath = process.env.VAULT_SECRET_PATH;
 const tokenFile = process.env.VAULT_TOKEN_FILE ?? '/run/vault/token';
 const [cmd, ...args] = process.argv.slice(2);
 
-// 1. Read this service's private read-only Vault keycard from /run/vault/token
 const token = readFileSync(tokenFile, 'utf8').trim();
 
-// 2. Ask Vault's HTTP API for ONLY this service's secrets
 const response = await fetch(`${addr}/v1/${secretPath}`, {
   headers: { 'X-Vault-Token': token },
 });
@@ -325,7 +468,6 @@ const secrets = body.data.data;
 
 console.log(`[vault] loaded ${Object.keys(secrets).length} secrets from ${secretPath}`);
 
-// 3. Start the real app with secrets ONLY in its RAM env (fork + execve!)
 const child = spawn(cmd, args, {
   stdio: 'inherit',
   env: { ...process.env, ...secrets },
@@ -336,91 +478,127 @@ process.on('SIGINT', () => child.kill('SIGINT'));
 child.on('exit', (code) => process.exit(code ?? 1));
 ```
 
-### Line-by-Line Explanation:
-- **Lines 4–7:** Reads config from Docker env + splits `process.argv.slice(2)` (Docker runs `node /vault/load-secrets.mjs node src/server.js`, so `cmd = "node"`, `args = ["src/server.js"]`).
-- **Line 10:** Reads `/run/vault/token` (`chmod 0400`, mounted `:ro`).
-- **Lines 13–23:** Calls `GET http://vault:8200/v1/secret/data/auth` with header `X-Vault-Token`. Why **`body.data.data`** (`.data` twice)? Outer `.data` = Vault HTTP response wrapper; inner `.data` = KV v2's actual key-value object!
-- **Line 25:** Prints **ONLY the count** (`loaded 6 secrets`), NEVER any secret value!
-- **Lines 28–35:** Spawns `node src/server.js` sharing stdout/stderr (`stdio: 'inherit'`), passing `{ ...process.env, ...secrets }` in RAM ONLY, forwarding `SIGTERM`/`SIGINT` so Fastify's graceful shutdown (`fastify.close()` + `db.close()`) still works!
+### WORD-BY-WORD DISSECTION OF EVERY SINGLE LINE IN `services/vault/load-secrets.mjs`
 
-Verify JS syntax:
-```bash
-node --check services/vault/load-secrets.mjs
+*(Why `.mjs` extension instead of `.js`? Because `services/vault/` has NO `package.json` with `"type": "module"`, and `.mjs` tells Node 22: **"Treat this file as an ES Module (`import` + top-level `await`) automatically!"**)*
+
+- **Line 1: `import { readFileSync } from 'node:fs';`**
+  - Imports Node's built-in synchronous file-reading function (`readFileSync`) from the core filesystem module (`node:fs`). Zero npm packages!
+- **Line 2: `import { spawn } from 'node:child_process';`**
+  - Imports Node's built-in process spawner (`spawn`) — under the hood on Linux, this calls **`fork()` + `execve()`** just like your 42 `minishell`!
+- **Line 4: `const addr = process.env.VAULT_ADDR ?? 'http://vault:8200';`**
+  - `process.env.VAULT_ADDR` = reads `VAULT_ADDR` from Docker's container environment.
+  - **`??`** (*nullish coalescing operator*): If the left side is `undefined` or `null`, use the default `'http://vault:8200'` on the right!
+- **Line 5: `const secretPath = process.env.VAULT_SECRET_PATH;`**
+  - Comes from `docker-compose.yml` (`VAULT_SECRET_PATH: secret/data/auth` for `auth`, `secret/data/backend` for `backend`, `secret/data/orchestrator` for `orchestrator`).
+- **Line 6: `const tokenFile = process.env.VAULT_TOKEN_FILE ?? '/run/vault/token';`**
+  - Path to this container's read-only keycard file (set in `docker-compose.yml` to `/run/vault/token`).
+- **Line 7: `const [cmd, ...args] = process.argv.slice(2);`**
+  - Look at `docker-compose.yml` for `auth`:
+    - `entrypoint: ["node", "/vault/load-secrets.mjs"]`
+    - `command: ["node", "src/server.js"]`
+  - Docker glues them together into **`process.argv`** (identical to C's `char **argv`!):
+    - `argv[0]` = `"/usr/local/bin/node"`
+    - `argv[1]` = `"/vault/load-secrets.mjs"`
+    - `argv[2]` = `"node"`
+    - `argv[3]` = `"src/server.js"`
+  - **`.slice(2)`** chops off indices `0` and `1` → leaves `["node", "src/server.js"]`.
+  - **`const [cmd, ...args]`** (*array destructuring + rest operator `...`*):
+    - `cmd` gets the 1st item → `"node"`.
+    - `args` gets ALL remaining items as an array → `["src/server.js"]`!
+- **Line 9: `const token = readFileSync(tokenFile, 'utf8').trim();`**
+  - Opens `/run/vault/token`, reads the entire file as a `'utf8'` string, and `.trim()` strips the trailing `\n` newline that shell `>` wrote!
+- **Lines 11–13: `const response = await fetch(`${addr}/v1/${secretPath}`, { headers: { 'X-Vault-Token': token } });`**
+  - Built-in Node 22 `fetch()` sends an HTTP `GET` to **`http://vault:8200/v1/secret/data/auth`**. (Every Vault HTTP API route begins with `/v1/`.)
+  - `headers: { 'X-Vault-Token': token }` attaches our keycard so Vault checks policy `auth`.
+  - Top-level `await` (legal in `.mjs`!) pauses until Vault replies.
+- **Lines 15–18: `if (!response.ok) { console.error(...); process.exit(1); }`**
+  - `response.ok` is `true` ONLY for HTTP `200–299`. If Vault returned `403` (denied) or `503` (sealed), prints ONLY the HTTP status code (never the token!) to stderr and exits with code **`1`** (telling Docker the container failed so `restart: unless-stopped` retries!).
+- **Lines 20–21: `const body = await response.json(); const secrets = body.data.data;`**
+  - Parses Vault's JSON response. Why **`.data.data` twice**? Because KV v2 returns:
+    ```json
+    {
+      "data": {
+        "data": { "JWT_SECRET": "...", "DATABASE_URL": "..." },
+        "metadata": { "version": 1 }
+      }
+    }
+    ```
+    Outer `.data` = Vault response envelope; inner `.data` = your actual key-value secret object!
+- **Line 23: `console.log(`[vault] loaded ${Object.keys(secrets).length} secrets from ${secretPath}`);`**
+  - `Object.keys(secrets)` returns an array of ONLY the key names (e.g. `['JWT_SECRET', 'DATABASE_URL', ...]`), and `.length` prints **ONLY the count (`6`)** — **NEVER printing secret values to logs!**
+- **Lines 25–28: `const child = spawn(cmd, args, { stdio: 'inherit', env: { ...process.env, ...secrets } });`**
+  - Launches **`node src/server.js`** as a child process!
+  - **`stdio: 'inherit'`**: Connects child's stdin/stdout/stderr directly to PID 1's streams so your Fastify logs appear normally in `docker compose logs auth`!
+  - **`env: { ...process.env, ...secrets }`** (*object spread `...`*): Builds a brand-new `envp` object in **RAM ONLY** combining Docker's safe env vars (`PORT`, `NODE_ENV`, `COOKIE_PATH`) + Vault's decrypted secrets (`JWT_SECRET`, `DATABASE_URL`, `GOOGLE_CLIENT_SECRET`)!
+  - **Result:** BOTH `docker inspect syncspace-auth` AND `docker compose exec auth env` print **ZERO SECRETS**, while `services/auth/src/config.js` STILL reads `process.env.JWT_SECRET` 100% unchanged!
+- **Line 30: `process.on('SIGTERM', () => child.kill('SIGTERM'));`**
+  - When you run `docker compose down`, Docker sends `SIGTERM` to PID 1 (`load-secrets.mjs`). This forwards `SIGTERM` down to `child` (`src/server.js`) so your graceful shutdown (`fastify.close()` + `db.close()`) runs cleanly!
+- **Line 31: `process.on('SIGINT', () => child.kill('SIGINT'));`**
+  - Same for `Ctrl+C` (`SIGINT`)! *(NOT `'I'`! Must be exact POSIX signal name `'SIGINT'`!)*
+- **Line 32: `child.on('exit', (code) => process.exit(code ?? 1));`**
+  - When `src/server.js` exits (e.g. `0` on clean stop, `1` on fatal crash), PID 1 exits with that exact same `code` (or `1` if killed by a signal where `code` is `null`, handled by `code ?? 1`!).
+
+```mermaid
+flowchart TB
+    DOCKER["Docker Container Base Env\n(ONLY PORT, NODE_ENV, VAULT_SECRET_PATH, COOKIE_PATH)\n<- docker inspect reads THIS! (ZERO SECRETS!)"]
+    DOCKER --> PID1["PID 1: node /vault/load-secrets.mjs\nReads /run/vault/token -> GET /v1/secret/data/auth"]
+    DOCKER --> EXEC["docker compose exec auth env\nBranches off Container Base Env — NOT Child PID!\n-> ALSO PRINTS ZERO SECRETS!!"]
+    PID1 -- "spawn('node', ['src/server.js'],\n{ env: { ...process.env, ...secrets } })\n(42 minishell fork() + execve()!)" --> CHILD["Child PID: node src/server.js\nONLY THIS PROCESS HAS JWT_SECRET IN RAM!"]
 ```
 
 ---
 
-## ACT 5 — Every Vault Line in `docker-compose.yml` Explained (+ Local Test Wiring)
+## ACT 5 — Update Local `docker-compose.yml` & Validate Syntax!
 
-Here is every single Vault piece in **`docker-compose.yml`** so you can explain it line-by-line too:
+1. **Syntax check BOTH scripts right now:**
+   ```bash
+   chmod +x services/vault/init.sh
+   sh -n services/vault/init.sh
+   node --check services/vault/load-secrets.mjs
+   ```
+   *(Zero output + exit code `0` = 100% valid!)*
 
-| Section in `docker-compose.yml` | What It Does |
-| :--- | :--- |
-| **`networks.vault: { internal: true }`** | Private Docker network with **NO host port** and **NO internet** — browsers and your laptop CANNOT reach Vault! |
-| **`volumes: vault_data, vault_init, vault_logs, vault_token_*`** | Encrypted safe files, init keys (ONLY `vault-init`), audit log, and **3 separate token volumes** so `backend` cannot even see `auth`'s token file! |
-| **`vault`: `cap_add: [IPC_LOCK]`** | Lets Vault call Linux `mlock()` to pin RAM pages so the OS kernel **NEVER** swaps Vault's unsealed Master Key to disk! |
-| **`vault`: `healthcheck: ["CMD", "vault", "status"]`** | Turns **HEALTHY** (`exit 0`) ONLY after Vault is unsealed! |
-| **`vault-init`: `restart: "no"`** | Runs ONCE on `make up`, unlocks Vault, writes secrets/tokens, then **exits** so zero running containers hold the Root Token! |
-| **`auth`: `depends_on: vault-init: service_completed_successfully`** | Docker waits until `vault-init` finishes before booting `syncspace-auth`! |
-| **`auth`: `entrypoint: ["node", "/vault/load-secrets.mjs"]` + `command: ["node", "src/server.js"]`** | Runs your 35-line courier as PID 1, which pulls `secret/data/auth` and spawns `node src/server.js`! |
-
-### Update Local `docker-compose.yml` to Test Your New `services/vault/` Right Now:
-1. Swap **`./infra/vault/`** → **`./services/vault/`** on the 6 volume mount lines (`vault`, `vault-init`, `backend-migrate`, `backend`, `auth`, `orchestrator`).
-2. Add your 3 Google OAuth lines under **`vault-init.environment:`** (right under `ADMIN_BOOTSTRAP_EMAIL`):
-   ```yaml
+2. **In local `docker-compose.yml`** (for testing on your `auth` branch):
+   - Replace **`./infra/vault/`** → **`./services/vault/`** on the 6 mount lines (`vault`, `vault-init`, `backend-migrate`, `backend`, `auth`, `orchestrator`).
+   - Add your 3 Google OAuth env vars under **`vault-init.environment:`** (right under `ADMIN_BOOTSTRAP_EMAIL`):
+     ```yaml
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://localhost:${HTTPS_PORT:-8443}/api/auth/google/callback}
-   ```
-   *(Remember: before merging to `develop`, ask Dev 5 whether he wants those `.yml` swaps inside your PR or if he prefers applying them himself right after you merge `services/vault/`!)*
+     ```
+   - *(Before merging to `develop`, coordinate with Dev 5 about swapping those 6 lines in `docker-compose.yml` and removing `infra/vault/`!)*
 
 ---
 
-## ACT 6 — 7 Slow Live Labs (Watch EVERY Concept Happen With Your Own Eyes!)
+## ACT 6 — 7 Slow Live Labs (Prove Every Single Line Works!)
 
-### Lab 1 — Boot ONLY Vault + Postgres + Auth + Backend & Read the Story in Logs!
+### Lab 1 — Boot ONLY Vault + Postgres + Auth + Backend & Check Logs
 ```bash
 docker compose up -d --build --force-recreate vault vault-init postgres auth backend
 docker compose logs vault-init
 docker compose logs auth
 ```
-**What you will see:**
-- `vault-init`: `initialized Vault` (1st run) → `unsealed Vault` → `vault-init: done!`
-- `auth`: **`[vault] loaded 6 secrets from secret/data/auth`** → **`Server listening at http://0.0.0.0:4000`**!
+**Expected:** `vault-init: done!` and `[vault] loaded 6 secrets from secret/data/auth` + `Server listening at http://0.0.0.0:4000`!
 
----
-
-### Lab 2 — Peek Inside the Encrypted Safe & Prove Your Laptop Is Blocked!
+### Lab 2 — Peek Inside Encrypted `/vault/file` & Prove Host Is Blocked
 ```bash
-# 2a. Check Vault live status (Storage Type: file, Initialized: true, Sealed: false)
 docker compose exec vault vault status
-
-# 2b. Peek at raw encrypted bytes on disk (unreadable AES-256-GCM ciphertext!)
 docker compose exec vault sh -c 'ls -la /vault/file && head -c 160 /vault/file/core/master; echo'
-
-# 2c. Prove your host laptop CANNOT reach Vault directly -> Connection refused!
 curl -v http://localhost:8200/v1/sys/health
 ```
+**Expected:** `Storage Type: file`, `Sealed: false`, unreadable AES-256-GCM ciphertext on disk, and `Connection refused` from your laptop!
 
----
-
-### Lab 3 — THE `minishell` DOUBLE PROOF (`docker inspect` AND `docker exec env` BOTH Show ZERO Secrets!)
+### Lab 3 — Your `minishell` Double Proof (`docker inspect` AND `docker exec env` = ZERO Secrets!)
 ```bash
-# 3a. Check Docker's container metadata -> ZERO JWT_SECRET, ZERO DATABASE_URL, ZERO GOOGLE_CLIENT_SECRET!
 docker inspect syncspace-auth --format '{{json .Config.Env}}' | tr ',' '\n'
-
-# 3b. YOUR GENIUS QUESTION TESTED LIVE: docker exec env -> ALSO ZERO SECRETS!
 docker compose exec auth env
-
-# 3c. See BOTH processes (PID 1 load-secrets.mjs -> Child node src/server.js) + 0400 keycard!
 docker compose exec auth ps -o pid,ppid,user,args
 docker compose exec auth ls -la /run/vault/token
 ```
-**Look at what you just proved:** ONLY the child process `node src/server.js` holds `JWT_SECRET` in its private RAM!
+**Expected:** ZERO `JWT_SECRET` in BOTH `docker inspect` AND `docker exec env`, PID 1 (`load-secrets.mjs`) -> Child PID (`node src/server.js`), and `-r-------- node node /run/vault/token`!
 
----
-
-### Lab 4 — Flash `auth`'s Keycard Manually & See Your 6 Secret Key Names (`HTTP 200`)!
+### Lab 4 — Pull `auth`'s 6 Secret Key Names Live (`HTTP 200`)
 ```bash
 docker compose exec auth node -e '
   import("node:fs").then(async ({ readFileSync }) => {
@@ -434,13 +612,10 @@ docker compose exec auth node -e '
   });
 '
 ```
-**Expected:** `HTTP STATUS: 200` and `SECRET KEYS: [ 'ADMIN_BOOTSTRAP_EMAIL', 'DATABASE_URL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI', 'JWT_SECRET' ]`!
 
----
-
-### Lab 5 — HACK LAB! Watch Vault Crush a Compromised `backend` (`403 Permission Denied`!)
+### Lab 5 — HACK LAB! `backend` Tries to Steal `JWT_SECRET` (`403`!) & `auth` Tries to Overwrite (`403`!)
 ```bash
-# 5a. Pretend hacked backend tries to steal auth's JWT_SECRET -> MUST print 403!
+# 5a. Hacked backend tries to steal auth's JWT_SECRET -> MUST print HTTP 403!
 docker compose exec backend node -e '
   import("node:fs").then(async ({ readFileSync }) => {
     const token = readFileSync("/run/vault/token", "utf8").trim();
@@ -452,7 +627,7 @@ docker compose exec backend node -e '
   });
 '
 
-# 5b. Pretend hacked auth tries to OVERWRITE its own JWT_SECRET -> MUST ALSO print 403 (read-only policy!)
+# 5b. Hacked auth tries to overwrite its own secret -> MUST print HTTP 403 (read-only policy!)
 docker compose exec auth node -e '
   import("node:fs").then(async ({ readFileSync }) => {
     const token = readFileSync("/run/vault/token", "utf8").trim();
@@ -466,71 +641,51 @@ docker compose exec auth node -e '
   });
 '
 ```
-**Expected for BOTH:** **`HTTP: 403`** → `permission denied`! *(Run Lab 5a live in front of your 42 evaluator — instant jaw-drop!)*
 
----
-
-### Lab 6 — Open Vault's Security Camera (`/vault/logs/audit.log`) & Catch the Hacker!
+### Lab 6 — Open Vault's Security Camera (`/vault/logs/audit.log`)
 ```bash
 docker compose exec vault sh -c 'tail -n 4 /vault/logs/audit.log'
 ```
-**Look closely at the JSON printed:** You literally see `"display_name":"backend"`, `"path":"secret/data/auth"`, `"permission denied"`, AND every token/secret hashed with `"hmac-sha256:..."` so even the audit log NEVER leaks plaintext secrets!
+**Expected:** JSON showing `"display_name":"backend"`, `"path":"secret/data/auth"`, `"permission denied"`, and `"hmac-sha256:..."` hashed sensitive values!
 
----
-
-### Lab 7 — Watch Vault Lock Itself (Sealed!) on Restart & Unlock Automatically!
+### Lab 7 — Watch Vault Auto-Seal on Restart & Auto-Unseal!
 ```bash
-# Restart ONLY vault -> RAM wipes -> Master Key vanishes -> Sealed: true! (exit code 2 is normal!)
 docker compose restart vault
 docker compose exec vault vault status
+# -> Sealed: true (exit code 2 is normal!)
 
-# Run vault-init -> reads Unseal Key -> rebuilds Master Key in RAM -> Sealed: false!
 docker compose up -d vault-init
 docker compose exec vault vault status
+# -> Sealed: false (unlocked!)
 ```
 
 ---
 
-## ACT 7 — 2 Hacker Stories & 4 Honest Defense Trade-Offs (Sound Like a Senior Architect!)
-
-### Hacker Story #1 — Compromised `backend` Tries to Forge Global `ADMIN` JWTs
-A hacker exploits a bug inside `syncspace-backend` and wants `JWT_SECRET` to sign a fake `ADMIN` token. They steal `backend`'s `/run/vault/token` and call `GET http://vault:8200/v1/secret/data/auth`.
-- **Vault's 2 Responses:**
-  1. Returns **`403 Permission Denied`** (because `backend`'s policy ONLY permits `read` on `secret/data/backend`).
-  2. Writes a permanent forensic record in **`/vault/logs/audit.log`** catching `"display_name":"backend"` red-handed!
-
-### Hacker Story #2 — Stolen Hard Drive or Linux Swap Dump
-An attacker steals a backup of `vault_data` or dumps the host's Linux swap partition.
-- **Disk (`vault_data`):** Pure AES-256-GCM ciphertext — useless without the Unseal Key!
-- **Swap space:** Completely empty of Vault keys because **`cap_add: [IPC_LOCK]`** pinned Vault's RAM via Linux **`mlock()`**!
-
-### FOG-BUSTER #4 — The 4 Honest Trade-Offs (Why We Built It This Way for 42 + Enterprise Upgrade!)
+## ACT 7 — 4 Honest Defense Trade-Offs (Sound Like a Senior Security Architect!)
 
 | # | Current SyncSpace Trade-Off | Why We Chose It for 42 (`make up`) | Exact Enterprise Production Upgrade |
 | :-: | :--- | :--- | :--- |
-| **1** | **1 Unseal Key (`-key-shares=1 -key-threshold=1`) saved in `vault_init` volume** | A 42 evaluator tests with one `make up` command (can't make 3 humans type 3 keys after every restart!). `vault_init` is mounted *only* by short-lived `vault-init`. | **Shamir 3-of-5 key shares** held by 3 separate engineers (or **AWS/GCP Cloud KMS Auto-Unseal**) + **revoke the Root Token** right after setup! |
-| **2** | **`tls_disable = true` on `vault:8200`** | Safe on a single-host `internal: true` Docker bridge with **zero host ports** and **zero internet routes**. | Enable **`tls_disable = false`** + **mTLS** certificates in multi-host Kubernetes/cloud deployments. |
-| **3** | **Boot-rotated static service tokens (`-period=768h`)** | Clean, 100 lines total, zero extra auth round-trip, isolated per-service `chmod 0400` volumes. | Use **Vault AppRole** (`role_id` + single-use `secret_id`) + **Dynamic Database Secrets Engine** (auto-rotating 1-hour PostgreSQL passwords!). |
-| **4** | **`DATABASE_URL` & `GOOGLE_CLIENT_SECRET` seeded from `.env` by `vault-init`** | Postgres needs its initial password on first boot, and Google keys come from Google Cloud Console. Once `vault-init` copies them into encrypted Vault, `syncspace-auth` reads them ONLY from Vault into RAM! | Seed secrets directly into Vault via CI/CD or operator CLI without ever touching a `.env` file on the server. |
+| **1** | **1 Unseal Key (`-key-shares=1 -key-threshold=1`) in `vault_init` volume** | 42 evaluation runs with 1 `make up` command without 3 humans typing keys manually. `vault_init` is mounted *only* by short-lived `vault-init`. | **Shamir 3-of-5 key shares** held by 3 engineers (or **AWS/GCP Cloud KMS Auto-Unseal**) + **revoke Root Token** right after setup! |
+| **2** | **`tls_disable = true` on `vault:8200`** | Safe on a single-host `internal: true` Docker bridge with **zero host ports** and **zero internet routes**. | Enable **`tls_disable = false`** + **mTLS** in multi-host Kubernetes/cloud networks. |
+| **3** | **Boot-rotated static service tokens (`-period=768h`)** | Clean, 100 lines total, isolated per-service `chmod 0400` volumes. | **Vault AppRole** (`role_id` + single-use `secret_id`) + **Dynamic Database Secrets Engine** (auto-rotating 1-hour PostgreSQL passwords!). |
+| **4** | **`DATABASE_URL` & Google keys seeded from `.env` by `vault-init`** | Postgres needs its initial password on 1st boot; `auth` itself still reads them ONLY from Vault into RAM! | Seed directly into Vault via CI/CD or operator CLI without `.env` on the server. |
 
 ---
 
-## ACT 8 — Final Task 6 Defense Check (4 Short Questions — Answer Right Below After Labs 1–7!)
+## ACT 8 — Final Task 6 Defense Check (4 Short Questions — Answer Right Below!)
 
-*(Answer briefly in your own words right below once you built `services/vault/` and ran Labs 1–7!)*
-
-1. **Sealed vs Unsealed:** In **Lab 7**, right after you ran `docker compose restart vault`, why did `vault status` show `Sealed: true` even though `vault_data` was still on disk?
+1. **Why `:-` vs no `:-`:** In `services/vault/init.sh`, why does `DATABASE_URL="$DATABASE_URL"` have NO `:-`, while `ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}"` HAS `:-`?
 
 answer:
 
-2. **Your `minishell` Double Proof:** In **Lab 3**, why did BOTH `docker inspect syncspace-auth` AND `docker compose exec auth env` show **ZERO** `JWT_SECRET`, yet your Auth service still booted and verified JWTs?
+2. **Sealed vs Unsealed:** In **Lab 7**, why did `docker compose restart vault` automatically flip Vault to `Sealed: true` even though `vault_data` was still on disk?
 
 answer:
 
-3. **Least Privilege & `/data/`:** In **Lab 5**, what happened when `backend` used its token to call `GET http://vault:8200/v1/secret/data/auth` (2 things Vault did!), and why does the URL have **`/data/`** in the middle?
+3. **Your `minishell` Double Proof:** In **Lab 3**, why did BOTH `docker inspect syncspace-auth` AND `docker compose exec auth env` show **ZERO** `JWT_SECRET`, yet `node src/server.js` still booted and signed JWTs?
 
 answer:
 
-4. **Honest Defense Trade-Off:** Pick **TWO** trade-offs from Act 7's table and explain in 1 sentence each why we chose them for 42's `make up` and how a real bank upgrades them!
+4. **Least Privilege & `/data/`:** In **Lab 5**, what **2 things** did Vault do when `backend` called `GET http://vault:8200/v1/secret/data/auth`, and why does the URL contain **`/data/`**?
 
 answer:

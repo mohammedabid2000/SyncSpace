@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 set -eu
 
 export VAULT_ADDR="http://vault:8200"
@@ -17,15 +17,15 @@ fi
 UNSEAL_KEY=$(grep '^Unseal Key 1:' "$KEYS_FILE" | awk '{print $4}')
 ROOT_TOKEN=$(grep '^Initial Root Token:' "$KEYS_FILE" | awk '{print $4}')
 
-if vault status -format=json 2>/dev/null | grep -q '"sealed": true'; true
+if vault status -format=json 2>/dev/null | grep -q '"sealed": true'; then
   vault operator unseal "$UNSEAL_KEY" >/dev/null
   echo "vault-init: unsealed Vault"
 fi
 
 export VAULT_TOKEN="$ROOT_TOKEN"
 
-vault secrets enable -path=secret kv-v2 >/dev/null 2>$1 || true
-vault aufit enable file file_path=/vault/logs/audit.log >/dev/null 2>&1 || true
+vault secrets enable -path=secret kv-v2 >/dev/null 2>&1 || true
+vault audit enable file file_path=/vault/logs/audit.log >/dev/null 2>&1 || true
 
 JWT_SECRET=$(vault kv get -field=JWT_SECRET secret/auth 2>/dev/null || true)
 if [ -z "$JWT_SECRET" ]; then
@@ -47,10 +47,10 @@ vault kv put secret/auth \
 
 vault kv put secret/backend \
   DATABASE_URL="$DATABASE_URL" \
-  ORCHESTRATOR_API_TOOKEN="$ORCH_TOOKEN" \
+  ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" > /dev/null
 
 vault kv put secret/orchestrator \
-  ORCHESTRATOR_API_TOOKEN="$ORCH_TOOKEN" \
+  ORCHESTRATOR_API_TOKEN="$ORCH_TOKEN" > /dev/null
 
 for svc in auth backend orchestrator; do
   vault policy write "$svc" - >/dev/null <<EOF
@@ -65,7 +65,7 @@ EOF
   fi
 
   umask 077
-  vault token create -policy="$svc" -orphan -period=768h -display-name="$svc" - field=token > "$token_file"
+  vault token create -policy="$svc" -orphan -period=768h -display-name="$svc" -field=token > "$token_file"
   chown 1000:1000 "$token_file"
   chmod 0400 "$token_file"
 done
