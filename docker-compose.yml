@@ -1,6 +1,18 @@
-# Default Makefile target starts frontend, nginx and PostgreSQL for local development.
+
+# Application logs: Docker sends every line a service writes to stdout or
+# stderr to Logstash (GELF over UDP; pipeline infra/elk/logstash/pipeline/app.conf).
+# The address is seen from the Docker daemon, hence the host port on Logstash.
+# `docker compose logs` keeps working: Docker also keeps a local copy.
+x-gelf-logging: &gelf-logging
+  driver: gelf
+  options:
+    gelf-address: "udp://127.0.0.1:12201"
+    # Sent with each line, so Logstash knows which service wrote it.
+    labels: com.docker.compose.service
 
 networks:
+  # No route in from the host and no route out to the internet; only the
+  # containers attached to it can reach Postgres.
   database:
     internal: true
     driver: bridge
@@ -8,19 +20,47 @@ networks:
     driver: bridge
   backend:
     driver: bridge
+  # Only the orchestrator and the Docker socket proxy; no route out.
+  docker-api:
+    internal: true
+    driver: bridge
+  # Neko containers started by the orchestrator join this network so nginx
+  # can reach them by name. Fixed name because the orchestrator uses it.
+  neko:
+    name: syncspace-neko
+    driver: bridge
+  # Vault and the services that read secrets from it; no route out, no host port.
+  vault:
+    internal: true
+    driver: bridge
+  # Redis and the backend only; no route out, no host port.
+  redis:
+    internal: true
+    driver: bridge
 
 volumes:
   postgres_data:
   vault_data:
+  # Unseal key and root token; mounted only by vault-init.
+  vault_init:
+  vault_logs:
+  # One token per service, each volume mounted only by its own service.
+  vault_token_auth:
+  vault_token_backend:
+  vault_token_orchestrator:
   elasticsearch_data:
+  # Nightly snapshots of the log indices (archive kept 90 days).
+  elasticsearch_snapshots:
   prometheus_data:
   grafana_data:
+  nginx_access_logs:
+  filebeat_data:
 
 services:
   # Keep the image's working ModSecurity/CRS configuration and templates.
   nginx:
     build: ./infra/nginx
-    # container_name: syncspace-nginx
+    container_name: syncspace-nginx
     restart: unless-stopped
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
@@ -31,17 +71,34 @@ services:
       SERVER_NAME: localhost
       NGINX_ALWAYS_TLS_REDIRECT: "on"
       MODSEC_RULE_ENGINE: "On"
+      # The CRS default has no PATCH or DELETE, which the REST API needs.
+      ALLOWED_METHODS: "GET HEAD POST OPTIONS PATCH DELETE"
+      # Audit only blocked or failed requests, as one JSON line each, next to
+      # the access log so Filebeat ships both. Parts A, H and Z keep the
+      # client, request line and matched rules. Headers (B) and bodies
+      # (I, J, E) are left out so tokens, cookies and passwords never reach
+      # the disk or Elasticsearch.
+      MODSEC_AUDIT_LOG: /var/log/syncspace/modsec_audit.json
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG_PARTS: AHZ
       SSL_CERT_FILE: /etc/nginx/conf/server.crt
       SSL_CERT_KEY_FILE: /etc/nginx/conf/server.key
       SSL_OCSP_STAPLING: "off"
     volumes:
       - ./infra/nginx/certs/server.crt:/etc/nginx/conf/server.crt:ro
       - ./infra/nginx/certs/server.key:/etc/nginx/conf/server.key:ro
+      - nginx_access_logs:/var/log/syncspace
     depends_on:
       frontend:
         condition: service_healthy
+      backend:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
     networks:
       - frontend
+      - backend
+      - neko
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--insecure", "https://localhost:8443/healthz"]
       interval: 10s
@@ -51,25 +108,24 @@ services:
 
   # ---------- POSTGRESQL ----------
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: syncspace-postgres
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-syncspace}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
     restart: unless-stopped
+    logging: *gelf-logging
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-syncspace}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in your environment file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in your environment file}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"
     networks:
       - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   # Optional metrics service; start alongside Prometheus when testing monitoring.
   postgres-exporter:
@@ -85,27 +141,96 @@ services:
         condition: service_healthy
     networks:
       - database
+      - backend
+
+  # ---------- REDIS ----------
+  # Pub/sub between backend instances, so a room event reaches sockets
+  # connected to any of them. Holds no data worth keeping, so no volume and
+  # no persistence.
+  redis:
+    image: redis:8-alpine
+    container_name: syncspace-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # ---------- VAULT ----------
+  # Server mode (infra/vault/config.hcl): secrets encrypted on disk. Starts
+  # sealed after every restart; vault-init (on `make up`) and vault-unseal
+  # (after any other restart) unseal it. Healthy once unsealed.
   vault:
-    image: hashicorp/vault:1.15
+    image: hashicorp/vault:1.21
     container_name: syncspace-vault
     restart: unless-stopped
+    logging: *gelf-logging
+    command: ["server"]
     cap_add:
       - IPC_LOCK
     environment:
-      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_TOKEN}
-      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
     volumes:
+      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
       - vault_data:/vault/file
+      - vault_logs:/vault/logs
     networks:
-      - backend
-    ports:
-      - "8200:8200"
+      - vault
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # One-shot job on every `make up`: initialize (first run), unseal, write the
+  # secrets and one read-only token per service (infra/vault/init.sh).
+  vault-init:
+    image: hashicorp/vault:1.21
+    restart: "no"
+    logging: *gelf-logging
+    entrypoint: ["/bin/sh", "/vault/init.sh"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+    volumes:
+      - ./infra/vault/init.sh:/vault/init.sh:ro
+      - vault_init:/vault/init
+      - vault_token_auth:/vault/tokens/auth
+      - vault_token_backend:/vault/tokens/backend
+      - vault_token_orchestrator:/vault/tokens/orchestrator
+    depends_on:
+      vault:
+        condition: service_started
+    networks:
+      - vault
+
+  # Vault seals itself whenever its container restarts (crash, docker restart,
+  # host reboot), but vault-init only runs on `make up`. This loop unseals it
+  # again within 5 s so the services recover on their own (infra/vault/unseal.sh).
+  vault-unseal:
+    image: hashicorp/vault:1.21
+    container_name: syncspace-vault-unseal
+    restart: unless-stopped
+    logging: *gelf-logging
+    entrypoint: ["/bin/sh", "/vault/unseal.sh"]
+    volumes:
+      - ./infra/vault/unseal.sh:/vault/unseal.sh:ro
+      - vault_init:/vault/init:ro
+    depends_on:
+      vault-init:
+        condition: service_completed_successfully
+    networks:
+      - vault
 
   # ---------- ELASTICSEARCH ----------
+  # The official image plus the snapshot directory (infra/elk/elasticsearch).
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    build: ./infra/elk/elasticsearch
     container_name: syncspace-elasticsearch
     restart: unless-stopped
     environment:
@@ -113,8 +238,11 @@ services:
       - xpack.security.enabled=true
       - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme_elastic_password}
       - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+      # Where snapshot repositories may live (logstash-init registers one).
+      - path.repo=/usr/share/elasticsearch/snapshots
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
+      - elasticsearch_snapshots:/usr/share/elasticsearch/snapshots
     networks:
       - backend
     healthcheck:
@@ -123,16 +251,77 @@ services:
       timeout: 10s
       retries: 5
 
+  # Prepare Elasticsearch for the logs: retention, nightly snapshots, the index
+  # templates and the writer account Logstash uses (infra/elk/logstash/init.cjs).
+  logstash-init:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    restart: "no"
+    entrypoint: ["/usr/share/kibana/node/bin/node", "/usr/local/bin/logstash-init.cjs"]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
+    volumes:
+      - ./infra/elk/logstash/init.cjs:/usr/local/bin/logstash-init.cjs:ro
+      - ./infra/elk/elasticsearch/ilm-policy.json:/usr/local/share/ilm-policy.json:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - backend
+
   # ---------- LOGSTASH ----------
   logstash:
     image: docker.elastic.co/logstash/logstash:8.11.0
     container_name: syncspace-logstash
     restart: unless-stopped
     volumes:
-      - ./infra/elk/logstash/pipeline:/usr/share/logstash/pipeline
-      - ./infra/elk/logstash/config:/usr/share/logstash/config
+      - ./infra/elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
+      # Two pipelines: gateway (Filebeat) and app (GELF from Docker).
+      - ./infra/elk/logstash/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
     environment:
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme_elastic_password}
+      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      PIPELINE_WORKERS: "1"
+      # The image enables X-Pack monitoring, which polls Elasticsearch without
+      # credentials and logs an error every 30 s. Not used here.
+      XPACK_MONITORING_ENABLED: "false"
+    # GELF input. The Docker daemon, not a container, sends the app logs, so
+    # it needs a host port; loopback only, nothing outside the machine.
+    ports:
+      - "127.0.0.1:12201:12201/udp"
+    depends_on:
+      logstash-init:
+        condition: service_completed_successfully
+    networks:
+      - backend
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.11.0
+    restart: unless-stopped
+    command: ["-e"]
+    volumes:
+      - ./infra/elk/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - nginx_access_logs:/var/log/syncspace:ro
+      - filebeat_data:/usr/share/filebeat/data
+    depends_on:
+      nginx:
+        condition: service_healthy
+      logstash:
+        condition: service_started
+    networks:
+      - backend
+
+  # Set the Kibana service credential in Elasticsearch before Kibana starts.
+  kibana-init:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    restart: "no"
+    entrypoint: ["/usr/share/kibana/node/bin/node", "/usr/local/bin/kibana-init.cjs"]
+    environment:
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+      KIBANA_PASSWORD: ${KIBANA_PASSWORD:-changeme_kibana_password}
+    volumes:
+      - ./infra/elk/kibana/init.cjs:/usr/local/bin/kibana-init.cjs:ro
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -148,11 +337,32 @@ services:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
       - ELASTICSEARCH_USERNAME=kibana_system
       - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:-changeme_kibana_password}
+      # No usage data sent to Elastic, and no banner asking about it.
+      - TELEMETRY_OPTIN=false
+      - TELEMETRY_ALLOWCHANGINGOPTINSTATUS=false
     ports:
-      - "5601:5601"
+      - "127.0.0.1:5601:5601"
     depends_on:
-      elasticsearch:
-        condition: service_healthy
+      kibana-init:
+        condition: service_completed_successfully
+    networks:
+      - backend
+
+  # One-shot job on every `make up`: once Kibana answers, import the SyncSpace
+  # data views, saved searches and dashboards (infra/elk/kibana/dashboards.ndjson).
+  kibana-dashboards:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    restart: "no"
+    entrypoint: ["/usr/share/kibana/node/bin/node", "--no-warnings", "/usr/local/bin/kibana-dashboards.cjs"]
+    environment:
+      KIBANA_URL: http://kibana:5601
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+    volumes:
+      - ./infra/elk/kibana/dashboards.cjs:/usr/local/bin/kibana-dashboards.cjs:ro
+      - ./infra/elk/kibana/dashboards.ndjson:/usr/local/share/kibana-dashboards.ndjson:ro
+    depends_on:
+      kibana:
+        condition: service_started
     networks:
       - backend
 
@@ -171,7 +381,7 @@ services:
     networks:
       - backend
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
 
   # ---------- GRAFANA ----------
   grafana:
@@ -184,11 +394,14 @@ services:
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./infra/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      # Data source and dashboard loader, read by Grafana at startup.
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      # The dashboard JSON files the loader points to.
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
     networks:
       - backend
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     depends_on:
       - prometheus
 
@@ -209,7 +422,7 @@ services:
 
   # ---------- CADVISOR ----------
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    image: ghcr.io/google/cadvisor:v0.61.1
     container_name: syncspace-cadvisor
     restart: unless-stopped
     volumes:
@@ -221,30 +434,124 @@ services:
       - backend
 
   # ---------- BACKEND ----------
-  backend:
-    build: ./services/backend
-    container_name: syncspace-backend
+  # One-off job: apply pending Prisma migrations, then exit 0. Uses the
+  # backend's build stage, which still has the Prisma CLI.
+  backend-migrate:
+    build:
+      context: ./services/backend
+      target: builder
+    restart: "no"
+    logging: *gelf-logging
+    # DATABASE_URL comes from Vault (secret/backend), loaded before the command.
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      VAULT_SECRET_PATH: secret/data/backend
+      VAULT_TOKEN_FILE: /run/vault/token
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
         condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+    networks:
+      - database
+      - vault
+
+  backend:
+    build: ./services/backend
+    container_name: syncspace-backend
+    # DATABASE_URL and ORCHESTRATOR_API_TOKEN come from Vault (secret/backend).
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["node", "dist/main.js"]
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_backend:/run/vault:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
+      vault-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/test"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
+    logging: *gelf-logging
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
-    ports:
-      - "${PORT:-3000}:3000"
+      VAULT_SECRET_PATH: secret/data/backend
+      VAULT_TOKEN_FILE: /run/vault/token
+      # Every request's bearer token is checked against the auth service.
+      AUTH_SERVICE_URL: http://auth:4000
+      # Room events are relayed between backend instances through Redis.
+      REDIS_URL: redis://redis:6379
     networks:
       - database
       - backend
+      - vault
+      - redis
+
+  # ---------- AUTH ----------
+  # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.
+  # No host port: nginx exposes only /api/auth/, so /internal/verify and the
+  # Swagger page at /docs are reachable only from the backend network.
+  auth:
+    build: ./services/auth
+    container_name: syncspace-auth
+    # JWT_SECRET, DATABASE_URL and ADMIN_BOOTSTRAP_EMAIL come from Vault
+    # (secret/auth). The JWT secret is generated there on the first start.
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["node", "src/server.js"]
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_auth:/run/vault:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *gelf-logging
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      VAULT_SECRET_PATH: secret/data/auth
+      VAULT_TOKEN_FILE: /run/vault/token
+      CORS_ORIGIN: https://localhost:${HTTPS_PORT:-8443}
+      # Send the refresh cookie only to the auth routes. NODE_ENV=production
+      # already marks it Secure, which works because the site is HTTPS-only.
+      COOKIE_PATH: /api/auth
+    networks:
+      - database
+      - backend
+      - vault
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   # Production Vite build served by the frontend's own Nginx on port 3000.
   frontend:
-    build: ./services/frontend
+    build:
+      context: ./services/frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_REALTIME_URL: ${VITE_REALTIME_URL:-/ws}
     container_name: syncspace-frontend
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3001}:3000"
+    logging: *gelf-logging
     networks:
       - frontend
     healthcheck:
@@ -254,40 +561,58 @@ services:
       retries: 5
       start_period: 10s
 
-  # ---------- AUTH MICROSERVICE ----------
-  auth:
-    build: ./services/auth
-    container_name: syncspace-auth
-    depends_on:
-      postgres:
-        condition: service_healthy
+  # Only this proxy touches the Docker socket. It allows the container
+  # endpoints the orchestrator uses (ping, list, create, start, stop, remove)
+  # and refuses images, volumes, networks, exec, swarm and system calls.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    container_name: syncspace-docker-socket-proxy
     restart: unless-stopped
     environment:
-      NODE_ENV: development
-      PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-syncspace}
-      JWT_SECRET: ${JWT_SECRET}
-      CORS_ORIGIN: http://localhost:8443
-    ports:
-      - "127.0.0.1:4000:4000"
+      CONTAINERS: 1
+      POST: 1
+      EXEC: 0
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      INFO: 0
+    volumes:
+      # Rootless Docker keeps its socket under /run/user/<uid>/; the Makefile
+      # sets DOCKER_SOCKET from the active Docker context.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
     networks:
-      - database
+      - docker-api
+
+  # Neko containers are created by this service through the socket proxy.
+  orchestrator:
+    build: ./services/orchestrator
+    container_name: syncspace-orchestrator
+    restart: unless-stopped
+    logging: *gelf-logging
+    # ORCHESTRATOR_API_TOKEN comes from Vault (secret/orchestrator).
+    entrypoint: ["node", "/vault/load-secrets.mjs"]
+    command: ["node", "dist/main.js"]
+    volumes:
+      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - vault_token_orchestrator:/run/vault:ro
+    environment:
+      PORT: 3100
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      VAULT_SECRET_PATH: secret/data/orchestrator
+      VAULT_TOKEN_FILE: /run/vault/token
+      NEKO_WEBRTC_NAT1TO1: ${NEKO_WEBRTC_NAT1TO1:-127.0.0.1}
+    depends_on:
+      docker-socket-proxy:
+        condition: service_started
+      vault-init:
+        condition: service_completed_successfully
+    networks:
       - backend
+      - docker-api
+      - vault
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3100/docker/health"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 15s
-
-
-  # ---------- ORCHESTRATOR (Uncomment when Hamza creates the folder) ----------
-  # orchestrator:
-  #   build: ./services/orchestrator
-  #   container_name: syncspace-orchestrator
-  #   restart: unless-stopped
-  #   env_file: .env
-  #   volumes:
-  #     - /var/run/docker.sock:/var/run/docker.sock
-  #   networks:
-  #     - backend

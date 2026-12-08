@@ -16,7 +16,7 @@ import Messages from './Pages/Messages.tsx'
 import DesignSystem from './Pages/DesignSystem.tsx'
 import OfflineBanner from './components/OfflineBanner.tsx'
 import ErrorBoundary from './app/ErrorBoundary.tsx'
-import AuthedLayout from './app/AuthedLayout.tsx'
+import { SocialProvider } from './social/SocialProvider.tsx'
 import { AuthProvider } from './auth/AuthProvider.tsx'
 import RequireAuth, { RedirectIfSignedIn } from './auth/RequireAuth.tsx'
 
@@ -47,13 +47,11 @@ createRoot(document.getElementById('root')!).render(
 
             {/* Everything behind the sign-in wall */}
             <Route element={<RequireAuth />}>
-              <Route element={<AuthedLayout />}>
-                <Route path="/home" element={<Home />} />
-                <Route path="/rooms" element={<Rooms />} />
-                <Route path="/room/:roomId" element={<Room />} />
-                <Route path="/friends" element={<Friends />} />
-                <Route path="/messages" element={<Messages />} />
-              </Route>
+              <Route path="/home" element={<Home />} />
+              <Route path="/rooms" element={<Rooms />} />
+              <Route path="/room/:roomId" element={<Room />} />
+              <Route path="/friends" element={<SocialProvider><Friends /></SocialProvider>} />
+              <Route path="/messages" element={<Messages />} />
             </Route>
 
             {/* "*" = any other URL → 404 page (keep it LAST) */}

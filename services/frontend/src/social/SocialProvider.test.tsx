@@ -1,67 +1,35 @@
-import { describe, expect, it } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SocialProvider } from "./SocialProvider";
 import { useSocial } from "./socialContext";
 
-// Unread counts drive a badge in the nav, so "what counts as unread" is worth
-// pinning: our own messages never do, and opening a thread clears it.
-
 function Probe() {
-  const { friends, requests, threads, unreadCount, markRead, sendMessage, setRelationship } = useSocial();
+  const { friends, requests, setRelationship } = useSocial();
   return (
     <div>
-      <p data-testid="friends">{friends.map((friend) => friend.name).join(",")}</p>
-      <p data-testid="requests">{requests.map((person) => person.name).join(",")}</p>
-      <p data-testid="unread-lina">{unreadCount("Lina")}</p>
-      <p data-testid="thread-lina">{(threads.Lina ?? []).length}</p>
-      <button type="button" onClick={() => markRead("Lina")}>read lina</button>
-      <button type="button" onClick={() => sendMessage("Lina", "on my way")}>message lina</button>
-      <button type="button" onClick={() => setRelationship("Nadia", "friend")}>accept nadia</button>
+      <p>Friends {friends.map((friend) => friend.name).join(",")}</p>
+      <p>Requests {requests.map((person) => person.name).join(",")}</p>
+      <button type="button" onClick={() => void setRelationship("nadia", "friend")}>Accept request</button>
     </div>
   );
 }
 
-const renderProbe = () =>
-  render(
-    <SocialProvider>
-      <Probe />
-    </SocialProvider>,
-  );
-
 describe("SocialProvider", () => {
-  it("splits relationships into friends and incoming requests", () => {
-    renderProbe();
-    expect(screen.getByTestId("friends").textContent).toBe("Lina,Adam,Sara,Omar");
-    expect(screen.getByTestId("requests").textContent).toBe("Nadia,Karim");
-  });
+  afterEach(() => vi.unstubAllGlobals());
 
-  it("counts the incoming messages a thread arrived with", () => {
-    renderProbe();
-    // Two of Lina's three fixture messages are incoming
-    expect(screen.getByTestId("unread-lina").textContent).toBe("2");
-  });
+  it("loads friends and requests and accepts using the server friendship ID", async () => {
+    const fetchStub = vi.fn()
+      .mockResolvedValueOnce(Response.json([{ friendshipId: "friend-1", user: { username: "lina" }, online: true }]))
+      .mockResolvedValueOnce(Response.json({ incoming: [{ id: "request-1", user: { username: "nadia" } }], outgoing: [] }))
+      .mockResolvedValueOnce(Response.json({ id: "request-1", status: "ACCEPTED" }));
+    vi.stubGlobal("fetch", fetchStub);
+    render(<SocialProvider><Probe /></SocialProvider>);
 
-  it("clears the count when the thread is opened", async () => {
-    renderProbe();
-    await act(() => userEvent.click(screen.getByText("read lina")));
-    expect(screen.getByTestId("unread-lina").textContent).toBe("0");
-  });
-
-  it("does not count our own messages as unread", async () => {
-    renderProbe();
-    await act(() => userEvent.click(screen.getByText("read lina")));
-    await act(() => userEvent.click(screen.getByText("message lina")));
-
-    expect(screen.getByTestId("thread-lina").textContent).toBe("4");
-    expect(screen.getByTestId("unread-lina").textContent).toBe("0");
-  });
-
-  it("moves an accepted request into the friends list", async () => {
-    renderProbe();
-    await act(() => userEvent.click(screen.getByText("accept nadia")));
-
-    expect(screen.getByTestId("friends").textContent).toContain("Nadia");
-    expect(screen.getByTestId("requests").textContent).toBe("Karim");
+    expect(await screen.findByText("Friends lina")).toBeInTheDocument();
+    expect(screen.getByText("Requests nadia")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Accept request"));
+    expect(await screen.findByText("Friends lina,nadia")).toBeInTheDocument();
+    expect(fetchStub).toHaveBeenLastCalledWith("/api/friends/request-1/accept", expect.objectContaining({ method: "PATCH" }));
   });
 });
