@@ -13,6 +13,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@m1k1o/neko": "3.2.0",
     "@tailwindcss/vite": "^4.3.3",
     "lucide-react": "^1.57.0",
     "react": "^19.2.8",

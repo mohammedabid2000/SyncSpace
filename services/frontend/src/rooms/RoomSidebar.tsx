@@ -6,9 +6,7 @@ import Badge from "../components/Badge";
 import IconButton from "../components/IconButton";
 import StatusDot from "../components/StatusDot";
 import { Tabs, TabPanel } from "../components/Tabs";
-import { findPerson } from "../data/people";
 import { ROOM_ROLE_LABEL, formatTime } from "../data/types";
-import type { Participant, RoomRole } from "../data/types";
 import type { RoomChannel } from "../realtime/useRoomChannel";
 
 // Chat and people for a room. Both read from the live channel, so a message or a
@@ -18,12 +16,10 @@ const EMOJIS = ["😂", "😍", "😮", "😢", "😡", "👍", "👏", "🔥", 
 
 interface RoomSidebarProps {
   channel: RoomChannel;
-  /** The local user's name, to mark their own messages and hide self-actions. */
-  me: string;
 }
 
-export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
-  const { state, canGrant, typing } = channel;
+export default function RoomSidebar({ channel }: RoomSidebarProps) {
+  const { state, typing } = channel;
   const [tab, setTab] = useState("chat");
   const [newMessage, setNewMessage] = useState("");
   const [profile, setProfile] = useState<string | null>(null);
@@ -69,10 +65,7 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
   const participants = state.participants;
   const profilePerson = profile ? participants.find((person) => person.name === profile) : null;
 
-  /** Host and controllers hold control; the next role is the opposite of that. */
-  function nextRole(person: Participant): RoomRole {
-    return person.role === "controller" ? "spectator" : "controller";
-  }
+
 
   return (
     <>
@@ -93,7 +86,7 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
             <ul className="flex-1 space-y-4 overflow-y-auto p-4">
               {state.messages.map((message) => {
                 const author = participants.find((person) => person.name === message.author);
-                const photo = author?.photo ?? findPerson(message.author)?.photo;
+                const photo = author?.photo;
                 const failed = message.status === "failed";
                 return (
                   <li key={message.id} className="flex gap-3">
@@ -218,16 +211,6 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
                     </span>
                   </button>
 
-                  {/* The host grants and revokes control — nobody else sees this */}
-                  {canGrant && person.name !== me && person.role !== "host" && (
-                    <button
-                      type="button"
-                      onClick={() => channel.grantRole(person.name, nextRole(person))}
-                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-secondary underline-offset-4 transition-colors hover:bg-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      {person.role === "controller" ? "Revoke" : "Give control"}
-                    </button>
-                  )}
                 </li>
               ))}
             </ul>
@@ -247,18 +230,6 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
             </p>
             <StatusDot online={profilePerson.online} />
 
-            {canGrant && profilePerson.name !== me && profilePerson.role !== "host" && (
-              <button
-                type="button"
-                onClick={() => {
-                  channel.grantRole(profilePerson.name, nextRole(profilePerson));
-                  setProfile(null);
-                }}
-                className="mt-4 rounded-lg border border-border px-3 py-2 text-sm font-medium text-secondary transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {profilePerson.role === "controller" ? "Revoke control" : "Give control of the browser"}
-              </button>
-            )}
           </div>
         )}
       </PopUp>

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeAccessToken } from "../auth/session";
 import { createSocketTransport } from "./socketTransport";
 import type { Participant } from "../data/types";
 import type { TransportHandlers } from "./types";
@@ -38,7 +39,7 @@ describe("createSocketTransport", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    window.localStorage.clear();
+    writeAccessToken(null);
   });
 
   it("passes the access token as ?token= on the room URL", () => {
@@ -65,10 +66,7 @@ describe("createSocketTransport", () => {
   });
 
   it("uses the access token stored in the session by default", () => {
-    window.localStorage.setItem(
-      "syncspace.session",
-      JSON.stringify({ account: {}, accessToken: "stored.jwt" }),
-    );
+    writeAccessToken("stored.jwt");
     createSocketTransport("/ws")({ roomId: "r", me }, handlers());
 
     expect(new URL(FakeSocket.instances[0].url).searchParams.get("token")).toBe("stored.jwt");
