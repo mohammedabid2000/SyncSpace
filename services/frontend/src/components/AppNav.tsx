@@ -1,13 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Toast from "./Toast";
 import { NavLink, useNavigate } from "react-router";
 import { LogOut } from "lucide-react";
+import { hasUnreadRoomInvitations, roomInvitationsRead } from "../data/roomInvitations";
 import Logo from "./Logo";
 import { useAuth } from "../auth/authContext";
 
 function AppNav() {
   const navigate = useNavigate();
   const { signOut } = useAuth();
+  const [unreadInvitations, setUnreadInvitations] = useState(false);
+  useEffect(() => {
+    let request: AbortController | undefined;
+    const refresh = () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      void hasUnreadRoomInvitations(controller.signal).then(({ unread }) => {
+        if (!controller.signal.aborted) setUnreadInvitations(unread);
+      }).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 10_000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener(roomInvitationsRead, refresh);
+    return () => {
+      request?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener(roomInvitationsRead, refresh);
+    };
+  }, []);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
   async function handleSignOut() {
@@ -34,7 +57,17 @@ function AppNav() {
 
         <nav aria-label="Main navigation" className="flex items-center gap-3 sm:gap-6">
           <NavLink to="/home" end className={linkClass}>Home</NavLink>
-          <NavLink to="/rooms" className={linkClass}>Rooms</NavLink>
+          <NavLink to="/rooms" className={linkClass}>
+            <span className="relative">
+              Rooms
+              {unreadInvitations && (
+                <>
+                  <span className="absolute -end-2 -top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                  <span className="sr-only">, unread invitations</span>
+                </>
+              )}
+            </span>
+          </NavLink>
           <NavLink to="/friends" className={linkClass}>Friends</NavLink>
           <NavLink to="/messages" className={linkClass}>Messages</NavLink>
           <button

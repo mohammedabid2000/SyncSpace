@@ -1,6 +1,7 @@
 export type RoomRole = 'host' | 'controller' | 'spectator';
 
 export interface Participant {
+  userId?: string;
   name: string;
   photo?: string;
   online: boolean;
@@ -18,6 +19,8 @@ export interface ChatMessage {
 }
 
 export type RoomEvent =
+  | { kind: "room-closed" }
+  | { kind: "host-changed"; userId: string }
   /** Someone said something in the room chat. */
   | { kind: 'chat'; message: ChatMessage }
   /** A pointer moved, in stream coordinates (0..1). */

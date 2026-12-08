@@ -53,6 +53,7 @@ export interface Room {
   description?: string | null;
   peopleLimit?: number;
   participantCount: number;
+  maxMembers?: number | null;
   /** Epoch ms — rooms are listed newest first. */
   createdAt: number;
   /** What the virtual browser is showing, when it is running. */

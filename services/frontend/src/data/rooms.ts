@@ -6,6 +6,7 @@ interface ApiRoom {
   name: string;
   description: string | null;
   isPrivate: boolean;
+  maxMembers: number | null;
   createdAt: string;
   members?: {
     userId: string;
@@ -25,6 +26,7 @@ function toRoom(room: ApiRoom): Room {
     hostId: owner?.userId,
     hostName: owner?.user?.displayName || owner?.user?.username || "",
     participantCount: room._count?.members ?? 0,
+    maxMembers: room.maxMembers,
     createdAt: Date.parse(room.createdAt),
   };
 }
@@ -67,15 +69,31 @@ export async function createRoom(input: { name: string; visibility: RoomVisibili
   }));
 }
 
-export async function updateRoom(roomId: string, name: string) {
+export async function updateRoom(roomId: string, name: string, maxMembers: number | null) {
   return api<ApiRoom>(`/rooms/${encodeURIComponent(roomId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, maxMembers }),
   });
 }
 
-export function leaveRoom(roomId: string) {
-  return api(`/rooms/${encodeURIComponent(roomId)}/leave`, { method: "POST" });
+export function closeRoom(roomId: string) {
+  return api(`/rooms/${encodeURIComponent(roomId)}`, { method: "DELETE" });
+}
+
+export interface RoomViewer {
+  userId: string;
+  name: string;
+}
+
+export function listRoomViewers(roomId: string, signal: AbortSignal) {
+  return api<RoomViewer[]>(`/rooms/${encodeURIComponent(roomId)}/viewers`, { signal });
+}
+
+export function leaveRoom(roomId: string, successorUserId?: string) {
+  return api(`/rooms/${encodeURIComponent(roomId)}/leave`, {
+    method: "POST",
+    body: successorUserId ? JSON.stringify({ successorUserId }) : undefined,
+  });
 }
 
 export function getNekoConnection(roomId: string, signal: AbortSignal) {

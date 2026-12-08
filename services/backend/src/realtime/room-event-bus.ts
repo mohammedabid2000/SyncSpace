@@ -108,6 +108,25 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
       );
   }
 
+  async recordViewers(roomId: string, entries: string[]): Promise<void> {
+    if (!this.publisher || entries.length === 0) return;
+    const key = `syncspace:room-viewers:${roomId}`;
+    const now = Date.now();
+    const pipe = this.publisher.pipeline();
+    pipe.zremrangebyscore(key, '-inf', now);
+    for (const entry of entries) pipe.zadd(key, now + 30_000, entry);
+    pipe.expire(key, 60);
+    await pipe.exec();
+  }
+
+  async removeViewer(roomId: string, entry: string): Promise<void> {
+    await this.publisher?.zrem(`syncspace:room-viewers:${roomId}`, entry);
+  }
+
+  async readViewers(roomId: string): Promise<string[]> {
+    return await this.publisher?.zrangebyscore(`syncspace:room-viewers:${roomId}`, Date.now() + 1, '+inf') ?? [];
+  }
+
   /** Parses an incoming message and hands it to the handlers. Public for tests. */
   receive(raw: string): void {
     let envelope: Envelope;
