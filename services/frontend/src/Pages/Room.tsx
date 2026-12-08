@@ -1,23 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Check, Globe, Info, LogOut, Settings, Share, WifiOff } from "lucide-react";
+import { Check, Globe, LogOut, Settings, Share, WifiOff } from "lucide-react";
 import PopUp from "../components/PopUp";
 import Logo from "../components/Logo";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import IconButton from "../components/IconButton";
 import Toast from "../components/Toast";
-import Badge from "../components/Badge";
 import { LoadingStatus, Skeleton } from "../components/Skeleton";
 import { TextField } from "../components/TextField";
 import RoomSidebar from "../rooms/RoomSidebar";
-import VirtualBrowser from "../rooms/VirtualBrowser";
-import type { BrowserInput } from "../rooms/VirtualBrowser";
+import RoomBrowser from "../rooms/RoomBrowser";
 import { MAX_ROOM_NAME, roomNameLength, validRoomName } from "../rooms/roomName";
-import { getRoom, inviteLinkFor, updateRoom } from "../data/rooms";
-import { fixtureChat } from "../data/fixtures";
-import { ROOM_ROLE_LABEL } from "../data/types";
-import type { Account, Participant, Room as RoomRecord } from "../data/types";
+import { inviteLinkFor, leaveRoom, openRoom, updateRoom } from "../data/rooms";
+import { errorMessage } from "../api/client";
+import type { Account, ChatMessage, Participant, Room as RoomRecord } from "../data/types";
 import { useAccount } from "../auth/authContext";
 import { useRoomChannel } from "../realtime/useRoomChannel";
 
@@ -25,8 +22,6 @@ import { useRoomChannel } from "../realtime/useRoomChannel";
 //
 // The room is identified by the URL (/room/:roomId), so an invite link opens the
 // same room for everyone instead of whatever the last hardcoded name happened to be.
-
-const MAX_PEOPLE = 20;
 
 /**
  * Loads the room, then hands it to the body below.
@@ -42,21 +37,21 @@ export default function Room() {
   const account = useAccount();
 
   /** The loaded room, tagged with the id it was loaded for. */
-  const [loaded, setLoaded] = useState<{ roomId: string; room: RoomRecord | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ roomId: string; room: RoomRecord; messages: ChatMessage[] } | { roomId: string; error: string } | null>(null);
 
   useEffect(() => {
     let active = true;
-    getRoom(roomId)
+    openRoom(roomId, account.id ?? "")
       .then((result) => {
-        if (active) setLoaded({ roomId, room: result });
+        if (active) setLoaded({ roomId, ...result });
       })
-      .catch(() => {
-        if (active) setLoaded({ roomId, room: null });
+      .catch((error) => {
+        if (active) setLoaded({ roomId, error: errorMessage(error, "Could not connect to the room. Try again.") });
       });
     return () => {
       active = false;
     };
-  }, [roomId]);
+  }, [roomId, account.id]);
 
   // A result for a different id is a stale answer: the new one is still loading
   const current = loaded?.roomId === roomId ? loaded : null;
@@ -78,14 +73,14 @@ export default function Room() {
     );
   }
 
-  if (current.room === null) {
+  if ("error" in current) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
         <h1 className="text-[32px] font-normal tracking-[-0.02em] text-secondary">
           This room could not be <span className="accent-word">opened</span>
         </h1>
         <p className="mt-4 max-w-md text-muted-foreground">
-          The invite link may have expired, or the room was closed.
+          {current.error}
         </p>
         <Button onClick={() => navigate("/rooms")} className="mt-8">Browse rooms</Button>
       </main>
@@ -98,7 +93,8 @@ export default function Room() {
       roomId={roomId}
       room={current.room}
       account={account}
-      onRoomChange={(room) => setLoaded({ roomId, room })}
+      messages={current.messages}
+      onRoomChange={(room) => setLoaded({ ...current, room })}
     />
   );
 }
@@ -107,10 +103,11 @@ interface RoomViewProps {
   roomId: string;
   room: RoomRecord;
   account: Account;
+  messages: ChatMessage[];
   onRoomChange: (room: RoomRecord) => void;
 }
 
-function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
+function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewProps) {
   const navigate = useNavigate();
 
   // Who we are inside this room. Whoever owns it is the host; everyone else
@@ -119,11 +116,12 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
     name: account.name,
     photo: account.photo,
     online: true,
-    role: room.hostName === account.name ? "host" : "spectator",
+    role: room.hostId === account.id ? "host" : "spectator",
   };
 
-  const channel = useRoomChannel(roomId, me, fixtureChat);
-  const { state, role, canControl, canGrant } = channel;
+  const channel = useRoomChannel(roomId, me, messages);
+  const { state } = channel;
+  const isOwner = room.hostId === account.id;
 
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,22 +130,20 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
 
   const [showSettings, setShowSettings] = useState(false);
   const [draftName, setDraftName] = useState("");
-  const [draftLimit, setDraftLimit] = useState("");
   const [settingsError, setSettingsError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveError, setLeaveError] = useState("");
 
   useEffect(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current);
   }, []);
 
   const roomName = room.name;
-  const peopleLimit = room.peopleLimit;
   const participants = state.participants;
-  const minPeople = Math.max(2, participants.length);
 
   function openSettings() {
     setDraftName(roomName);
-    setDraftLimit(String(peopleLimit));
     setSettingsError("");
     setShowSettings(true);
   }
@@ -161,20 +157,14 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
     event.preventDefault();
 
     const name = draftName.trim();
-    const limit = Number(draftLimit);
     if (!validRoomName(name)) {
       setSettingsError(`The room name needs ${roomNameLength}`);
       return;
     }
-    if (!Number.isInteger(limit) || limit < minPeople || limit > MAX_PEOPLE) {
-      setSettingsError(`The people limit must be a whole number from ${minPeople} to ${MAX_PEOPLE}`);
-      return;
-    }
-
     setSaving(true);
     try {
-      await updateRoom(room.id, { name, peopleLimit: limit });
-      onRoomChange({ ...room, name, peopleLimit: limit });
+      const saved = await updateRoom(room.id, name);
+      onRoomChange({ ...room, name: saved.name });
       closeSettings();
       setToast("Room settings saved");
     } catch {
@@ -195,15 +185,16 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
     }
   }
 
-  function leaveRoom() {
-    setConfirmLeave(false);
-    navigate("/home");
-  }
-
-  // Input bound for the remote browser. The orchestrator endpoint is Dev 2's;
-  // until it exists the events stop here, already in their final form.
-  function handleInput(_input: BrowserInput) {
-    // TODO(orchestrator): forward to the Neko container's input endpoint
+  async function handleLeave() {
+    setLeaving(true);
+    setLeaveError("");
+    try {
+      await leaveRoom(roomId);
+      navigate("/home");
+    } catch (error) {
+      setLeaveError(errorMessage(error, "Could not leave the room. Try again."));
+      setLeaving(false);
+    }
   }
 
   const connectionLost = state.status === "reconnecting" || state.status === "closed";
@@ -230,29 +221,30 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
               ))}
             </div>
             <span className="text-sm tabular-nums text-muted-foreground">
-              {participants.length} of {peopleLimit}
+              {participants.length} online
             </span>
           </div>
           <span className="hidden h-6 w-px shrink-0 bg-secondary/15 lg:block" aria-hidden="true" />
 
           <div className="flex items-center gap-1">
-            <IconButton label={copied ? "Invite link copied" : "Copy invite link"} onClick={copyLink}>
-              {copied ? (
-                <Check className="size-[18px] text-success" aria-hidden="true" />
-              ) : (
-                <Share className="size-[18px]" aria-hidden="true" />
-              )}
-            </IconButton>
+            {room.visibility === "public" && (
+              <IconButton label={copied ? "Invite link copied" : "Copy invite link"} onClick={copyLink}>
+                {copied ? (
+                  <Check className="size-[18px] text-success" aria-hidden="true" />
+                ) : (
+                  <Share className="size-[18px]" aria-hidden="true" />
+                )}
+              </IconButton>
+            )}
             <span className="sr-only" aria-live="polite">{copied ? "Invite link copied" : ""}</span>
 
-            {/* Only the host can rename the room or change its limit */}
-            {canGrant && (
+            {isOwner && (
               <IconButton label="Room settings" onClick={openSettings}>
                 <Settings className="size-[18px]" aria-hidden="true" />
               </IconButton>
             )}
 
-            <IconButton label="Leave room" variant="danger" onClick={() => setConfirmLeave(true)}>
+            <IconButton label="Leave room" variant="danger" onClick={() => { setLeaveError(""); setConfirmLeave(true); }}>
               <LogOut className="size-[18px]" aria-hidden="true" />
             </IconButton>
           </div>
@@ -270,34 +262,7 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
               Virtual browser
             </h2>
 
-            {state.browserStarted ? (
-              <VirtualBrowser
-                canControl={canControl}
-                cursors={state.cursors}
-                onInput={handleInput}
-                onPointer={(point) => channel.sendCursor(point.x, point.y)}
-              />
-            ) : (
-              <div className="relative flex aspect-video min-h-96 w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl rounded-tl-none bg-secondary bg-[radial-gradient(ellipse_at_50%_45%,#17364D_0%,#0D2434_65%)] text-white lg:aspect-auto lg:min-h-0 lg:flex-1">
-                <div className="flex max-w-xl flex-col items-center px-6 text-center">
-                  <h3 className="text-[32px] font-normal leading-[1.1] tracking-[-0.02em] md:text-[44px]">
-                    Nothing on screen <span className="accent-word">yet</span>
-                  </h3>
-                  <p className="mt-4 max-w-md leading-relaxed text-white/70">
-                    {canGrant
-                      ? "Start the virtual browser for everyone. Then open any site and watch in sync."
-                      : "The host starts the virtual browser for everyone."}
-                  </p>
-                  {canGrant && (
-                    // TODO(orchestrator): ask the orchestrator to spawn the Neko
-                    // container, then pass its MediaStream to <VirtualBrowser>
-                    <Button variant="primary" size="lg" onClick={() => channel.setBrowserStarted(true)} className="mt-8">
-                      Start the browser
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
+            <RoomBrowser roomId={roomId} displayName={account.name} isOwner={isOwner} />
           </section>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
@@ -306,29 +271,17 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
                 <WifiOff className="size-4" aria-hidden="true" />
                 {state.status === "reconnecting" ? "Reconnecting to the room…" : "Connection lost"}
               </p>
-            ) : (
+            ) : state.status === "open" ? (
               <p className="flex items-center gap-2 text-secondary">
                 <span className="size-2 rounded-full bg-success" aria-hidden="true" />
                 Room connected
               </p>
-            )}
+            ) : <p role="status" className="text-muted-foreground">Connecting to the room…</p>}
 
-            <p className="flex items-center gap-1.5 text-muted-foreground">
-              Browser control
-              <Badge tone={canControl ? "primary" : "secondary"}>{ROOM_ROLE_LABEL[role]}</Badge>
-              <Info
-                className="size-4"
-                aria-label={
-                  canControl
-                    ? "You can click and type in the virtual browser"
-                    : "Ask the host for control to click and type"
-                }
-              />
-            </p>
           </div>
         </main>
 
-        <RoomSidebar channel={channel} me={account.name} />
+        <RoomSidebar channel={channel} />
       </div>
 
       <PopUp showPopUp={showSettings} closePopUp={closeSettings} title="Room settings">
@@ -340,18 +293,6 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
             value={draftName}
             onChange={setDraftName}
           />
-          <TextField
-            id="settings-people-limit"
-            label="People limit"
-            type="number"
-            min={minPeople}
-            max={MAX_PEOPLE}
-            step={1}
-            value={draftLimit}
-            onChange={setDraftLimit}
-            hint={`Between ${minPeople} and ${MAX_PEOPLE}. ${participants.length} people are in the room now.`}
-          />
-
           {settingsError && (
             <p role="alert" className="text-[13px] text-destructive">{settingsError}</p>
           )}
@@ -363,10 +304,11 @@ function RoomView({ roomId, room, account, onRoomChange }: RoomViewProps) {
       </PopUp>
 
       <PopUp showPopUp={confirmLeave} closePopUp={() => setConfirmLeave(false)} title="Leave this room?">
-        <p className="mt-2 text-muted-foreground">You can come back later with the invite link</p>
+        {isOwner && <p className="mt-2 text-muted-foreground">If you are the last member, leaving closes the room.</p>}
+        {leaveError && <p role="alert" className="mt-2 text-destructive">{leaveError}</p>}
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="subtle" onClick={() => setConfirmLeave(false)}>Cancel</Button>
-          <Button variant="danger" onClick={leaveRoom}>
+          <Button variant="danger" onClick={handleLeave} disabled={leaving}>
             <LogOut className="size-4" aria-hidden="true" />
             Leave room
           </Button>

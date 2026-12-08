@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { RotateCw, Users } from "lucide-react";
 import AppNav from "../components/AppNav";
-import Avatar from "../components/Avatar";
 import Button from "../components/Button";
 import Card from "../components/Card";
 import { LoadingStatus, RoomCardSkeleton } from "../components/Skeleton";
 import { buttonClasses } from "../components/buttonStyles";
-import { findPerson } from "../data/people";
 import { listPublicRooms } from "../data/rooms";
 import { formatAge } from "../data/types";
 import type { Room } from "../data/types";
@@ -89,36 +87,28 @@ export default function Rooms() {
         {load === "ready" && rooms.length > 0 && (
           <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {rooms.map((room) => {
-              const host = findPerson(room.hostName);
-              const full = room.participantCount >= room.peopleLimit;
               return (
                 <Card as="li" key={room.id} className="flex flex-col p-5">
                   <h2 className="truncate text-lg font-medium text-secondary">{room.name}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {room.nowPlaying ? `Watching ${room.nowPlaying}` : "Nothing on screen yet"}
+                    {room.description || "Watch together in this room"}
                   </p>
 
                   <div className="mt-4 flex items-center gap-2">
-                    <Avatar src={host?.photo} name={room.hostName || "?"} className="size-8 text-xs" />
-                    <span className="min-w-0 flex-1 truncate text-sm text-secondary">{room.hostName}</span>
                     <span className="flex shrink-0 items-center gap-1 text-sm tabular-nums text-muted-foreground">
                       <Users className="size-4" aria-hidden="true" />
-                      {room.participantCount}/{room.peopleLimit}
+                      {room.participantCount} members
                     </span>
                   </div>
 
                   <div className="mt-5 flex items-center justify-between gap-2">
                     <span className="text-xs text-muted-foreground">Started {formatAge(room.createdAt)}</span>
-                    {full ? (
-                      <span className="text-sm font-medium text-muted-foreground">Full</span>
-                    ) : (
-                      <Link
-                        to={`/room/${room.id}`}
-                        className={buttonClasses({ variant: "secondary", size: "sm" })}
-                      >
-                        Join
-                      </Link>
-                    )}
+                    <Link
+                      to={`/room/${room.id}`}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
+                    >
+                      Join
+                    </Link>
                   </div>
                 </Card>
               );
