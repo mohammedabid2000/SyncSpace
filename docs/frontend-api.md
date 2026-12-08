@@ -27,4 +27,6 @@ Private rooms require existing membership. The API has no private invite redempt
 
 The Friends screen loads `GET /api/friends` and `GET /api/friends/requests` and queries `GET /api/friends/search`. It sends requests through `POST /api/friends/request`, accepts them through `PATCH /api/friends/:id/accept`, and removes a friendship or declines a request through `DELETE /api/friends/:id`. The last two routes use friendship IDs.
 
-Live and persisted chat is available inside rooms. The backend has no direct-message API.
+Live and persisted chat is available inside rooms.
+
+The Messages screen (`/messages`, optionally `?with=<username>`) uses the direct-message API. `GET /api/direct-messages` lists conversations with the last message and an unread count. `GET /api/direct-messages/:username` reads a conversation oldest first and marks the other person's messages as read; pass `?before=<messageId>&limit=<1-100>` to load earlier history. `POST /api/direct-messages/:username` with `{ "content": "..." }` sends a message (1–2000 characters, accepted friends only). The page polls the open conversation every 4 seconds and the list every 10 seconds.
