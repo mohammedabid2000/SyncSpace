@@ -1,20 +1,47 @@
+import { useEffect, useState } from "react";
+import Toast from "./Toast";
 import { NavLink, useNavigate } from "react-router";
 import { LogOut } from "lucide-react";
+import { hasUnreadRoomInvitations, roomInvitationsRead } from "../data/roomInvitations";
 import Logo from "./Logo";
 import { useAuth } from "../auth/authContext";
-import { useSocial } from "../social/socialContext";
 
 function AppNav() {
   const navigate = useNavigate();
   const { signOut } = useAuth();
-  const { unreadCount, threads } = useSocial();
-
-  // Unread across every conversation, for the badge on Messages
-  const unread = Object.keys(threads).reduce((total, name) => total + unreadCount(name), 0);
-
-  function handleSignOut() {
-    signOut();
-    navigate("/");
+  const [unreadInvitations, setUnreadInvitations] = useState(false);
+  useEffect(() => {
+    let request: AbortController | undefined;
+    const refresh = () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      void hasUnreadRoomInvitations(controller.signal).then(({ unread }) => {
+        if (!controller.signal.aborted) setUnreadInvitations(unread);
+      }).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 10_000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener(roomInvitationsRead, refresh);
+    return () => {
+      request?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener(roomInvitationsRead, refresh);
+    };
+  }, []);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState("");
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await signOut();
+      navigate("/");
+    } catch {
+      setError("Could not sign out. Try again.");
+      setSigningOut(false);
+    }
   }
 
   // NavLink knows if its page is the current one (isActive) and sets aria-current="page" for us
@@ -30,22 +57,24 @@ function AppNav() {
 
         <nav aria-label="Main navigation" className="flex items-center gap-3 sm:gap-6">
           <NavLink to="/home" end className={linkClass}>Home</NavLink>
-          <NavLink to="/rooms" className={linkClass}>Rooms</NavLink>
-          <NavLink to="/friends" className={linkClass}>Friends</NavLink>
-          <NavLink to="/messages" className={linkClass}>
-            Messages
-            {unread > 0 && (
-              <span className="ms-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium tabular-nums text-white">
-                <span className="sr-only">, </span>
-                {unread}
-                <span className="sr-only"> unread</span>
-              </span>
-            )}
+          <NavLink to="/rooms" className={linkClass}>
+            <span className="relative">
+              Rooms
+              {unreadInvitations && (
+                <>
+                  <span className="absolute -end-2 -top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                  <span className="sr-only">, unread invitations</span>
+                </>
+              )}
+            </span>
           </NavLink>
+          <NavLink to="/friends" className={linkClass}>Friends</NavLink>
+          <NavLink to="/messages" className={linkClass}>Messages</NavLink>
           <button
             type="button"
             aria-label="Sign out"
             title="Sign out"
+            disabled={signingOut}
             onClick={handleSignOut}
             className="grid h-16 w-8 cursor-pointer place-items-center border-b-2 border-transparent text-muted-foreground transition-colors hover:text-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
@@ -53,6 +82,7 @@ function AppNav() {
           </button>
         </nav>
       </div>
+      <Toast message={error} onDone={() => setError("")} />
     </header>
   );
 }

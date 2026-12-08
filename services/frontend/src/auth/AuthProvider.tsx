@@ -1,61 +1,77 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { getAccount } from "../data/people";
+import { api, authRequest, endSession, refreshSession, sessionEvents, signInWithPassword } from "../api/client";
+import type { ApiUser } from "../api/client";
 import type { Account } from "../data/types";
 import { AuthContext } from "./authContext";
 import type { AuthValue } from "./authContext";
-import { readSession, writeSession } from "./session";
+import { readAccessToken } from "./session";
 
-// Who is signed in, for the whole app.
-//
-// The session survives a refresh. Each method is where one call to Dev 4's auth
-// service will go; the components above never learn the difference.
+function toAccount(user: ApiUser): Account {
+  return {
+    id: user.id,
+    username: user.username,
+    name: user.displayName || user.username,
+    email: user.email,
+    photo: user.avatar ?? undefined,
+  };
+}
+
+async function loadAccount(user: ApiUser) {
+  try {
+    return toAccount(await api<ApiUser>(`/users/${user.id}`));
+  } catch {
+    return toAccount(user);
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [account, setAccount] = useState<Account | null>(() => readSession()?.account ?? null);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const start = useCallback((next: Account) => {
+  useEffect(() => {
+    let active = true;
+    const expire = () => setAccount(null);
+    sessionEvents.addEventListener("expired", expire);
+    refreshSession()
+      .then((session) => session ? loadAccount(session.user) : null)
+      .then((restored) => { if (active) setAccount(readAccessToken() ? restored : null); })
+      .catch(() => { if (active) setAccount(null); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => {
+      active = false;
+      sessionEvents.removeEventListener("expired", expire);
+    };
+  }, []);
+
+  const signIn = useCallback<AuthValue["signIn"]>(async ({ username, password }) => {
+    const next = await loadAccount(await signInWithPassword(username.trim(), password));
     setAccount(next);
-    writeSession({ account: next });
     return next;
   }, []);
 
-  const signIn = useCallback<AuthValue["signIn"]>(
-    async ({ username }) => {
-      // TODO(backend): POST /auth/login, then start the session with the response
-      const base = getAccount();
-      return start({ ...base, name: username || base.name });
-    },
-    [start],
-  );
+  const signUp = useCallback<AuthValue["signUp"]>(async ({ username, email, password }) => {
+    await authRequest("register", { username: username.trim(), email: email.trim(), password });
+    return signIn({ username, password });
+  }, [signIn]);
 
-  const signUp = useCallback<AuthValue["signUp"]>(
-    async ({ username, email }) => {
-      // TODO(backend): POST /auth/register
-      const base = getAccount();
-      return start({ ...base, name: username || base.name, email: email || base.email });
-    },
-    [start],
-  );
-
-  const signOut = useCallback(() => {
-    // TODO(backend): POST /auth/logout so the refresh token is revoked
+  const signOut = useCallback<AuthValue["signOut"]>(async () => {
+    await endSession();
     setAccount(null);
-    writeSession(null);
   }, []);
 
-  const updateAccount = useCallback((changes: Partial<Account>) => {
-    setAccount((previous) => {
-      if (!previous) return previous;
-      const next = { ...previous, ...changes };
-      writeSession({ account: next });
-      return next;
+  const updateAccount = useCallback<AuthValue["updateAccount"]>(async ({ name, photo }) => {
+    if (!account?.id) return;
+    const user = await api<ApiUser>(`/users/${account.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ displayName: name, avatar: photo }),
     });
-  }, []);
+    setAccount(toAccount(user));
+  }, [account]);
 
   const value = useMemo<AuthValue>(
-    () => ({ account, signedIn: account !== null, signIn, signUp, signOut, updateAccount }),
-    [account, signIn, signUp, signOut, updateAccount],
+    () => ({ account, loading, signedIn: account !== null, signIn, signUp, signOut, updateAccount }),
+    [account, loading, signIn, signUp, signOut, updateAccount],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

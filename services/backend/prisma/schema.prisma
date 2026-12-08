@@ -28,6 +28,8 @@ model User {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  sentRoomInvitations   RoomInvitation[] @relation("RoomInvitationSender")
+  roomInvitations       RoomInvitation[] @relation("RoomInvitationRecipient")
   sentMessages          Message[]      @relation("MessageSender")
   memberships           RoomMember[]   @relation("MemberUser")
   referencedMemberships RoomMember[]   @relation("MemberReferencedByUser")
@@ -42,9 +44,11 @@ model Room {
   name        String
   description String?
   isPrivate   Boolean  @default(false) @map("is_private")
+  maxMembers  Int?     @map("max_members")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
   nekoSession RoomNekoSession?
+  invitations RoomInvitation[]
 
   members           RoomMember[] @relation("MemberRoom")
   referencedMembers RoomMember[] @relation("MemberReferencedRoom")
@@ -116,4 +120,21 @@ model Friendship {
   @@unique([requesterId, addresseeId])
   @@index([addresseeId, status])
   @@map("friendships")
+}
+
+
+model RoomInvitation {
+  roomId      String    @map("room_id")
+  recipientId String    @map("recipient_id")
+  senderId    String    @map("sender_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  seenAt      DateTime? @map("seen_at")
+
+  room      Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  recipient User @relation("RoomInvitationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  sender    User @relation("RoomInvitationSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, recipientId])
+  @@index([recipientId, seenAt])
+  @@map("room_invitations")
 }

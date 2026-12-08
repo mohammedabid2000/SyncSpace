@@ -5,6 +5,7 @@ import { RoomRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { vi, describe, beforeEach, it, expect } from 'vitest';
+import { PresenceService } from '../realtime/presence.service.js';
 import { OrchestratorClient } from './orchestrator.client.js';
 
 
@@ -15,6 +16,7 @@ function caller(sub: string): AuthenticatedUser {
 
 describe('RoomsService', () => {
   let service: RoomsService;
+  const presence = { viewers: vi.fn(), broadcast: vi.fn() };
   let fakeOrchestrator: {
     createSession: ReturnType<typeof vi.fn>;
     deleteSession: ReturnType<typeof vi.fn>;
@@ -27,6 +29,8 @@ describe('RoomsService', () => {
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
     };
+    roomInvitation: { deleteMany: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn> };
+    friendship: { findFirst: ReturnType<typeof vi.fn> };
     roomNekoSession: {
       findUnique: ReturnType<typeof vi.fn>;
     };
@@ -35,7 +39,6 @@ describe('RoomsService', () => {
       findUnique: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
-      count: ReturnType<typeof vi.fn>;
     };
     user: {
       findUnique: ReturnType<typeof vi.fn>;
@@ -49,6 +52,8 @@ describe('RoomsService', () => {
 
 
   beforeEach(async () => {
+    presence.viewers.mockReset();
+    presence.broadcast.mockClear();
     prisma = {
       room: {
         create: vi.fn(),
@@ -57,6 +62,8 @@ describe('RoomsService', () => {
         update: vi.fn(),
         delete: vi.fn(),
       },
+      roomInvitation: { deleteMany: vi.fn(), upsert: vi.fn() },
+      friendship: { findFirst: vi.fn() },
       roomNekoSession: {
         findUnique: vi.fn(),
       },
@@ -65,7 +72,6 @@ describe('RoomsService', () => {
         findUnique: vi.fn(),
         update: vi.fn(),
         delete: vi.fn(),
-        count: vi.fn(),
       },
       user: {
         findUnique: vi.fn(),
@@ -97,6 +103,7 @@ describe('RoomsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         RoomsService,
+        { provide: PresenceService, useValue: presence },
         {
           provide: PrismaService,
           useValue: prisma,
@@ -275,6 +282,20 @@ describe('RoomsService', () => {
       await expect(service.joinRoom('room-pub', caller('user-1'))).rejects.toThrow(ConflictException);
     });
 
+    it('rejects a new member when the host fills the only slot', async () => {
+      prisma.room.findUnique.mockResolvedValue({
+        id: 'room-full',
+        isPrivate: false,
+        members: [],
+        maxMembers: 1,
+        _count: { members: 1 },
+      });
+
+      await expect(service.joinRoom('room-full', caller('viewer')))
+        .rejects.toThrow('This room has reached its member limit.');
+      expect(prisma.roomMember.create).not.toHaveBeenCalled();
+    });
+
     it('should successfully join a public room', async () => {
       prisma.room.findUnique.mockResolvedValue({
         id: 'room-pub',
@@ -294,33 +315,61 @@ describe('RoomsService', () => {
     });
   });
 
-  describe('leaveRoom', () => {
-    it('should prevent owner from leaving without transferring ownership if members exist', async () => {
-      prisma.roomMember.findUnique.mockResolvedValue({
-        id: 'mem-owner',
-        roomId: 'room-1',
-        userId: 'owner-id',
-        role: RoomRole.OWNER,
-      });
-      prisma.roomMember.count.mockResolvedValue(3);
+  describe('inviteFriend', () => {
+    it('lets public-room members invite accepted friends', async () => {
+      prisma.roomMember.findUnique
+        .mockResolvedValueOnce({ role: RoomRole.MEMBER, room: { isPrivate: false } })
+        .mockResolvedValueOnce(null);
+      prisma.friendship.findFirst.mockResolvedValue({ id: 'friendship' });
 
-      await expect(service.leaveRoom('room-1', 'owner-id')).rejects.toThrow(BadRequestException);
+      await service.inviteFriend('room-1', 'member', 'friend');
+
+      expect(prisma.roomInvitation.upsert).toHaveBeenCalledWith({
+        where: { roomId_recipientId: { roomId: 'room-1', recipientId: 'friend' } },
+        create: { roomId: 'room-1', senderId: 'member', recipientId: 'friend' },
+        update: { roomId: 'room-1' },
+      });
     });
 
-    it('should delete room if owner leaves and was the only member', async () => {
-      prisma.roomMember.findUnique.mockResolvedValue({
-        id: 'mem-owner',
-        roomId: 'room-1',
-        userId: 'owner-id',
-        role: RoomRole.OWNER,
-      });
-      prisma.roomMember.count.mockResolvedValue(1);
-      prisma.roomNekoSession.findUnique.mockResolvedValue({ sessionId: 7 });
-      prisma.room.delete.mockResolvedValue({ id: 'room-1' });
+    it('rejects private-room invitations from a member who is not the host', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER, room: { isPrivate: true } });
+      await expect(service.inviteFriend('room-1', 'member', 'friend')).rejects.toThrow(ForbiddenException);
+      expect(prisma.roomInvitation.upsert).not.toHaveBeenCalled();
+    });
+  });
 
-      await service.leaveRoom('room-1', 'owner-id');
-      expect(fakeOrchestrator.deleteSession).toHaveBeenCalledWith(7);
-      expect(prisma.room.delete).toHaveBeenCalledWith({ where: { id: 'room-1' } });
+  describe('leaveRoom', () => {
+    it('transfers ownership to the selected online member without stopping Neko', async () => {
+      prisma.roomMember.findUnique
+        .mockResolvedValueOnce({ id: 'mem-owner', role: RoomRole.OWNER })
+        .mockResolvedValueOnce({ id: 'mem-successor', role: RoomRole.MEMBER });
+      presence.viewers.mockResolvedValue([{ userId: 'successor-id', name: 'Viewer' }]);
+      prisma.roomMember.delete.mockResolvedValue({ id: 'mem-owner' });
+
+      await service.leaveRoom('room-1', 'owner-id', 'successor-id');
+
+      expect(prisma.roomMember.update).toHaveBeenCalledWith({
+        where: { id: 'mem-successor' }, data: { role: RoomRole.OWNER },
+      });
+      expect(prisma.roomMember.delete).toHaveBeenCalledWith({ where: { id: 'mem-owner' } });
+      expect(presence.broadcast).toHaveBeenCalledWith('room-1', { kind: 'host-changed', userId: 'successor-id' });
+      expect(fakeOrchestrator.deleteSession).not.toHaveBeenCalled();
+    });
+
+    it('requires owners to select a successor or explicitly close', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ id: 'mem-owner', role: RoomRole.OWNER });
+      await expect(service.leaveRoom('room-1', 'owner-id')).rejects.toThrow(BadRequestException);
+      expect(prisma.roomMember.delete).not.toHaveBeenCalled();
+    });
+
+    it('keeps the owner in the room if the selected member disconnects', async () => {
+      prisma.roomMember.findUnique
+        .mockResolvedValueOnce({ id: 'mem-owner', role: RoomRole.OWNER })
+        .mockResolvedValueOnce({ id: 'mem-successor', role: RoomRole.MEMBER });
+      presence.viewers.mockResolvedValue([]);
+      await expect(service.leaveRoom('room-1', 'owner-id', 'successor-id')).rejects.toThrow(ConflictException);
+      expect(prisma.roomMember.update).not.toHaveBeenCalled();
+      expect(prisma.roomMember.delete).not.toHaveBeenCalled();
     });
   });
 
