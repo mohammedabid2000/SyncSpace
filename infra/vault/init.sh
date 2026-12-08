@@ -21,7 +21,9 @@ while :; do
     vault status >/dev/null 2>&1 || rc=$?
     [ "$rc" -ne 1 ] && break
     tries=$((tries + 1))
-    [ "$tries" -ge 60 ] && { log "Vault did not answer within 60 s"; exit 1; }
+    # A first start with every service booting at once took almost 2 minutes
+    # on a busy 8 GB machine; this continues as soon as Vault answers.
+    [ "$tries" -ge 300 ] && { log "Vault did not answer within 300 s"; exit 1; }
     sleep 1
 done
 
@@ -57,11 +59,20 @@ ORCHESTRATOR_API_TOKEN="$(current orchestrator ORCHESTRATOR_API_TOKEN)"
 [ -n "$ORCHESTRATOR_API_TOKEN" ] || ORCHESTRATOR_API_TOKEN="$(random)"
 
 # The database password still comes from .env: Postgres needs it to create
-# its data directory. ADMIN_BOOTSTRAP_EMAIL is copied from .env on each run.
+# its data directory. ADMIN_BOOTSTRAP_EMAIL and the Google login settings are
+# copied from .env on each run, so changing them only needs `make up`.
 vault kv put secret/auth \
     JWT_SECRET="$JWT_SECRET" \
     DATABASE_URL="$DATABASE_URL" \
-    ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}" >/dev/null
+    ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}" \
+    GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}" \
+    GOOGLE_CLIENT_SECRET="${GOOGLE_CLIENT_SECRET:-}" \
+    GOOGLE_REDIRECT_URI="${GOOGLE_REDIRECT_URI:-}" >/dev/null
+if [ -n "${GOOGLE_CLIENT_ID:-}" ] && [ -n "${GOOGLE_CLIENT_SECRET:-}" ]; then
+    log "Google login: configured (redirect URI ${GOOGLE_REDIRECT_URI:-unset})"
+else
+    log "Google login: not configured (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env)"
+fi
 vault kv put secret/backend \
     DATABASE_URL="$DATABASE_URL" \
     ORCHESTRATOR_API_TOKEN="$ORCHESTRATOR_API_TOKEN" >/dev/null
