@@ -4,8 +4,8 @@ import type { CredentialField } from "../auth/CredentialForm";
 
 const fields: CredentialField[] = [
   {
-    id: "username", label: "Username", type: "text", autoComplete: "username",
-    validate: (value) => value.trim() ? "" : "Enter your username",
+    id: "username", label: "Username or email", type: "text", autoComplete: "username",
+    validate: (value) => value.trim() ? "" : "Enter your username or email",
   },
   {
     id: "password", label: "Password", type: "password", autoComplete: "current-password",
@@ -22,7 +22,7 @@ export default function SignIn() {
       linkTo="/signup"
       linkText="Create an account"
     >
-      <CredentialForm mode="signin" fields={fields} submitLabel="Sign in" dividerText="or use your username" />
+      <CredentialForm mode="signin" fields={fields} submitLabel="Sign in" dividerText="or use your username or email" />
     </AuthLayout>
   );
 }

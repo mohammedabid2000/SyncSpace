@@ -6,7 +6,7 @@ import type { CredentialField } from "../auth/CredentialForm";
 const fields: CredentialField[] = [
   {
     id: "username", label: "Username", type: "text", autoComplete: "username",
-    validate: (value) => value.trim() ? "" : "Enter a username",
+    validate: (value) => /^[A-Za-z0-9_]{3,32}$/.test(value.trim()) ? "" : "Use 3 to 32 letters, numbers, or underscores",
   },
   {
     id: "email", label: "Email", type: "email", autoComplete: "email",

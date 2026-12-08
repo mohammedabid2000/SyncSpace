@@ -4,6 +4,7 @@ import Button from "../components/Button";
 import { PasswordField, TextField } from "../components/TextField";
 import GoogleAuthOption from "./GoogleAuthOption";
 import { useAuth } from "./authContext";
+import { errorMessage } from "../api/client";
 import { safeNext } from "./safeNext";
 
 export interface CredentialField {
@@ -64,8 +65,8 @@ export default function CredentialForm({
       }
       // Land where they were going before the gate sent them here
       navigate(safeNext(params.get("next")), { replace: true });
-    } catch {
-      setFormError("Those details were not accepted. Check them and try again.");
+    } catch (error) {
+      setFormError(errorMessage(error, "Could not reach the sign-in service. Try again."));
     } finally {
       setBusy(false);
     }

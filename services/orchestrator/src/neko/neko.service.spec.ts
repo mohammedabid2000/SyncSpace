@@ -23,10 +23,15 @@ describe('NekoService', () => {
         Env: expect.arrayContaining([
           'NEKO_SERVER_PATH_PREFIX=/neko/1234567',
           'NEKO_SERVER_PROXY=true',
+          'NEKO_WEBRTC_UDPMUX=55000',
+          'NEKO_WEBRTC_TCPMUX=55000',
         ]),
         HostConfig: expect.objectContaining({
           NetworkMode: 'syncspace-neko',
-          PortBindings: { '55000/udp': [{ HostPort: '55000' }] },
+          PortBindings: {
+            '55000/udp': [{ HostPort: '55000' }],
+            '55000/tcp': [{ HostPort: '55000' }],
+          },
         }),
       }),
     );
