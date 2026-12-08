@@ -523,6 +523,89 @@ describe('App & Rooms (e2e)', () => {
     });
   });
 
+  describe('/direct-messages (send and read)', () => {
+    const userC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const userD = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const userE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const tokenC = e2eUser(userC, 'dm_carol', 'dm_carol@syncspace.local');
+    const tokenD = e2eUser(userD, 'dm_dave', 'dm_dave@syncspace.local');
+    const tokenE = e2eUser(userE, 'dm_erin', 'dm_erin@syncspace.local');
+
+    beforeEach(async () => {
+      const prisma = app.get(PrismaService);
+      const people = [tokenC, tokenD, tokenE];
+      // Cascades remove their friendships and direct messages.
+      await prisma.user.deleteMany({
+        where: {
+          OR: people.flatMap((p) => [{ id: p.sub }, { username: p.username }, { email: p.email }]),
+        },
+      });
+      await prisma.user.createMany({
+        data: people.map((p) => ({ id: p.sub, username: p.username, email: p.email })),
+      });
+      await prisma.friendship.create({
+        data: { requesterId: userC, addresseeId: userD, status: 'ACCEPTED' },
+      });
+    });
+
+    it('lets friends send and read messages, with unread counts and read receipts', async () => {
+      const server = app.getHttpServer();
+
+      const sent = await request(server)
+        .post('/direct-messages/dm_dave')
+        .set(auth(tokenC))
+        .send({ content: '  hi dave  ' })
+        .expect(201);
+      expect(sent.body).toMatchObject({ text: 'hi dave', mine: true, readAt: null });
+
+      await request(server)
+        .post('/direct-messages/dm_dave')
+        .set(auth(tokenC))
+        .send({ content: 'are you there?' })
+        .expect(201);
+
+      // Dave sees one conversation with two unread messages.
+      const inbox = await request(server).get('/direct-messages').set(auth(tokenD)).expect(200);
+      expect(inbox.body).toHaveLength(1);
+      expect(inbox.body[0]).toMatchObject({
+        user: { username: 'dm_carol' },
+        unread: 2,
+        lastMessage: { text: 'are you there?', mine: false },
+      });
+
+      // Reading the thread returns messages oldest first and marks them read.
+      const thread = await request(server).get('/direct-messages/dm_carol').set(auth(tokenD)).expect(200);
+      expect(thread.body.hasMore).toBe(false);
+      expect(thread.body.messages.map((m: { text: string }) => m.text)).toEqual(['hi dave', 'are you there?']);
+
+      const inboxAfter = await request(server).get('/direct-messages').set(auth(tokenD)).expect(200);
+      expect(inboxAfter.body[0].unread).toBe(0);
+
+      // Carol now sees her messages as read.
+      const carolView = await request(server).get('/direct-messages/dm_dave').set(auth(tokenC)).expect(200);
+      expect(carolView.body.messages.every((m: { readAt: number | null }) => m.readAt !== null)).toBe(true);
+
+      // Paging back from the newest message returns the older one.
+      const newest = carolView.body.messages[1].id;
+      const older = await request(server)
+        .get(`/direct-messages/dm_dave?before=${newest}&limit=5`)
+        .set(auth(tokenC))
+        .expect(200);
+      expect(older.body.messages.map((m: { text: string }) => m.text)).toEqual(['hi dave']);
+    });
+
+    it('refuses messages to non-friends, to yourself, and invalid bodies', async () => {
+      const server = app.getHttpServer();
+      await request(server).post('/direct-messages/dm_erin').set(auth(tokenC)).send({ content: 'hi' }).expect(403);
+      await request(server).post('/direct-messages/dm_carol').set(auth(tokenC)).send({ content: 'hi' }).expect(400);
+      await request(server).post('/direct-messages/nobody_here').set(auth(tokenC)).send({ content: 'hi' }).expect(404);
+      await request(server).post('/direct-messages/dm_dave').set(auth(tokenC)).send({ content: '   ' }).expect(400);
+      await request(server).post('/direct-messages/dm_dave').set(auth(tokenC)).send({ content: 'x'.repeat(2001) }).expect(400);
+      await request(server).post('/direct-messages/dm_dave').send({ content: 'hi' }).expect(401);
+      await request(server).get('/direct-messages/dm_dave?limit=500').set(auth(tokenC)).expect(400);
+    });
+  });
+
   afterEach(async () => {
     await app.close();
   });
