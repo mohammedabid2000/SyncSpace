@@ -2,6 +2,8 @@ import { api } from "../api/client";
 import type { FriendshipStatus, Person } from "../data/types";
 
 interface FriendUser {
+  id: string;
+  displayName: string | null;
   username: string;
   avatar: string | null;
 }
@@ -16,10 +18,14 @@ function toPerson(user: FriendUser, online = false): Person {
   return { name: user.username, photo: user.avatar ?? undefined, online };
 }
 
+export function listFriends(signal?: AbortSignal) {
+  return api<{ friendshipId: string; user: FriendUser; online: boolean }[]>("/friends", { signal });
+}
+
 export async function listRelationships(): Promise<Relationship[]> {
   type Pending = { id: string; user: FriendUser };
   const [friends, requests] = await Promise.all([
-    api<{ friendshipId: string; user: FriendUser; online: boolean }[]>("/friends"),
+    listFriends(),
     api<{ incoming: Pending[]; outgoing: Pending[] }>("/friends/requests"),
   ]);
   return [

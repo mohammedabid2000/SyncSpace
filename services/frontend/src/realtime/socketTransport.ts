@@ -65,7 +65,10 @@ export function createSocketTransport(
 
     // Both paths mean the same thing to the hook: this transport is finished,
     // start a new one after the backoff (which reads a fresh token).
-    socket.onclose = () => handlers.onStatus("closed");
+    socket.onclose = (event) => {
+      if (event.code === 4004) handlers.onEvent({ kind: "room-closed" });
+      else handlers.onStatus("closed");
+    };
 
     return {
       send: (event) => {

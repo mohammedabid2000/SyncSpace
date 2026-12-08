@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, Max, Min, IsString, MinLength } from 'class-validator';
 
 export class UpdateRoomDto {
   @IsString()
@@ -13,4 +13,10 @@ export class UpdateRoomDto {
   @IsBoolean()
   @IsOptional()
   isPrivate?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  maxMembers?: number | null;
 }

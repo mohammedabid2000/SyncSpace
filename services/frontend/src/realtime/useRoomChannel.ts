@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef } from "react";
 import type { ChatMessage, Participant, RoomRole } from "../data/types";
 import { ensureAccessToken } from "../api/client";
 import { createSocketTransport } from "./socketTransport";
@@ -12,7 +12,7 @@ import {
 } from "./roomReducer";
 import type { RoomState } from "./roomReducer";
 import { newId } from "./types";
-import type { Transport } from "./types";
+import type { RoomEvent, Transport } from "./types";
 
 /** First retry waits this long; each further one doubles up to the cap. */
 const RETRY_BASE_MS = 500;
@@ -49,11 +49,13 @@ export function useRoomChannel(
   roomId: string,
   me: Participant,
   seedMessages: ChatMessage[] = [],
+  onRoomEvent?: (event: RoomEvent) => void,
 ): RoomChannel {
   const [state, dispatch] = useReducer(roomReducer, undefined, () =>
     initialRoomState(me, seedMessages),
   );
 
+  const notifyRoomEvent = useEffectEvent((event: RoomEvent) => onRoomEvent?.(event));
   const transportRef = useRef<Transport | null>(null);
   /** Pending cursor, flushed once per animation frame. */
   const pendingCursor = useRef<{ x: number; y: number } | null>(null);
@@ -106,6 +108,7 @@ export function useRoomChannel(
             if (event.kind === "chat" && event.message.author === meRef.current.name) {
               clearDelivery(event.message.id);
             }
+            notifyRoomEvent(event);
             dispatch({ type: "event", event });
           },
           onStatus: (status) => {
