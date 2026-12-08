@@ -523,6 +523,212 @@ describe('App & Rooms (e2e)', () => {
     });
   });
 
+  describe('/direct-messages (send and read)', () => {
+    const userC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const userD = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const userE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const tokenC = e2eUser(userC, 'dm_carol', 'dm_carol@syncspace.local');
+    const tokenD = e2eUser(userD, 'dm_dave', 'dm_dave@syncspace.local');
+    const tokenE = e2eUser(userE, 'dm_erin', 'dm_erin@syncspace.local');
+
+    beforeEach(async () => {
+      const prisma = app.get(PrismaService);
+      const people = [tokenC, tokenD, tokenE];
+      // Cascades remove their friendships and direct messages.
+      await prisma.user.deleteMany({
+        where: {
+          OR: people.flatMap((p) => [{ id: p.sub }, { username: p.username }, { email: p.email }]),
+        },
+      });
+      await prisma.user.createMany({
+        data: people.map((p) => ({ id: p.sub, username: p.username, email: p.email })),
+      });
+      await prisma.friendship.create({
+        data: { requesterId: userC, addresseeId: userD, status: 'ACCEPTED' },
+      });
+    });
+
+    it('lets friends send and read messages, with unread counts and read receipts', async () => {
+      const server = app.getHttpServer();
+
+      const sent = await request(server)
+        .post('/direct-messages/dm_dave')
+        .set(auth(tokenC))
+        .send({ content: '  hi dave  ' })
+        .expect(201);
+      expect(sent.body).toMatchObject({ text: 'hi dave', mine: true, readAt: null });
+
+      await request(server)
+        .post('/direct-messages/dm_dave')
+        .set(auth(tokenC))
+        .send({ content: 'are you there?' })
+        .expect(201);
+
+      // Dave sees one conversation with two unread messages.
+      const inbox = await request(server).get('/direct-messages').set(auth(tokenD)).expect(200);
+      expect(inbox.body).toHaveLength(1);
+      expect(inbox.body[0]).toMatchObject({
+        user: { username: 'dm_carol' },
+        unread: 2,
+        lastMessage: { text: 'are you there?', mine: false },
+      });
+
+      // Reading the thread returns messages oldest first and marks them read.
+      const thread = await request(server).get('/direct-messages/dm_carol').set(auth(tokenD)).expect(200);
+      expect(thread.body.hasMore).toBe(false);
+      expect(thread.body.messages.map((m: { text: string }) => m.text)).toEqual(['hi dave', 'are you there?']);
+
+      const inboxAfter = await request(server).get('/direct-messages').set(auth(tokenD)).expect(200);
+      expect(inboxAfter.body[0].unread).toBe(0);
+
+      // Carol now sees her messages as read.
+      const carolView = await request(server).get('/direct-messages/dm_dave').set(auth(tokenC)).expect(200);
+      expect(carolView.body.messages.every((m: { readAt: number | null }) => m.readAt !== null)).toBe(true);
+
+      // Paging back from the newest message returns the older one.
+      const newest = carolView.body.messages[1].id;
+      const older = await request(server)
+        .get(`/direct-messages/dm_dave?before=${newest}&limit=5`)
+        .set(auth(tokenC))
+        .expect(200);
+      expect(older.body.messages.map((m: { text: string }) => m.text)).toEqual(['hi dave']);
+    });
+
+    it('pushes new messages and read receipts over the direct-message socket', async () => {
+      const server = app.getHttpServer();
+      const address = (server as unknown as Server).address();
+      const port = typeof address === 'object' && address ? address.port : 3000;
+
+      const connect = async (user: typeof tokenC) => {
+        const events: any[] = [];
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/direct-messages?token=${fake.tokenFor(user)}`);
+        socket.on('message', (data) => events.push(JSON.parse(data.toString())));
+        await new Promise<void>((resolve, reject) => {
+          socket.on('error', reject);
+          const timer = setInterval(() => {
+            if (events.some((e) => e.kind === 'ready')) {
+              clearInterval(timer);
+              resolve();
+            }
+          }, 10);
+        });
+        return { socket, events };
+      };
+      const waitFor = (events: any[], kind: string) =>
+        new Promise<any>((resolve, reject) => {
+          const started = Date.now();
+          const timer = setInterval(() => {
+            const found = events.find((e) => e.kind === kind);
+            if (found || Date.now() - started > 2000) {
+              clearInterval(timer);
+              if (found) resolve(found);
+              else reject(new Error(`no "${kind}" event`));
+            }
+          }, 10);
+        });
+
+      const carol = await connect(tokenC);
+      const dave = await connect(tokenD);
+      try {
+        const sent = await request(server)
+          .post('/direct-messages/dm_dave')
+          .set(auth(tokenC))
+          .send({ content: 'live hello' })
+          .expect(201);
+
+        const pushed = await waitFor(dave.events, 'dm');
+        expect(pushed).toMatchObject({
+          with: { username: 'dm_carol' },
+          message: { id: sent.body.id, text: 'live hello', mine: false },
+        });
+        // Carol's own socket (another tab) gets her copy too.
+        expect(await waitFor(carol.events, 'dm')).toMatchObject({
+          with: { username: 'dm_dave' },
+          message: { id: sent.body.id, mine: true },
+        });
+
+        await request(server).get('/direct-messages/dm_carol').set(auth(tokenD)).expect(200);
+        expect(await waitFor(carol.events, 'dm-read')).toMatchObject({
+          with: 'dm_dave',
+          ids: [sent.body.id],
+          byMe: false,
+        });
+      } finally {
+        carol.socket.close();
+        dave.socket.close();
+      }
+    });
+
+    it.skipIf(!process.env.REDIS_URL)(
+      'delivers a direct message to a socket on another instance through Redis',
+      async () => {
+        const second = await Test.createTestingModule({ imports: [AppModule] }).compile();
+        const other = second.createNestApplication();
+        other.useWebSocketAdapter(new RoomWsAdapter(other));
+        await other.listen(0);
+        const address = (other.getHttpServer() as unknown as Server).address();
+        const port = typeof address === 'object' && address ? address.port : 3000;
+
+        const events: any[] = [];
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/direct-messages?token=${fake.tokenFor(tokenD)}`);
+        socket.on('message', (data) => events.push(JSON.parse(data.toString())));
+        try {
+          await new Promise<void>((resolve) => {
+            const timer = setInterval(() => {
+              if (events.some((e) => e.kind === 'ready')) {
+                clearInterval(timer);
+                resolve();
+              }
+            }, 10);
+          });
+          // Give both instances' subscribers time to be ready.
+          await new Promise((r) => setTimeout(r, 300));
+
+          await request(app.getHttpServer())
+            .post('/direct-messages/dm_dave')
+            .set(auth(tokenC))
+            .send({ content: 'across instances' })
+            .expect(201);
+
+          await new Promise<void>((resolve, reject) => {
+            const started = Date.now();
+            const timer = setInterval(() => {
+              if (events.some((e) => e.kind === 'dm' && e.message.text === 'across instances')) {
+                clearInterval(timer);
+                resolve();
+              } else if (Date.now() - started > 3000) {
+                clearInterval(timer);
+                reject(new Error('the message did not reach the other instance'));
+              }
+            }, 10);
+          });
+        } finally {
+          socket.close();
+          await other.close();
+        }
+      },
+    );
+
+    it('rejects a direct-message socket without a valid token', async () => {
+      const address = (app.getHttpServer() as unknown as Server).address();
+      const port = typeof address === 'object' && address ? address.port : 3000;
+      const socket = new WebSocket(`ws://127.0.0.1:${port}/direct-messages?token=forged`);
+      const code = await new Promise<number>((resolve) => socket.on('close', (c) => resolve(c)));
+      expect(code).toBe(1008);
+    });
+
+    it('refuses messages to non-friends, to yourself, and invalid bodies', async () => {
+      const server = app.getHttpServer();
+      await request(server).post('/direct-messages/dm_erin').set(auth(tokenC)).send({ content: 'hi' }).expect(403);
+      await request(server).post('/direct-messages/dm_carol').set(auth(tokenC)).send({ content: 'hi' }).expect(400);
+      await request(server).post('/direct-messages/nobody_here').set(auth(tokenC)).send({ content: 'hi' }).expect(404);
+      await request(server).post('/direct-messages/dm_dave').set(auth(tokenC)).send({ content: '   ' }).expect(400);
+      await request(server).post('/direct-messages/dm_dave').set(auth(tokenC)).send({ content: 'x'.repeat(2001) }).expect(400);
+      await request(server).post('/direct-messages/dm_dave').send({ content: 'hi' }).expect(401);
+      await request(server).get('/direct-messages/dm_dave?limit=500').set(auth(tokenC)).expect(400);
+    });
+  });
+
   afterEach(async () => {
     await app.close();
   });
