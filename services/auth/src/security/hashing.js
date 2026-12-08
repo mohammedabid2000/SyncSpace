@@ -1,4 +1,5 @@
-import argon2 from 'argon2'
+import crypto from 'node:crypto';
+import argon2 from 'argon2';
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -28,4 +29,12 @@ export async function verifyPassword(storedHash, plainPassword) {
   } catch {
     return false;
   }
+}
+
+export function generateRefreshToken() {
+  return crypto.randomBytes(64).toString('base64url');
+}
+
+export function hashToken(rawToken) {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
 }

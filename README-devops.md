@@ -7,7 +7,7 @@
 
 #### Neko installation and architecture entry point https://neko.m1k1o.net/docs/v3/installation
 
-#### Vault development-server behavior https://developer.hashicorp.com/vault/docs/concepts/dev-server
+#### Vault server configuration and seal/unseal https://developer.hashicorp.com/vault/docs/concepts/seal
 
 #### Prometheus overview https://prometheus.io/docs/introduction/overview/!
 
@@ -56,14 +56,15 @@ Room lifecycle :
                          ├──► backend:3000 (NestJS)  ──network: database (internal)──► postgres:5432
                          │
    writes access.json ──►[volume nginx_access_logs]──► filebeat ──:5044──► logstash ──:9200──► elasticsearch
-                                                                                                 ▲
+   services' stdout/stderr ──► Docker gelf driver ──udp 127.0.0.1:12201──┘                         ▲
                                                                Browser ──127.0.0.1:5601──► kibana ┘
         vault:8200 · prometheus:9090 · grafana:3001 · exporters
 ```
 
 **Three Docker networks** (`docker-compose.yml`):
 - `frontend`: nginx and frontend only.
-- `backend`: nginx, backend, Vault, the ELK containers and monitoring.
+- `backend`: nginx, backend, the ELK containers and monitoring.
+- `vault` (internal): Vault and the services that read secrets from it.
 - `database`: `internal: true`, so it has no route in from the host and no route out to the internet. Only `postgres`, `backend`, `backend-migrate` and `postgres-exporter` are on it. Nginx can't reach the database, because it shares no network with it.
 - `docker-api`: `internal: true`, only the orchestrator and the Docker socket proxy.
 
@@ -72,21 +73,21 @@ Inside a network, containers find each other by service name: `http://backend:30
 | Service | Inside port | Host binding | Purpose |
 |---|---|---|---|
 | nginx | 8080 / 8443 | `127.0.0.1:8080`, `127.0.0.1:8443` | 8080 only sends a 301 redirect to HTTPS. 8443 decrypts TLS, runs the WAF, then routes. |
-| frontend | 3000 | `127.0.0.1:3000` (for debugging) | Built React files served by a small nginx. |
-| backend | 3000 | `127.0.0.1:3002` (for debugging, skips the WAF) | NestJS API |
+| frontend | 3000 | none (through nginx only) | Built React files served by a small nginx. |
+| backend | 3000 |  none (through nginx only) | NestJS API |
 | postgres | 5432 | none (or `127.0.0.1:5432` when the network isn't internal) | Database |
 | elasticsearch | 9200 | none | Stores and searches logs |
-| logstash | 5044 | none | Receives events from Filebeat |
+| logstash | 5044, 12201/udp | `127.0.0.1:12201/udp` | Receives events from Filebeat, and the services' logs from the Docker daemon (GELF) |
 | kibana | 5601 | `127.0.0.1:5601` | Log UI |
-| vault | 8200 | **`0.0.0.0:8200`** ⚠ | Secrets store (dev mode) |
-| prometheus / grafana | 9090 / 3000 | **`0.0.0.0:9090`, `0.0.0.0:3001`** ⚠ | Metrics |
+| vault | 8200 | none (internal `vault` network) | Secrets store, server mode |
+| prometheus / grafana | 9090 / 3000 | `127.0.0.1:9090`, `127.0.0.1:3001` | Metrics, dashboards provisioned from `infra/grafana/` |
 
 **Start order** uses `depends_on` with healthchecks:
 1. `postgres` reports healthy (`pg_isready`), then `backend` starts.
 2. `frontend` reports healthy, then `nginx` starts.
 3. `nginx` reports healthy, then `filebeat` starts.
 4. `elasticsearch` reports healthy, then `logstash-init` and `kibana-init` run once and exit 0.
-5. After that, `logstash` and `kibana` start.
+5. After that, `logstash` and `kibana` start, and `kibana-dashboards` imports the data views and dashboards once Kibana answers.
 
 ---
 
@@ -135,7 +136,7 @@ With OAuth (42 or GitHub), the browser is sent to 42, comes back to `/api/auth/4
 
 ---
 
-## 4. ELK + Filebeat: how logs get from Nginx to Kibana ✅ built
+## 4. ELK + Filebeat: how logs get to Kibana ✅ built
 
 ```
 nginx ─writes→ access.json ─(shared volume, read-only)→ filebeat ─TCP 5044 (Beats)→ logstash ─HTTP 9200→ elasticsearch ←search─ kibana ←you
@@ -155,7 +156,9 @@ nginx ─writes→ access.json ─(shared volume, read-only)→ filebeat ─TCP 
    Both use the `elastic` superuser so the long-running services don't need it.
 5. **Kibana** reads from Elasticsearch. Log in as `elastic` and search with KQL, for example `nginx.status: 403` to list everything the WAF blocked.
 
-The ModSecurity audit log goes through the same pipeline into `syncspace-waf-audit-*`, and both index patterns are deleted after 30 days (see `docs/kibana.md`). Backend application logs aren't collected yet.
+The ModSecurity audit log goes through the same pipeline into `syncspace-waf-audit-*`. The services' own logs (auth, backend, orchestrator, frontend, postgres, vault) take a second path: Docker's `gelf` logging driver sends every line to a separate Logstash pipeline (`app.conf`), which parses each format into one `log.level` and writes `syncspace-app-*`.
+
+`kibana-dashboards` imports three dashboards on every `make up`: **Gateway traffic**, **Security (WAF and rate limiting)** and **Application logs**. Every index is deleted after 30 days, and a nightly snapshot keeps an archive for 90 days that can be restored (see `docs/kibana.md`).
 
 ---
 
@@ -169,12 +172,11 @@ Details: [networking](docs/networking.md) · [security](docs/security.md) · [de
 - Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
 - Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
 - Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
-- ELK: Nginx access log and WAF audit log → Filebeat → Logstash → Elasticsearch → Kibana, with least-privilege accounts, no secrets in the logs, and 30-day retention.
+- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed again by `vault-unseal` after any restart, one read-only token per service, loaded at startup by `infra/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
+- ELK: Nginx access log and WAF audit log → Filebeat → Logstash; every service's stdout/stderr → Docker GELF → Logstash; Elasticsearch → three provisioned Kibana dashboards. Least-privilege accounts, no secrets in the logs, 30-day retention, nightly snapshots kept 90 days.
 - CI: Compose validation, build and unit tests for the frontend, backend and orchestrator, Docker image builds, Trivy scan. CD over SSH, skipped until the server secrets exist.
 
 **Still open**
-- Vault: move from dev mode to server mode, and have the services read their secrets from it (with Dev 4).
 - Auth service (`auth` branch): add it to compose and route `/api/auth/` once it is merged. Agree with Dev 3 and Dev 4 which service owns the `users` tables.
 - Neko on a server: firewall for the UDP range, TURN server, container resource limits (with Dev 2).
-- Backend application logs → ELK; a saved Kibana dashboard.
 - `postgres-exporter` read-only role; finish or drop Prometheus/Grafana (not part of the 19-point plan).

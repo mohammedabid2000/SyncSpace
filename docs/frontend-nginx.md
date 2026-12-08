@@ -14,8 +14,8 @@ make test db-test
 The `--env-file` option provides Compose interpolation; a service's `env_file`
 is a separate mechanism that injects variables into that container.
 
-Open https://localhost:8443 (accept the local certificate warning). The direct frontend
-is available at http://localhost:3000. HTTP http://localhost:8080/ should redirect to
+Open https://localhost:8443 (accept the local certificate warning). The frontend
+is only reachable through nginx. HTTP http://localhost:8080/ should redirect to
 HTTPS. Test the redirect separately with `curl -I http://localhost:8080/` (expect 301).
 The `--insecure` options in `make test` are only for this local certificate.
 
@@ -41,7 +41,7 @@ and mounts the local certificate and key. Logs go to container output.
 `/healthz` checks the proxy itself, and `/` checks delivery from the frontend.
 
 The HTTPS gateway forwards the exact path `/api/test` to `backend:3000/test`.
-For direct local testing, use `curl -fsS http://127.0.0.1:3002/test`.
+For direct local testing, use `docker compose exec backend wget -qO- http://127.0.0.1:3000/test`.
 Both paths return `The Back end Already healthy`. The message comes from a
 hardcoded NestJS handler. PostgreSQL connectivity is checked separately by
 `make db-test`.
@@ -55,7 +55,7 @@ Other infrastructure definitions remain in Compose, but starting them is separat
 work: Logstash configuration, Kibana credential initialization, dashboards and
 exporters still need completion. A clean Compose config check does not prove those
 services are operational. Do not start the full stack expecting it to be complete.
-The example credentials and Vault dev mode are for local development only.
+The example credentials in `.env.example` are for local development only.
 
 Rootless Docker cannot bind privileged host ports 80/443 by default. The local
 ports above avoid changing host security settings. Override HTTP_PORT/HTTPS_PORT

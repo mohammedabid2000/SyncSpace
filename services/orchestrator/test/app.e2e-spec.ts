@@ -66,12 +66,14 @@ describe('AppController (e2e)', () => {
       .set('x-orchestrator-token', serviceToken)
       .expect(201);
     const publicSession = {
-      id: 1,
+      id: created.body.id,
       status: 'created',
       containerId: 'neko-container-id',
       httpPort: 8180,
       udpPort: 55000,
     };
+    expect(created.body.id).toBeGreaterThan(0);
+    expect(created.body.id).toBeLessThanOrEqual(2_147_483_647);
     expect(created.body).toMatchObject(publicSession);
     expect(created.body.credentials.ownerPassword).toMatch(/^[0-9a-f]{64}$/);
     expect(created.body.credentials.viewerPassword).toMatch(/^[0-9a-f]{64}$/);
@@ -80,7 +82,7 @@ describe('AppController (e2e)', () => {
     );
 
     await request(app.getHttpServer())
-      .get('/sessions/1')
+      .get(`/sessions/${created.body.id}`)
       .set('x-orchestrator-token', serviceToken)
       .expect(200)
       .expect(publicSession);
@@ -90,12 +92,12 @@ describe('AppController (e2e)', () => {
       .expect(200)
       .expect([publicSession]);
     await request(app.getHttpServer())
-      .delete('/sessions/1')
+      .delete(`/sessions/${created.body.id}`)
       .set('x-orchestrator-token', serviceToken)
       .expect(204);
     expect(stopLocal).toHaveBeenCalledWith('neko-container-id');
     await request(app.getHttpServer())
-      .get('/sessions/1')
+      .get(`/sessions/${created.body.id}`)
       .set('x-orchestrator-token', serviceToken)
       .expect(404);
   });

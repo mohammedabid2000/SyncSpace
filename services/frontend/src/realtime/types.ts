@@ -6,6 +6,8 @@ import type { ChatMessage, Participant, RoomRole } from "../data/types";
 // WebRTC data channel, or (today, with no server) a BroadcastChannel between tabs.
 
 export type RoomEvent =
+  | { kind: "room-closed" }
+  | { kind: "host-changed"; userId: string }
   /** Someone said something in the room chat. */
   | { kind: "chat"; message: ChatMessage }
   /** A pointer moved, in stream coordinates (0..1). */

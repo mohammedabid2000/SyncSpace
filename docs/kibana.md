@@ -1,77 +1,108 @@
 # Kibana and the SyncSpace log pipeline
 
-Use this guide to find a real SyncSpace gateway request in Kibana. Start from the repository root with your local `.env` configured.
+`make up` sets up everything below: the indices, the retention and archive policies, the data views and three dashboards. Open [Kibana](http://127.0.0.1:5601) and sign in as `elastic` with the `ELASTIC_PASSWORD` from `.env`.
 
-## Find a request in Discover
+## What is collected
 
-1. Run `make up` and generate an HTTPS request through the Nginx gateway.
+| Index | What | How it gets there |
+| --- | --- | --- |
+| `syncspace-nginx-access-YYYY.MM.dd` | One line per HTTPS request: time, request ID, client address, method, path (no query string), status, bytes sent, response time, user agent. | Nginx writes `access.json` → Filebeat → Logstash (`gateway` pipeline). |
+| `syncspace-waf-audit-YYYY.MM.dd` | One record per request that ModSecurity blocked or that failed (any 4xx except 404, any 5xx): client, request line, status, matched CRS rules. No headers, no bodies. | ModSecurity writes `modsec_audit.json` → Filebeat → Logstash (`gateway` pipeline). |
+| `syncspace-app-YYYY.MM.dd` | What the services write to stdout/stderr: auth, backend, backend-migrate, orchestrator, frontend, postgres, vault, vault-init, vault-unseal. | Docker's `gelf` logging driver → Logstash on UDP 12201 (`app` pipeline). |
+
+```text
+nginx ── access.json, modsec_audit.json ──► filebeat ──:5044──► logstash [gateway] ──┐
+                                                                                     ├──:9200──► elasticsearch ◄── kibana :5601
+services ── stdout/stderr ──► Docker gelf driver ──udp 127.0.0.1:12201──► logstash [app] ──┘
+```
+
+The two Logstash pipelines are independent (`infra/elk/logstash/pipelines.yml`): a parsing problem in one never holds up the other.
+
+The `app` pipeline (`infra/elk/logstash/pipeline/app.conf`) takes the service name from its compose label, removes the NestJS colour codes, and parses each format into one `log.level` (`debug`, `info`, `warn`, `error`, `fatal`):
+
+| Service | Format | Example |
+| --- | --- | --- |
+| backend, orchestrator | NestJS logger | `[Nest] 41 - … LOG [NestApplication] Nest application successfully started` |
+| auth | pino JSON (Fastify) | `{"level":30,"msg":"request completed","res":{"statusCode":200}}` |
+| postgres | Postgres log | `2026-12-07 16:40:40.415 UTC [404] ERROR: relation "x" does not exist` |
+| vault | Vault log | `2026-12-07T16:02:50.437Z [INFO] core: vault is unsealed` |
+| frontend | Nginx access and error log | Docker's own health checks are dropped. |
+
+A line in none of these formats gets `error` if the service wrote it to stderr (a stack trace, a crash) and `info` otherwise.
+
+## Dashboards
+
+`kibana-dashboards` imports `infra/elk/kibana/dashboards.ndjson` on every `make up`. Open them from **Dashboards**. Each one shows the last 24 hours and refreshes every 30 s.
+
+| Dashboard | Shows |
+| --- | --- |
+| **SyncSpace · Gateway traffic** | Requests, 4xx and 5xx counts, 95th-percentile response time; requests over time by status class; status codes; response time (median and p95); busiest paths; methods; user agents; client addresses; every response of 400 and above. |
+| **SyncSpace · Security (WAF and rate limiting)** | Requests blocked by the WAF, clients blocked, logins rate limited (429), CRS rules matched; blocks over time by attack type (the CRS `attack-*` tags); what the WAF detected; top rule IDs; most targeted URIs; 403 and 429 over time; the blocked requests themselves. |
+| **SyncSpace · Application logs** | Log lines, errors, warnings, services logging; lines over time by service; lines by level; warnings and errors over time; the most frequent ones; the latest warnings and errors. |
+
+A WAF block is an audit record that contains CRS rule **949110** (*Inbound Anomaly Score Exceeded*). The audit log also keeps failed requests, such as a 401 for a wrong password or a 429, and those are not blocks.
+
+To change a dashboard, edit it in Kibana, then go to **Stack Management → Saved objects**, select the SyncSpace objects, choose **Export**, and replace `infra/elk/kibana/dashboards.ndjson` with the exported file. The objects have fixed IDs, so the next `make up` overwrites them instead of making copies.
+
+## Try it
+
+1. Make some traffic, an attack the WAF must block, and enough failed logins to hit the rate limit:
 
    ```bash
    curl -kfsS https://localhost:8443/api/test
+   curl -ks -o /dev/null -w '%{http_code}\n' "https://localhost:8443/?q=<script>alert(1)</script>"   # 403
+   for i in $(seq 1 30); do curl -ks -o /dev/null -w '%{http_code} ' -X POST -H 'Content-Type: application/json' \
+     -d '{"identifier":"x","password":"y"}' https://localhost:8443/api/auth/login; done; echo        # 401 ... then 429
    ```
 
-   Expect `The Back end Already healthy`. The `-k` option is for the local self-signed certificate.
-2. Open [Kibana](http://127.0.0.1:5601). Sign in as `elastic` with the `ELASTIC_PASSWORD` from `.env`.
-3. Search for **Discover** in Kibana’s top search bar. Choose **Create data view** if you’re setting it up for the first time.
-4. Name it **SyncSpace Nginx access logs**. Set the index pattern to `syncspace-nginx-access-*` and the timestamp field to `@timestamp`. Save the data view.
-5. Select **Last 15 minutes** and enter this query in Discover:
+2. Open the dashboards. The request, the block and the 429s appear within a few seconds.
+3. In **Discover**, pick a data view and try these searches:
 
    ```text
-   nginx.path: "/api/test" and nginx.status: 200
+   nginx.path : "/api/test" and nginx.status : 200
+   waf.transaction.messages.details.ruleId : 941100
+   service.name : "postgres" and log.level : "error"
+   log.level : (warn or error or fatal)
    ```
 
-   Expand the result to see `nginx.status`, `nginx.duration_seconds`, and `nginx.request_id`. The request ID identifies one specific request.
+## Retention and archiving
 
-## How the services communicate
+- **Retention:** the `syncspace-logs` lifecycle policy (`infra/elk/elasticsearch/ilm-policy.json`) deletes each daily index 30 days after it is created. To check it, run `GET syncspace-*/_ilm/explain` in Dev Tools.
+- **Archiving:** every night at 01:30 UTC the `syncspace-daily-snapshots` policy takes a snapshot of all `syncspace-*` indices into the `syncspace-snapshots` repository, on the `elasticsearch_snapshots` volume. Snapshots are kept 90 days (at least 3, at most 100), so a log index deleted after 30 days can still be restored. You can see them in **Stack Management → Snapshot and Restore**.
 
-ELK stands for **Elasticsearch, Logstash, and Kibana**. Filebeat is the log collector. The pipeline is the series of handoffs that makes a gateway request searchable.
+In Dev Tools:
 
 ```text
-Nginx ── shared log file ──▶ Filebeat ── Beats over TCP ──▶ Logstash
-                                                             │
-                                                             │ HTTP
-                                                             ▼
-Browser ── HTTP ──▶ Kibana ── search over HTTP ──────────▶ Elasticsearch
+POST _slm/policy/syncspace-daily-snapshots/_execute      # take one now
+GET _cat/snapshots/syncspace-snapshots?v                  # list them
+POST _snapshot/syncspace-snapshots/<snapshot>/_restore    # bring one index back under a new name
+{
+  "indices": "syncspace-waf-audit-2026.12.02",
+  "rename_pattern": "(.+)",
+  "rename_replacement": "restored-$1",
+  "ignore_index_settings": ["index.lifecycle.name"]
+}
 ```
 
-| Service | What it does in SyncSpace |
-| --- | --- |
-| **Nginx** | Writes a JSON line for each logged HTTPS request to `/var/log/syncspace/access.json` on the `nginx_access_logs` volume. [Gateway config](../infra/nginx/conf.d/default.conf.template) |
-| **Filebeat** | Reads the shared log file through a read-only mount and sends new lines to `logstash:5044`. Its `filebeat_data` volume remembers how far it has read. [Filebeat config](../infra/elk/filebeat/filebeat.yml) |
-| **Logstash** | Receives Beats events, parses the JSON into `nginx.*` fields, and sets `@timestamp` from the request time. It writes to `http://elasticsearch:9200` as `syncspace_log_writer`. [Logstash pipeline](../infra/elk/logstash/pipeline/nginx.conf) |
-| **Elasticsearch** | Stores each event in a daily index such as `syncspace-nginx-access-2026.11.20`. It answers Kibana’s searches across those indices. [Index setup](../infra/elk/logstash/init.cjs) |
-| **Kibana** | Serves the browser UI on `127.0.0.1:5601` and connects to `http://elasticsearch:9200` as `kibana_system`. Discover uses the data view and time range to query Elasticsearch. [Compose services](../docker-compose.yml) |
+`ignore_index_settings` keeps the 30-day policy off the restored copy. Without it, ILM would delete an old index again right away. When you are done, delete the copy with `DELETE restored-syncspace-waf-audit-2026.12.02`.
 
-On startup, `kibana-init` checks or sets the Kibana service password, and `logstash-init` prepares the writer account and index template. A successful setup container shows `Exited (0)`. The browser login uses `elastic`.
+`make down` keeps the volumes. `make re` or `docker compose down -v` deletes them, logs and snapshots included.
 
-## If the request is missing
+## Accounts
 
-- **Kibana says it is not ready.** Run `make logs SERVICES="kibana-init kibana"` and check for startup or authentication errors. `curl -sS http://127.0.0.1:5601/api/status` should show `available` once startup completes.
-- **Discover is empty.** Select `syncspace-nginx-access-*`, verify the `@timestamp` field and time range, then generate a fresh request and refresh Discover.
-- **Still missing.** Run `make logs SERVICES=nginx` to confirm the gateway logged the request, then `make logs SERVICES="filebeat logstash"` to check the handoff. Use `Ctrl-C` to stop following logs.
+| Account | Used by | Can do |
+| --- | --- | --- |
+| `elastic` | You in the browser; the one-off jobs `logstash-init`, `kibana-init` and `kibana-dashboards` | Everything |
+| `kibana_system` | Kibana itself | Only what Kibana needs |
+| `syncspace_log_writer` | Logstash | Create documents in `syncspace-nginx-access-*`, `syncspace-waf-audit-*` and `syncspace-app-*`, nothing else |
 
-## WAF audit events
+Kibana sends no usage data to Elastic (`TELEMETRY_OPTIN=false`).
 
-ModSecurity writes one JSON line for each request it blocks to `/var/log/syncspace/modsec_audit.json`. Filebeat ships it with the access log, and Logstash indexes it as `syncspace-waf-audit-YYYY.MM.dd`.
+## If something is missing
 
-1. Trigger a block: `curl -ks "https://localhost:8443/?q=<script>alert(1)</script>"` (expect 403).
-2. Create a data view **SyncSpace WAF audit** with the index pattern `syncspace-waf-audit-*` and the timestamp `@timestamp`.
-3. Useful searches:
+- **Kibana says it is not ready.** It takes 1–2 minutes to start. Check `make logs SERVICES="kibana-init kibana"`.
+- **No SyncSpace dashboards.** Read `docker compose logs kibana-dashboards`, then run `make up` to import them again.
+- **Gateway or WAF data missing.** Follow one request: `docker exec syncspace-nginx tail -1 /var/log/syncspace/access.json` → `docker exec syncspace-filebeat-1 filebeat test output` → `make logs SERVICES=logstash`.
+- **App logs missing.** `docker inspect -f '{{.HostConfig.LogConfig.Type}}' syncspace-backend` must print `gelf`, and `docker port syncspace-logstash` must show `12201/udp -> 127.0.0.1:12201`. Lines written while Logstash was down are not sent again (UDP), but `docker logs` still has them.
 
-   ```text
-   waf.transaction.messages.message : "SQL Injection"
-   waf.transaction.messages.details.ruleId : 941100
-   waf.transaction.request.uri : /api/*
-   ```
-
-   Add `waf.transaction.client_ip`, `waf.transaction.request.uri` and `waf.transaction.messages.message` as columns.
-
-Records hold the client, the request line, the status and the matched rules, but no headers or bodies (see [security.md](security.md#audit-log)).
-
-## Retention
-
-Both index patterns use the `syncspace-logs` lifecycle policy, which deletes each daily index 30 days after it is created. Check it with `GET syncspace-*/_ilm/explain` in Dev Tools.
-
-`make down` keeps the volumes, while `make re` or `docker compose down -v` removes them, including the indexed logs.
-
-[Elastic Discover guide](https://www.elastic.co/guide/en/kibana/8.11/discover.html)
+[Kibana Discover](https://www.elastic.co/guide/en/kibana/8.11/discover.html) · [Dashboards](https://www.elastic.co/guide/en/kibana/8.11/dashboard.html) · [Index lifecycle management](https://www.elastic.co/guide/en/elasticsearch/reference/8.11/index-lifecycle-management.html) · [Snapshot lifecycle management](https://www.elastic.co/guide/en/elasticsearch/reference/8.11/snapshots-take-snapshot.html) · [Docker GELF logging driver](https://docs.docker.com/engine/logging/drivers/gelf/)
