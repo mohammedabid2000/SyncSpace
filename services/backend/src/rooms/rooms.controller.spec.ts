@@ -117,8 +117,14 @@ describe('RoomsController', () => {
   it('leave delegates to service.leaveRoom', async () => {
     service.leaveRoom.mockResolvedValue({ id: 'm1' });
     const res = await controller.leave('r1', mockUser);
-    expect(service.leaveRoom).toHaveBeenCalledWith('r1', mockUser.sub);
+    expect(service.leaveRoom).toHaveBeenCalledWith('r1', mockUser.sub, undefined);
     expect(res.id).toBe('m1');
+  });
+
+  it('passes the selected successor to leaveRoom', async () => {
+    const successorId = '27d02625-8ba0-4eca-a9e6-f3bf310a4eb5';
+    await controller.leave('r1', mockUser, successorId);
+    expect(service.leaveRoom).toHaveBeenCalledWith('r1', mockUser.sub, successorId);
   });
 
   it('updateMemberRole delegates to service.updateMemberRole', async () => {
