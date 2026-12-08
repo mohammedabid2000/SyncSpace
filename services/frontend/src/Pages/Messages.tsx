@@ -18,9 +18,12 @@ import {
   sendDirectMessage,
 } from "../social/directMessagesApi";
 import type { Conversation, DirectMessage, DmUser } from "../social/directMessagesApi";
-
-const LIST_POLL_MS = 10_000;
-const THREAD_POLL_MS = 4_000;
+import {
+  applyEventToConversations,
+  applyEventToMessages,
+  useDirectMessageSocket,
+} from "../social/directMessageSocket";
+import type { DirectMessageEvent } from "../social/directMessageSocket";
 
 interface ThreadState {
   username: string;
@@ -50,15 +53,13 @@ export default function Messages() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const load = () => listConversations(controller.signal).then((list) => {
+    listConversations(controller.signal).then((list) => {
       setConversations(list);
       setListError("");
     }).catch((error) => {
       if (!controller.signal.aborted) setListError(errorMessage(error, "Could not load your conversations."));
     });
-    load();
-    const timer = setInterval(load, LIST_POLL_MS);
-    return () => { clearInterval(timer); controller.abort(); };
+    return () => controller.abort();
   }, [listAttempt]);
 
   // ===== Open thread (read direct messages) =====
@@ -69,7 +70,7 @@ export default function Messages() {
   useEffect(() => {
     if (!selected) return;
     const controller = new AbortController();
-    const load = () => readThread(selected, { signal: controller.signal }).then((page) => {
+    readThread(selected, { signal: controller.signal }).then((page) => {
       setThread((previous) => previous?.username === selected && previous.user
         // A refresh: keep earlier pages already loaded and add anything new.
         ? { ...previous, user: page.user, messages: mergeMessages(previous.messages, page.messages), error: "" }
@@ -84,10 +85,40 @@ export default function Messages() {
         ? { ...previous, error: message }
         : { username: selected, messages: [], hasMore: false, error: message });
     });
-    load();
-    const timer = setInterval(load, THREAD_POLL_MS);
-    return () => { clearInterval(timer); controller.abort(); };
+    return () => controller.abort();
   }, [selected, threadAttempt]);
+
+  // ===== Live updates over the direct-message socket =====
+  const pageVisible = () => document.visibilityState === "visible";
+
+  function onSocketEvent(event: DirectMessageEvent) {
+    const viewing = selected && pageVisible() ? selected : null;
+    setConversations((previous) => applyEventToConversations(previous, event, viewing));
+    setThread((previous) => previous
+      ? { ...previous, messages: applyEventToMessages(previous.messages, previous.username, event) }
+      : previous);
+    // A message arriving in the open conversation is read right away: reloading
+    // the thread marks it read on the server, which sends the sender a receipt.
+    if (event.kind === "dm" && !event.message.mine && event.with.username === viewing) {
+      setThreadAttempt((attempt) => attempt + 1);
+    }
+  }
+
+  // Nothing is replayed after a disconnect, so catch up on every (re)connect.
+  const socketStatus = useDirectMessageSocket(onSocketEvent, () => {
+    setListAttempt((attempt) => attempt + 1);
+    setThreadAttempt((attempt) => attempt + 1);
+  });
+
+  // Messages that arrived while the tab was hidden get read when it comes back.
+  useEffect(() => {
+    if (!selected) return;
+    const onVisible = () => {
+      if (pageVisible()) setThreadAttempt((attempt) => attempt + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [selected]);
 
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   async function loadEarlier() {
@@ -132,7 +163,13 @@ export default function Messages() {
       setThread((previous) => previous?.username === selected
         ? { ...previous, messages: mergeMessages(previous.messages, [message]) }
         : previous);
-      setListAttempt((attempt) => attempt + 1);
+      // The socket echoes it too; updating here keeps the list right if it is down.
+      const user = current?.user;
+      if (user) {
+        setConversations((previous) => applyEventToConversations(previous, { kind: "dm", with: user, message }, selected));
+      } else {
+        setListAttempt((attempt) => attempt + 1);
+      }
     } catch (error) {
       setSendError(errorMessage(error, "Message not sent. Try again."));
     } finally {
@@ -163,7 +200,12 @@ export default function Messages() {
             <RotateCw className="size-4" aria-hidden="true" />
           </IconButton>
         </div>
-        <p className="mt-1 text-muted-foreground">Private conversations with your friends</p>
+        <p className="mt-1 text-muted-foreground">
+          Private conversations with your friends
+          {socketStatus === "reconnecting" && (
+            <span role="status" className="ms-2 text-sm text-destructive">· Reconnecting — new messages may be delayed</span>
+          )}
+        </p>
 
         <div className="mt-8 grid h-[calc(100dvh-14rem)] min-h-[28rem] gap-6 md:grid-cols-[20rem_minmax(0,1fr)]">
           {/* ===== CONVERSATION LIST ===== */}

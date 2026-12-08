@@ -3,6 +3,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { FriendshipStatus } from '@prisma/client';
 import { DirectMessagesService } from './direct-messages.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DirectMessagesGateway } from './direct-messages.gateway.js';
 
 const alice = { id: 'u1', username: 'alice', displayName: null, avatar: null };
 const bob = { id: 'u2', username: 'bob', displayName: 'Bob', avatar: null };
@@ -197,6 +198,66 @@ describe('DirectMessagesService', () => {
       ]);
       expect(result[0].lastMessage.mine).toBe(false);
       expect(result[1].lastMessage.mine).toBe(true);
+    });
+  });
+
+  describe('push events', () => {
+    let notify: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      notify = vi.fn();
+      service = new DirectMessagesService(
+        prisma as unknown as PrismaService,
+        { notify } as unknown as DirectMessagesGateway,
+      );
+      prisma.user.findUnique.mockImplementation(async ({ where }: { where: { id?: string; username?: string } }) =>
+        [alice, bob].find((u) => u.id === where.id || u.username === where.username) ?? null,
+      );
+    });
+
+    it('pushes a sent message to the recipient and to the sender\'s other tabs', async () => {
+      prisma.friendship.findFirst.mockResolvedValue({ status: FriendshipStatus.ACCEPTED });
+      prisma.directMessage.create.mockResolvedValue(message());
+
+      await service.send('u1', 'bob', 'hi');
+
+      expect(notify).toHaveBeenCalledWith('u2', {
+        kind: 'dm',
+        with: alice,
+        message: expect.objectContaining({ id: 'm1', mine: false }),
+      });
+      expect(notify).toHaveBeenCalledWith('u1', {
+        kind: 'dm',
+        with: bob,
+        message: expect.objectContaining({ id: 'm1', mine: true }),
+      });
+    });
+
+    it('does not push anything when sending is refused', async () => {
+      prisma.friendship.findFirst.mockResolvedValue(null);
+      await expect(service.send('u1', 'bob', 'hi')).rejects.toThrow(ForbiddenException);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('pushes a read receipt to the sender and to the reader\'s other tabs', async () => {
+      prisma.directMessage.findMany.mockResolvedValue([
+        message({ id: 'm2', senderId: 'u2', recipientId: 'u1' }),
+      ]);
+
+      await service.read('u1', 'bob');
+
+      expect(notify).toHaveBeenCalledWith('u2', {
+        kind: 'dm-read', with: 'alice', ids: ['m2'], readAt: expect.any(Number), byMe: false,
+      });
+      expect(notify).toHaveBeenCalledWith('u1', {
+        kind: 'dm-read', with: 'bob', ids: ['m2'], readAt: expect.any(Number), byMe: true,
+      });
+    });
+
+    it('sends no receipt when nothing was unread', async () => {
+      prisma.directMessage.findMany.mockResolvedValue([message()]);
+      await service.read('u1', 'bob');
+      expect(notify).not.toHaveBeenCalled();
     });
   });
 });

@@ -3,9 +3,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DirectMessage, FriendshipStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DirectMessagesGateway } from './direct-messages.gateway.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -28,6 +30,15 @@ export interface DirectMessageView {
   mine: boolean;
 }
 
+/**
+ * Pushed over the direct-message socket. `with` is always the other person
+ * in the conversation, from the receiving user's point of view.
+ */
+export type DirectMessageEvent =
+  | { kind: 'dm'; with: UserSummary; message: DirectMessageView }
+  /** Messages were read: by the receiving user in another tab (`byMe`), or by `with`. */
+  | { kind: 'dm-read'; with: string; ids: string[]; readAt: number; byMe: boolean };
+
 export interface ConversationView {
   user: UserSummary;
   lastMessage: DirectMessageView;
@@ -36,7 +47,10 @@ export interface ConversationView {
 
 @Injectable()
 export class DirectMessagesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly gateway?: DirectMessagesGateway,
+  ) {}
 
   /** Send a direct message. Only accepted friends can message each other. */
   async send(senderId: string, recipientUsername: string, content: string) {
@@ -65,6 +79,18 @@ export class DirectMessagesService {
     const message = await this.prisma.directMessage.create({
       data: { senderId, recipientId: recipient.id, content: text },
     });
+
+    if (this.gateway) {
+      const sender = await this.prisma.user.findUnique({
+        where: { id: senderId },
+        select: userSummary,
+      });
+      if (sender) {
+        this.emit(recipient.id, { kind: 'dm', with: sender, message: toView(message, recipient.id) });
+      }
+      // The sender's other tabs show it too.
+      this.emit(senderId, { kind: 'dm', with: recipient, message: toView(message, senderId) });
+    }
     return toView(message, senderId);
   }
 
@@ -121,6 +147,16 @@ export class DirectMessagesService {
         where: { id: { in: unreadIds }, readAt: null },
         data: { readAt: now },
       });
+      if (this.gateway) {
+        const reader = await this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { username: true },
+        });
+        const receipt = { kind: 'dm-read' as const, ids: unreadIds, readAt: now.getTime() };
+        // Their "Seen" updates, and the reader's other tabs clear the unread count.
+        if (reader) this.emit(other.id, { ...receipt, with: reader.username, byMe: false });
+        this.emit(userId, { ...receipt, with: other.username, byMe: true });
+      }
     }
 
     return {
@@ -173,6 +209,10 @@ export class DirectMessagesService {
           : [];
       })
       .sort((a, b) => b.lastMessage.sentAt - a.lastMessage.sentAt);
+  }
+
+  private emit(userId: string, event: DirectMessageEvent) {
+    this.gateway?.notify(userId, event);
   }
 
   private async findUser(username: string) {
