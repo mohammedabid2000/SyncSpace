@@ -66,7 +66,9 @@ services:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
     environment:
-      BACKEND: http://frontend:3000
+      # Where "location /" sends the React app: the syncspace_frontend upstream
+      # in infra/nginx/conf.d/default.conf.template (re-resolved on restarts).
+      BACKEND: http://syncspace_frontend
       HTTPS_PORT: ${HTTPS_PORT:-8443}
       SERVER_NAME: localhost
       NGINX_ALWAYS_TLS_REDIRECT: "on"
@@ -121,24 +123,51 @@ services:
     networks:
       - database
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      # Over TCP: on the first start, the image creates the database with a
+      # temporary server that listens only on its Unix socket, so a socket
+      # check reports "ready" before the services can connect over the network.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      # The first start creates the database, which can take over a minute on
+      # a busy machine. Failures only count after this; a quick start is
+      # healthy at its first successful check.
+      start_period: 120s
 
-  # Optional metrics service; start alongside Prometheus when testing monitoring.
+  # One-shot job on every `make up`: create or update the read-only role the
+  # exporter uses (infra/postgres/create-monitor-role.sh).
+  postgres-monitor-init:
+    image: postgres:17-alpine
+    restart: "no"
+    entrypoint: ["/bin/sh", "/usr/local/bin/create-monitor-role.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in your environment file}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment file}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in your environment file}
+      MONITOR_PASSWORD: ${POSTGRES_MONITOR_PASSWORD:-changeme_monitor_password}
+    volumes:
+      - ./infra/postgres/create-monitor-role.sh:/usr/local/bin/create-monitor-role.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+
+  # Postgres metrics for Prometheus. Logs in as syncspace_monitor (pg_monitor:
+  # statistics only, no application tables), never as the application user.
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.18.1
     container_name: syncspace-postgres-exporter
     restart: unless-stopped
     environment:
       DATA_SOURCE_URI: "postgres:5432/${POSTGRES_DB}?sslmode=disable"
-      DATA_SOURCE_USER: ${POSTGRES_USER}
-      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD}
+      DATA_SOURCE_USER: syncspace_monitor
+      DATA_SOURCE_PASS: ${POSTGRES_MONITOR_PASSWORD:-changeme_monitor_password}
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres-monitor-init:
+        condition: service_completed_successfully
     networks:
       - database
       - backend
@@ -183,9 +212,9 @@ services:
     healthcheck:
       test: ["CMD", "vault", "status"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 12
-      start_period: 5s
+      start_period: 30s
 
   # One-shot job on every `make up`: initialize (first run), unseal, write the
   # secrets and one read-only token per service (infra/vault/init.sh).
@@ -197,6 +226,10 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      # Google login (optional). Empty client ID or secret = the button answers 503.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://localhost:${HTTPS_PORT:-8443}/api/auth/google/callback}
     volumes:
       - ./infra/vault/init.sh:/vault/init.sh:ro
       - vault_init:/vault/init
@@ -247,9 +280,10 @@ services:
       - backend
     healthcheck:
       test: ["CMD-SHELL", "curl -s -u elastic:${ELASTIC_PASSWORD:-changeme_elastic_password} http://localhost:9200/_cluster/health | grep -q green"]
-      interval: 30s
+      interval: 15s
       timeout: 10s
-      retries: 5
+      retries: 10
+      start_period: 180s
 
   # Prepare Elasticsearch for the logs: retention, nightly snapshots, the index
   # templates and the writer account Logstash uses (infra/elk/logstash/init.cjs).
@@ -483,7 +517,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 90s
     restart: unless-stopped
     logging: *gelf-logging
     environment:
@@ -540,7 +574,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 90s
 
   # Production Vite build served by the frontend's own Nginx on port 3000.
   frontend:
@@ -559,7 +593,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 60s
 
   # Only this proxy touches the Docker socket. It allows the container
   # endpoints the orchestrator uses (ping, list, create, start, stop, remove)
@@ -615,4 +649,4 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 90s
