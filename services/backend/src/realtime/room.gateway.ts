@@ -151,6 +151,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (event.kind === 'join') {
       // Identity and role come from the server, not from the client's payload.
       const participant: Participant = {
+        userId: session.user.sub,
         name: session.name,
         photo: session.photo,
         online: true,
