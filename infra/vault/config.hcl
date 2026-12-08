@@ -14,3 +14,9 @@ listener "tcp" {
 
 api_addr = "http://vault:8200"
 ui       = false
+
+# Vault normally locks its memory (mlock) so secrets are never swapped to
+# disk. Rootless Docker caps how much memory a user may lock, so mlock fails
+# there with "cannot allocate memory" and Vault restarts forever. Secrets in
+# memory may now reach swap; the data on disk stays encrypted either way.
+disable_mlock = true
