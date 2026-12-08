@@ -5,6 +5,7 @@ import { errorMessage } from "../api/client";
 import { getNekoConnection } from "../data/rooms";
 
 const STREAM_TIMEOUT_MS = 15_000;
+const BROWSER_STARTUP_TIMEOUT_MS = 90_000;
 
 interface BrowserSession {
   client: NekoClient;
@@ -27,14 +28,15 @@ async function connectBrowser(roomId: string, name: string, signal: AbortSignal)
   client.setUrl(new URL(connection.path, window.location.origin).href);
 
   // The room can be ready before its Firefox container starts accepting HTTP.
-  for (let attempt = 0; ; attempt++) {
+  const startupDeadline = performance.now() + BROWSER_STARTUP_TIMEOUT_MS;
+  for (;;) {
     signal.throwIfAborted();
     try {
       await client.login(name, connection.password);
       signal.throwIfAborted();
       return { client, canHost: connection.role === "owner" };
     } catch (error) {
-      if (!(error instanceof NekoApiError) || ![502, 503, 504].includes(error.status) || attempt >= 9) throw error;
+      if (!(error instanceof NekoApiError) || ![502, 503, 504].includes(error.status) || performance.now() >= startupDeadline) throw error;
       await new Promise((resolve) => window.setTimeout(resolve, 1000));
     }
   }
