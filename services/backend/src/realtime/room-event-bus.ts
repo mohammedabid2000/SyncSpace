@@ -10,6 +10,8 @@ import { RoomEvent } from './types.js';
 
 /** One channel carries every room's events; the room id is in the envelope. */
 export const ROOM_EVENTS_CHANNEL = 'syncspace:room-events';
+/** Events addressed to one user (e.g. a direct message), on any instance. */
+export const USER_EVENTS_CHANNEL = 'syncspace:user-events';
 
 interface Envelope {
   /** Instance that published it; that instance has already delivered it. */
@@ -19,6 +21,20 @@ interface Envelope {
 }
 
 export type RemoteRoomEventHandler = (roomId: string, event: RoomEvent) => void;
+
+/** Any JSON event with a `kind`, sent to the sockets of one user. */
+export interface UserEvent {
+  kind: string;
+  [key: string]: unknown;
+}
+
+interface UserEnvelope {
+  origin: string;
+  userId: string;
+  event: UserEvent;
+}
+
+export type RemoteUserEventHandler = (userId: string, event: UserEvent) => void;
 
 /**
  * Copies room events between backend instances over Redis pub/sub, so a
@@ -34,6 +50,7 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
   private publisher: Redis | null = null;
   private subscriber: Redis | null = null;
   private readonly handlers: RemoteRoomEventHandler[] = [];
+  private readonly userHandlers: RemoteUserEventHandler[] = [];
 
   get enabled(): boolean {
     return this.publisher !== null;
@@ -42,6 +59,11 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
   /** Called for every event published by another instance. */
   onRemoteEvent(handler: RemoteRoomEventHandler): void {
     this.handlers.push(handler);
+  }
+
+  /** Called for every user event published by another instance. */
+  onRemoteUserEvent(handler: RemoteUserEventHandler): void {
+    this.userHandlers.push(handler);
   }
 
   onModuleInit(): void {
@@ -71,6 +93,7 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
 
     this.subscriber.on('message', (channel: string, raw: string) => {
       if (channel === ROOM_EVENTS_CHANNEL) this.receive(raw);
+      else if (channel === USER_EVENTS_CHANNEL) this.receiveUserEvent(raw);
     });
     this.subscriber.on('ready', () =>
       this.logger.log(`Relaying room events through Redis (instance ${this.instanceId})`),
@@ -78,8 +101,8 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
 
     // Queued until the first connection; ioredis subscribes again by itself
     // after every reconnect.
-    this.subscriber.subscribe(ROOM_EVENTS_CHANNEL).catch((err: unknown) =>
-      this.logger.error(`Failed to subscribe to ${ROOM_EVENTS_CHANNEL}: ${String(err)}`),
+    this.subscriber.subscribe(ROOM_EVENTS_CHANNEL, USER_EVENTS_CHANNEL).catch((err: unknown) =>
+      this.logger.error(`Failed to subscribe to the event channels: ${String(err)}`),
     );
   }
 
@@ -105,6 +128,20 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
       .publish(ROOM_EVENTS_CHANNEL, JSON.stringify(envelope))
       .catch((err: unknown) =>
         this.logger.warn(`Failed to publish "${event.kind}" for room ${roomId}: ${String(err)}`),
+      );
+  }
+
+  /**
+   * Sends a user event to the other instances. As with publish(), the caller
+   * delivers it to this instance's sockets itself.
+   */
+  publishUserEvent(userId: string, event: UserEvent): void {
+    if (!this.publisher) return;
+    const envelope: UserEnvelope = { origin: this.instanceId, userId, event };
+    this.publisher
+      .publish(USER_EVENTS_CHANNEL, JSON.stringify(envelope))
+      .catch((err: unknown) =>
+        this.logger.warn(`Failed to publish "${event.kind}" for user ${userId}: ${String(err)}`),
       );
   }
 
@@ -150,6 +187,33 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
         handler(envelope.roomId, envelope.event);
       } catch (err) {
         this.logger.warn(`Room event handler failed: ${String(err)}`);
+      }
+    }
+  }
+
+  /** Parses an incoming user event and hands it to the handlers. Public for tests. */
+  receiveUserEvent(raw: string): void {
+    let envelope: UserEnvelope;
+    try {
+      envelope = JSON.parse(raw) as UserEnvelope;
+    } catch {
+      this.logger.warn('Ignoring a malformed message on the user events channel');
+      return;
+    }
+    if (
+      !envelope ||
+      envelope.origin === this.instanceId ||
+      typeof envelope.userId !== 'string' ||
+      !envelope.event ||
+      typeof envelope.event.kind !== 'string'
+    ) {
+      return;
+    }
+    for (const handler of this.userHandlers) {
+      try {
+        handler(envelope.userId, envelope.event);
+      } catch (err) {
+        this.logger.warn(`User event handler failed: ${String(err)}`);
       }
     }
   }
