@@ -8,11 +8,12 @@ import type { Account } from "../data/types";
 export interface AuthValue {
   account: Account | null;
   signedIn: boolean;
+  loading: boolean;
   signIn: (credentials: { username: string; password: string }) => Promise<Account>;
   signUp: (details: { username: string; email: string; password: string }) => Promise<Account>;
-  signOut: () => void;
+  signOut: () => Promise<void>;
   /** Profile edits from the account page. */
-  updateAccount: (changes: Partial<Account>) => void;
+  updateAccount: (changes: Pick<Account, "name" | "photo">) => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthValue | null>(null);

@@ -81,12 +81,19 @@ export class RoomsController {
     return this.roomsService.joinRoom(id, user);
   }
 
+  @Get(':id/viewers')
+  @Roles(RoomRole.OWNER)
+  viewers(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.roomsService.viewers(id, user.sub);
+  }
+
   @Post(':id/leave')
   async leave(
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Body('successorUserId', new ParseUUIDPipe({ optional: true })) successorUserId?: string,
   ) {
-    return this.roomsService.leaveRoom(id, user.sub);
+    return this.roomsService.leaveRoom(id, user.sub, successorUserId);
   }
 
   @Patch(':id/members/:userId/role')

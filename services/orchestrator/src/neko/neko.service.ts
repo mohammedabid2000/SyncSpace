@@ -25,6 +25,7 @@ export class NekoService {
         `NEKO_SERVER_PATH_PREFIX=/neko/${sessionId}`,
         'NEKO_SERVER_PROXY=true',
         `NEKO_WEBRTC_UDPMUX=${udpPort}`,
+        `NEKO_WEBRTC_TCPMUX=${udpPort}`,
         `NEKO_WEBRTC_NAT1TO1=${process.env.NEKO_WEBRTC_NAT1TO1 || '127.0.0.1'}`,
         `NEKO_MEMBER_MULTIUSER_USER_PASSWORD=${viewerPassword}`,
         'NEKO_MEMBER_MULTIUSER_USER_PROFILE={"can_login":true,"can_connect":true,"can_watch":true,"can_host":false,"can_share_media":false,"can_access_clipboard":false}',
@@ -34,12 +35,14 @@ export class NekoService {
       ExposedPorts: {
         '8080/tcp': {},
         [`${udpPort}/udp`]: {},
+        [`${udpPort}/tcp`]: {},
       },
       HostConfig: {
         AutoRemove: true,
         NetworkMode: 'syncspace-neko',
         PortBindings: {
           [`${udpPort}/udp`]: [{ HostPort: String(udpPort) }],
+          [`${udpPort}/tcp`]: [{ HostPort: String(udpPort) }],
         },
       },
     });
