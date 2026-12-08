@@ -1,12 +1,63 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional, OnModuleDestroy } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { Participant, RoomEvent, RoomRole } from './types.js';
+import { RoomEventBus } from './room-event-bus.js';
 
 @Injectable()
-export class PresenceService {
+export class PresenceService implements OnModuleDestroy {
+  private readonly viewerEntries = new Map<WebSocket, string>();
+  private readonly viewerRefresh = setInterval(() => {
+    for (const [roomId, sockets] of this.rooms) {
+      const entries = [...sockets.keys()].flatMap((socket) => {
+        const entry = this.viewerEntries.get(socket);
+        return entry && socket.readyState === WebSocket.OPEN ? [entry] : [];
+      });
+      this.saveViewers(roomId, entries);
+    }
+  }, 10_000).unref();
+
+  onModuleDestroy(): void {
+    clearInterval(this.viewerRefresh);
+  }
+
+  private saveViewers(roomId: string, entries: string[]): void {
+    void this.bus?.recordViewers(roomId, entries).catch(() => {
+      this.logger.warn('Could not refresh shared room presence');
+    });
+  }
+
+  async viewers(roomId: string): Promise<{ userId: string; name: string }[]> {
+    const remote = await this.bus?.readViewers(roomId).catch(() => []) ?? [];
+    const viewers = new Map<string, { userId: string; name: string }>();
+    for (const entry of remote) {
+      const { userId, name } = JSON.parse(entry) as { userId: string; name: string };
+      viewers.set(userId, { userId, name });
+    }
+    for (const [socket, participant] of this.rooms.get(roomId) ?? []) {
+      if (participant.userId && socket.readyState === WebSocket.OPEN) {
+        viewers.set(participant.userId, { userId: participant.userId, name: participant.name });
+      }
+    }
+    return [...viewers.values()];
+  }
+
   private readonly logger = new Logger(PresenceService.name);
   private readonly rooms = new Map<string, Map<WebSocket, Participant>>();
   private readonly socketToRoom = new Map<WebSocket, string>();
+
+  /**
+   * The roster here holds only this instance's sockets; the bus copies
+   * broadcasts to the other instances so their sockets get them too.
+   */
+  constructor(@Optional() private readonly bus?: RoomEventBus) {
+    bus?.onRemoteEvent((roomId, event) => this.applyRemoteEvent(roomId, event));
+  }
+
+  /** True when other backend instances may hold participants of a room. */
+  get isDistributed(): boolean {
+    return this.bus?.enabled ?? false;
+  }
 
   addParticipant(
     roomId: string,
@@ -19,6 +70,11 @@ export class PresenceService {
       this.rooms.set(roomId, room);
     }
 
+    if (participant.userId && !this.viewerEntries.has(socket)) {
+      const entry = JSON.stringify({ socketId: randomUUID(), userId: participant.userId, name: participant.name });
+      this.viewerEntries.set(socket, entry);
+      this.saveViewers(roomId, [entry]);
+    }
     room.set(socket, participant);
     this.socketToRoom.set(socket, roomId);
 
@@ -44,6 +100,13 @@ export class PresenceService {
     }
 
     const participant = room.get(socket);
+    const entry = this.viewerEntries.get(socket);
+    if (entry) {
+      this.viewerEntries.delete(socket);
+      void this.bus?.removeViewer(roomId, entry).catch(() => {
+        this.logger.warn('Could not remove shared room presence');
+      });
+    }
     room.delete(socket);
     this.socketToRoom.delete(socket);
 
@@ -64,6 +127,10 @@ export class PresenceService {
   getParticipants(roomId: string): Participant[] {
     const room = this.rooms.get(roomId);
     return room ? Array.from(room.values()) : [];
+  }
+
+  getParticipantBySocket(roomId: string, socket: WebSocket): Participant | null {
+    return this.rooms.get(roomId)?.get(socket) ?? null;
   }
 
   getSockets(roomId: string, excludeSocket?: WebSocket): WebSocket[] {
@@ -97,7 +164,30 @@ export class PresenceService {
     return null;
   }
 
+  /**
+   * Sends an event to every socket in the room on every instance, except
+   * excludeSocket (which is always local to this instance).
+   */
   broadcast(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
+    this.deliverLocally(roomId, event, excludeSocket);
+    if (event.kind === "room-closed") this.closeSockets(roomId);
+    this.bus?.publish(roomId, event);
+  }
+
+  /** An event broadcast by another instance: mirror its state change, then deliver. */
+  private applyRemoteEvent(roomId: string, event: RoomEvent): void {
+    if (event.kind === 'role') {
+      this.updateRole(roomId, event.name, event.role);
+    }
+    this.deliverLocally(roomId, event);
+    if (event.kind === 'room-closed') this.closeSockets(roomId);
+  }
+
+  private closeSockets(roomId: string): void {
+    for (const socket of this.getSockets(roomId)) socket.close(4004, 'Room closed');
+  }
+
+  private deliverLocally(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
     const sockets = this.getSockets(roomId, excludeSocket);
     if (sockets.length === 0) return;
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import RequireAuth from "./RequireAuth";
@@ -26,27 +26,32 @@ function renderAt(path: string) {
 
 describe("RequireAuth", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "Missing refresh token" }, { status: 401 })));
   });
+  afterEach(() => vi.unstubAllGlobals());
 
-  it("sends a visitor to the sign-in page instead of a protected one", () => {
+  it("sends a visitor to the sign-in page instead of a protected one", async () => {
     renderAt("/home");
-    expect(screen.getByText("sign in page")).toBeInTheDocument();
+    expect(await screen.findByText("sign in page")).toBeInTheDocument();
     expect(screen.queryByText("home page")).not.toBeInTheDocument();
   });
 
-  it("keeps a room out of reach until you are signed in", () => {
+  it("keeps a room out of reach until you are signed in", async () => {
     renderAt("/room/friday-movie-night");
+    await screen.findByText("sign in page");
     expect(screen.queryByText("room page")).not.toBeInTheDocument();
   });
 
-  it("lets a signed-in user through", () => {
-    window.localStorage.setItem(
-      "syncspace.session",
-      JSON.stringify({ account: { name: "Yasser", email: "yasser@example.com" } }),
-    );
+  it("restores a signed-in user from the refresh cookie", async () => {
+    const user = { id: "a", username: "yasser", displayName: "Yasser", email: "yasser@example.com" };
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ user, accessToken: "test-token", expiresIn: 900 }))
+      .mockResolvedValueOnce(Response.json(user));
     renderAt("/home");
-    expect(screen.getByText("home page")).toBeInTheDocument();
+    expect(await screen.findByText("home page")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith("/api/auth/refresh", expect.objectContaining({ credentials: "include" }));
+    const profileHeaders = vi.mocked(fetch).mock.calls[1][1]?.headers as Headers;
+    expect(profileHeaders.get("Authorization")).toBe("Bearer test-token");
   });
 });
 

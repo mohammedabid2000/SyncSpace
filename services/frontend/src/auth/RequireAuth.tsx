@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useAuth } from "./authContext";
+import { LoadingStatus } from "../components/Skeleton";
 import { safeNext } from "./safeNext";
 
 /**
@@ -8,8 +9,10 @@ import { safeNext } from "./safeNext";
  * instead of dumping everyone on /home.
  */
 export default function RequireAuth() {
-  const { signedIn } = useAuth();
+  const { signedIn, loading } = useAuth();
   const location = useLocation();
+
+  if (loading) return <LoadingStatus label="Checking your session" />;
 
   if (!signedIn) {
     const next = `${location.pathname}${location.search}`;
@@ -25,9 +28,10 @@ export default function RequireAuth() {
  * an old link to either should not look like being signed out.
  */
 export function RedirectIfSignedIn() {
-  const { signedIn } = useAuth();
+  const { signedIn, loading } = useAuth();
   const params = new URLSearchParams(useLocation().search);
 
+  if (loading) return <LoadingStatus label="Checking your session" />;
   if (signedIn) return <Navigate to={safeNext(params.get("next"))} replace />;
   return <Outlet />;
 }

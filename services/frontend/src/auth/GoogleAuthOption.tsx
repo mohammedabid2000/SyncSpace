@@ -1,7 +1,7 @@
 import Button from "../components/Button";
 import GoogleIcon from "./GoogleIcon";
 
-const API_URL = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
+import { API_URL } from "../api/client";
 const GOOGLE_AUTH_URL = import.meta.env.VITE_GOOGLE_AUTH_URL || `${API_URL}/auth/google`;
 
 interface GoogleAuthOptionProps {

@@ -1,0 +1,12 @@
+# Loaded by Grafana at startup: the Prometheus container is the default
+# data source for every dashboard.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

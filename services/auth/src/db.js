@@ -41,4 +41,4 @@ export function createDatabase(databaseUrl) {
     ping,
     close,
   };
-};
+}

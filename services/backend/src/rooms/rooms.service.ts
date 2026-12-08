@@ -4,67 +4,75 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { RoomRole } from '@prisma/client';
+import { FriendshipStatus, Prisma, RoomRole } from '@prisma/client';
+import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
+import { PresenceService } from '../realtime/presence.service.js';
+import { OrchestratorClient } from './orchestrator.client.js';
 
 @Injectable()
 export class RoomsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orchestratorClient: OrchestratorClient,
+    @Optional() private readonly presence?: PresenceService,
+  ) {}
 
-  private async ensureUserExists(userId: string) {
-    const existing = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!existing) {
-      await this.prisma.user.create({
+  async create(user: AuthenticatedUser, data: CreateRoomDto) {
+    const userId = user.sub;
+    const session = await this.orchestratorClient.createSession();
+    try {
+      return await this.prisma.room.create({
         data: {
-          id: userId,
-          username: `user_${userId.slice(0, 8)}`,
-          email: `${userId}@syncspace.local`,
-          displayName: 'SyncSpace User',
-        },
-      });
-    }
-  }
-
-  async create(userId: string, data: CreateRoomDto) {
-    await this.ensureUserExists(userId);
-
-    return this.prisma.room.create({
-      data: {
-        name: data.name,
-        description: data.description,
-        isPrivate: data.isPrivate ?? false,
-        workspaceId: data.workspaceId,
-        members: {
-          create: {
-            userId,
-            role: RoomRole.OWNER,
+          name: data.name,
+          description: data.description,
+          isPrivate: data.isPrivate ?? false,
+          members: {
+            create: {
+              userId,
+              role: RoomRole.OWNER,
+            },
           },
-        },
-      },
-      include: {
-        members: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                username: true,
-                displayName: true,
-                avatar: true,
-              },
+          nekoSession: {
+            create: {
+              sessionId: session.id,
+              httpPort: session.httpPort,
+              udpPort: session.udpPort,
+              ownerPassword: session.credentials.ownerPassword,
+              viewerPassword: session.credentials.viewerPassword,
             },
           },
         },
-        _count: {
-          select: {
-            members: true,
-            messages: true,
+        include: {
+          members: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  avatar: true,
+                },
+              },
+            },
+          },
+          _count: {
+            select: {
+              members: true,
+              messages: true,
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error) {
+      await this.orchestratorClient.deleteSession(session.id);
+      throw error;
+    }
   }
 
   async findAll(userId: string) {
@@ -125,6 +133,35 @@ export class RoomsService {
     return room;
   }
 
+  async getNekoConnection(roomId: string, userId: string) {
+    const member = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId } },
+      select: { role: true },
+    });
+    if (!member) {
+      throw new ForbiddenException('Join the room before connecting to Neko');
+    }
+
+    const session = await this.prisma.roomNekoSession.findUnique({
+      where: { roomId },
+      select: {
+        sessionId: true,
+        ownerPassword: true,
+        viewerPassword: true,
+      },
+    });
+    if (!session) {
+      throw new NotFoundException('Neko session not found for this room');
+    }
+
+    const isOwner = member.role === RoomRole.OWNER;
+    return {
+      path: `/neko/${session.sessionId}/`,
+      role: isOwner ? 'owner' : 'viewer',
+      password: isOwner ? session.ownerPassword : session.viewerPassword,
+    };
+  }
+
   async update(id: string, data: UpdateRoomDto) {
     return this.prisma.room.update({
       where: { id },
@@ -132,91 +169,213 @@ export class RoomsService {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.description !== undefined ? { description: data.description } : {}),
         ...(data.isPrivate !== undefined ? { isPrivate: data.isPrivate } : {}),
+        ...(data.maxMembers !== undefined ? { maxMembers: data.maxMembers } : {}),
       },
     });
+  }
+
+  private async stopNekoForRoom(roomId: string): Promise<void> {
+    const saved = await this.prisma.roomNekoSession.findUnique({
+      where: { roomId },
+      select: { sessionId: true },
+    });
+    if (saved) {
+      await this.orchestratorClient.deleteSession(saved.sessionId);
+    }
   }
 
   async remove(id: string) {
-    return this.prisma.room.delete({
-      where: { id },
-    });
+    await this.stopNekoForRoom(id);
+    const room = await this.prisma.room.delete({ where: { id } });
+    this.presence?.broadcast(id, { kind: 'room-closed' });
+    return room;
   }
 
-  async joinRoom(roomId: string, userId: string) {
-    await this.ensureUserExists(userId);
-
-    const room = await this.prisma.room.findUnique({
-      where: { id: roomId },
-      include: {
-        members: { where: { userId } },
-      },
+  async inviteFriend(roomId: string, senderId: string, recipientId: string) {
+    const sender = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId: senderId } },
+      select: { role: true, room: { select: { isPrivate: true } } },
     });
-
-    if (!room) {
-      throw new NotFoundException(`Room with ID ${roomId} not found`);
+    if (!sender || (sender.room.isPrivate && sender.role !== RoomRole.OWNER)) {
+      throw new ForbiddenException('You cannot send invitations for this room.');
     }
 
-    if (room.members.length > 0) {
-      throw new ConflictException('You are already a member of this room');
-    }
-
-    if (room.isPrivate) {
-      throw new ForbiddenException('Cannot directly join a private room');
-    }
-
-    return this.prisma.roomMember.create({
-      data: {
-        roomId,
-        userId,
-        role: RoomRole.MEMBER,
-      },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            displayName: true,
-            avatar: true,
-          },
-        },
-      },
-    });
-  }
-
-  async leaveRoom(roomId: string, userId: string) {
-    const membership = await this.prisma.roomMember.findUnique({
+    const friendship = await this.prisma.friendship.findFirst({
       where: {
-        roomId_userId: {
-          roomId,
-          userId,
-        },
+        status: FriendshipStatus.ACCEPTED,
+        OR: [
+          { requesterId: senderId, addresseeId: recipientId },
+          { requesterId: recipientId, addresseeId: senderId },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!friendship) throw new ForbiddenException('You can only invite friends.');
+
+    const recipient = await this.prisma.roomMember.findUnique({
+      where: { roomId_userId: { roomId, userId: recipientId } },
+    });
+    if (recipient) throw new ConflictException('Your friend is already in this room.');
+
+    await this.prisma.roomInvitation.upsert({
+      where: { roomId_recipientId: { roomId, recipientId } },
+      create: { roomId, recipientId, senderId },
+      update: sender.room.isPrivate ? { senderId, seenAt: null } : { roomId },
+    });
+  }
+
+  async hasUnreadInvitations(recipientId: string) {
+    const invitation = await this.prisma.roomInvitation.findFirst({
+      where: { recipientId, seenAt: null },
+      select: { roomId: true },
+    });
+    return { unread: invitation !== null };
+  }
+
+  async readInvitations(recipientId: string) {
+    const invitations = await this.prisma.roomInvitation.findMany({
+      where: { recipientId },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        roomId: true,
+        room: { select: { name: true, isPrivate: true } },
+        sender: { select: { username: true, displayName: true } },
       },
     });
-
-    if (!membership) {
-      throw new NotFoundException('You are not a member of this room');
-    }
-
-    if (membership.role === RoomRole.OWNER) {
-      const memberCount = await this.prisma.roomMember.count({
-        where: { roomId },
+    if (invitations.length) {
+      await this.prisma.roomInvitation.updateMany({
+        where: { recipientId, seenAt: null, roomId: { in: invitations.map(({ roomId }) => roomId) } },
+        data: { seenAt: new Date() },
       });
+    }
+    return invitations;
+  }
 
-      if (memberCount > 1) {
-        throw new BadRequestException(
-          'Room owner cannot leave without transferring ownership to another member',
-        );
+  async joinRoom(roomId: string, user: AuthenticatedUser, fromInvitation = false) {
+    const userId = user.sub;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const room = await tx.room.findUnique({
+            where: { id: roomId },
+            include: {
+              members: { where: { userId } },
+              _count: { select: { members: true } },
+            },
+          });
+
+          if (!room) {
+            throw new NotFoundException(`Room with ID ${roomId} not found`);
+          }
+
+          if (room.members.length > 0) {
+            throw new ConflictException('You are already a member of this room');
+          }
+
+          if (fromInvitation) {
+            const invitation = await tx.roomInvitation.findUnique({
+              where: { roomId_recipientId: { roomId, recipientId: userId } },
+            });
+            if (!invitation) throw new NotFoundException('This room invitation is no longer available.');
+            if (room.isPrivate) {
+              const sender = await tx.roomMember.findUnique({
+                where: { roomId_userId: { roomId, userId: invitation.senderId } },
+                select: { role: true },
+              });
+              if (sender?.role !== RoomRole.OWNER) {
+                throw new ForbiddenException('Ask the current host for a private room invitation.');
+              }
+            }
+          } else if (room.isPrivate) {
+            throw new ForbiddenException('Cannot directly join a private room');
+          }
+
+          if (room.maxMembers != null && room._count.members >= room.maxMembers) {
+            throw new ForbiddenException("This room has reached its member limit.");
+          }
+
+          await tx.roomInvitation.deleteMany({ where: { roomId, recipientId: userId } });
+          return tx.roomMember.create({
+            data: {
+              roomId,
+              userId,
+              role: RoomRole.MEMBER,
+            },
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  avatar: true,
+                },
+              },
+            },
+          });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
+        if (error.code === 'P2002') {
+          throw new ConflictException('You are already a member of this room');
+        }
+        if (error.code !== 'P2034') throw error;
+      }
+    }
+    throw new ServiceUnavailableException('The room is busy. Try joining again.');
+  }
+
+  async viewers(roomId: string, ownerId: string) {
+    const viewers = await this.presence?.viewers(roomId) ?? [];
+    const members = await this.prisma.roomMember.findMany({
+      where: { roomId, userId: { in: viewers.filter((viewer) => viewer.userId !== ownerId).map((viewer) => viewer.userId) } },
+      select: { userId: true },
+    });
+    const memberIds = new Set(members.map((member) => member.userId));
+    return viewers.filter((viewer) => memberIds.has(viewer.userId));
+  }
+
+  async leaveRoom(roomId: string, userId: string, successorUserId?: string) {
+    const departed = await this.prisma.$transaction(async (tx) => {
+      const membership = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId } },
+      });
+      if (!membership) {
+        throw new NotFoundException('You are not a member of this room');
       }
 
-      // If owner is the only member left, deleting the room
-      return this.prisma.room.delete({
-        where: { id: roomId },
-      });
-    }
+      if (membership.role === RoomRole.OWNER) {
+        if (!successorUserId || successorUserId === userId) {
+          throw new BadRequestException('Select a viewer to become host, or close the room.');
+        }
+        const online = await this.presence?.viewers(roomId) ?? [];
+        const successor = await tx.roomMember.findUnique({
+          where: { roomId_userId: { roomId, userId: successorUserId } },
+        });
+        if (!successor || !online.some((viewer) => viewer.userId === successorUserId)) {
+          throw new ConflictException('That viewer is no longer available.');
+        }
 
-    return this.prisma.roomMember.delete({
-      where: { id: membership.id },
-    });
+        await tx.roomMember.update({
+          where: { id: successor.id },
+          data: { role: RoomRole.OWNER },
+        });
+      }
+
+      const removed = await tx.roomMember.delete({ where: { id: membership.id } });
+      return { removed, transferred: membership.role === RoomRole.OWNER };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          throw new ConflictException('Room membership changed. Try leaving again.');
+        }
+        throw error;
+      });
+
+    if (departed.transferred && successorUserId) {
+      this.presence?.broadcast(roomId, { kind: 'host-changed', userId: successorUserId });
+    }
+    return departed.removed;
   }
 
   async updateMemberRole(
@@ -304,11 +463,13 @@ export class RoomsService {
           },
         },
       },
-      orderBy: { createdAt: 'asc' },
+      // Newest first so `take` keeps the latest messages, then flip them back
+      // to chronological order for the chat UI.
+      orderBy: { createdAt: 'desc' },
       take: limit,
     });
 
-    return messages.map((m) => ({
+    return messages.reverse().map((m) => ({
       id: m.id,
       author: m.sender.displayName || m.sender.username,
       text: m.content,

@@ -1,4 +1,11 @@
-import { hashPassword, verifyPassword } from '../security/hashing.js'
+import {
+  hashPassword,
+  verifyPassword,
+  generateRefreshToken,
+  hashToken,
+} from '../security/hashing.js';
+
+const REFRESH_COOKIE_NAME = 'refresh_token';
 
 const publicUserSchema = {
   type: 'object',
@@ -21,6 +28,34 @@ function toPublicUser(row) {
     globalRole: row.global_role,
     createdAt: row.created_at,
   };
+}
+
+function getRefreshCookieOption(config) {
+  return {
+    httpOnly: true,
+    secure: config.cookieSecure,
+    sameSite: 'strict',
+    path: config.cookiePath,
+  };
+}
+
+export async function issueRefreshSession(fastify, reply, userId) {
+  const rawRefreshToken = generateRefreshToken();
+  const tokenHash = hashToken(rawRefreshToken);
+
+  const maxAgeSeconds = fastify.config.refreshTokenDays * 24 * 60 * 60;
+  const expiresAt = new Date(Date.now() + maxAgeSeconds * 1000);
+
+  await fastify.db.query(
+    `INSERT INTO auth.refresh_tokens (user_id, token_hash, expires_at)
+    VALUES ($1, $2, $3)`,
+    [userId, tokenHash, expiresAt],
+  );
+
+  reply.setCookie(REFRESH_COOKIE_NAME, rawRefreshToken, {
+    ...getRefreshCookieOption(fastify.config),
+    maxAge: maxAgeSeconds,
+  });
 }
 
 export async function authRoutes(fastify) {
@@ -56,14 +91,19 @@ export async function authRoutes(fastify) {
       const email = request.body.email.trim().toLowerCase();
       const displayName = request.body.displayName?.trim() || username;
 
+      const globalRole =
+        fastify.config.adminBootstrapEmail && email === fastify.config.adminBootstrapEmail
+          ? 'ADMIN'
+          : 'USER';
+
       const passwordHash = await hashPassword(request.body.password);
 
       try {
         const result = await fastify.db.query(
-          `INSERT INTO auth.users (username, email, password_hash, display_name)
-          VALUES ($1, $2, $3, $4)
+          `INSERT INTO auth.users (username, email, password_hash, display_name, global_role)
+          VALUES ($1, $2, $3, $4, $5)
           RETURNING id, username, email, display_name, global_role, created_at`,
-          [username, email, passwordHash, displayName],
+          [username, email, passwordHash, displayName, globalRole],
         );
         return reply.code(201).send({ user: toPublicUser(result.rows[0]) });
       } catch (err) {
@@ -80,7 +120,7 @@ export async function authRoutes(fastify) {
     {
       schema: {
         tags: ['Auth'],
-        summary: 'Login with username or email and receive a 15-minute Access JWT',
+        summary: 'Login with username or email and receive a 15-minute Access JWT + 7d HttpOnly Refresh Cookie',
         body: {
           type: 'object',
           required: ['password'],
@@ -120,7 +160,7 @@ export async function authRoutes(fastify) {
       const result = await fastify.db.query(
         `SELECT id, username, email, password_hash, display_name, global_role, created_at
         FROM auth.users
-        WHERE username = $1 OR email = Lower($1)
+        WHERE username = $1 OR email = LOWER($1)
         LIMIT 1`,
         [rawLogin],
       );
@@ -136,8 +176,11 @@ export async function authRoutes(fastify) {
       const accessToken = fastify.jwt.sign({
         sub: user.id,
         username: user.username,
+        email: user.email,
         role: user.global_role,
       });
+
+      await issueRefreshSession(fastify, reply, user.id);
 
       return reply.code(200).send({
         accessToken,
@@ -145,6 +188,115 @@ export async function authRoutes(fastify) {
         expiresIn: 900,
         user: toPublicUser(user),
       });
+    },
+  );
+
+  fastify.post(
+    '/auth/refresh',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Rotate HttpOnly refresh cookie and receive a fresh 15m access JWT',
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              accessToken: { type: 'string' },
+              tokenType: { type: 'string' },
+              expiresIn: { type: 'number' },
+              user: publicUserSchema,
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const rawToken = request.cookies?.[REFRESH_COOKIE_NAME];
+      if (!rawToken) {
+        return reply.code(401).send({ error: 'Missing refresh token' });
+      }
+
+      const tokenHash = hashToken(rawToken);
+
+      const revoked = await fastify.db.query(
+        `UPDATE auth.refresh_tokens
+        SET revoked_at = NOW()
+        WHERE token_hash = $1
+          AND revoked_at IS NULL
+          AND expires_at > NOW()
+        RETURNING user_id`,
+        [tokenHash],
+      );
+
+      if (revoked.rows.length === 0) {
+        reply.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOption(fastify.config));
+        return reply.code(401).send({ error: 'Invalid or expired refresh token' });
+      }
+
+      const userId = revoked.rows[0].user_id;
+
+      const userResult = await fastify.db.query(
+        `SELECT id, username, email, display_name, global_role, created_at FROM auth.users
+        WHERE id = $1`,
+        [userId],
+      );
+
+      const user = userResult.rows[0];
+      if (!user) {
+        reply.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOption(fastify.config));
+        return reply.code(401).send({ error: 'User account no longer exists' });
+      }
+
+      const accessToken = fastify.jwt.sign({
+        sub: user.id,
+        username: user.username,
+        email: user.email,
+        role: user.global_role,
+      });
+
+      await issueRefreshSession(fastify, reply, user.id);
+
+      return reply.code(200).send({
+        accessToken,
+        tokenType: 'Bearer',
+        expiresIn: 900,
+        user: toPublicUser(user),
+      });
+    },
+  );
+
+  fastify.post(
+    '/auth/logout',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Revoke current refresh session in DB and clear HttpOnly cookie',
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              message: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const rawToken = request.cookies?.[REFRESH_COOKIE_NAME];
+
+      if (rawToken) {
+        const tokenHash = hashToken(rawToken);
+        await fastify.db.query(
+          `UPDATE auth.refresh_tokens
+          SET revoked_at = NOW()
+          WHERE token_hash = $1
+            AND revoked_at IS NULL`,
+          [tokenHash],
+        );
+      }
+      reply.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOption(fastify.config));
+
+      return reply.code(200).send({ message: 'Logged out' });
     },
   );
 

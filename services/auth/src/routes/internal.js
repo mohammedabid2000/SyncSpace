@@ -6,7 +6,7 @@ export async function internalRoutes(fastify) {
         tags: ['Internal (Backend Only)'],
         summary: 'Verify an access JWT for internal SyncSpace microservices (Dev 3 Backend)',
         body: {
-          type: 'object',
+          type: ['object', 'null'],
           additionalProperties: false,
           properties: {
             token: { type: 'string', minLength: 1 },
@@ -27,8 +27,10 @@ export async function internalRoutes(fastify) {
         const payload = fastify.jwt.verify(token);
         return reply.code(200).send({
           valid: true,
+          sub: payload.sub,
           userId: payload.sub,
           username: payload.username,
+          email: payload.email,
           globalRole: payload.role,
         });
       } catch {
