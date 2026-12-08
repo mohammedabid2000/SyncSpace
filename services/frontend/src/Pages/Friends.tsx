@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { Search, UserPlus, UserMinus, Check, X, RotateCw } from "lucide-react";
+import { Link } from "react-router";
+import { Search, UserPlus, UserMinus, Check, X, RotateCw, MessageCircle } from "lucide-react";
 import AppNav from "../components/AppNav";
 import PopUp from "../components/PopUp";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
+import { buttonClasses } from "../components/buttonStyles";
 import IconButton from "../components/IconButton";
 import Card from "../components/Card";
 import StatusDot from "../components/StatusDot";
@@ -225,10 +227,16 @@ function Friends() {
             <Avatar src={profile.photo} name={profile.name} className="size-24 text-3xl" />
             <p className="mt-2 text-xl font-medium text-secondary">{profile.name}</p>
             <StatusDot online={profile.online} />
-            <Button variant="dangerOutline" onClick={() => setToRemove(profile.name)} className="mt-6">
-              <UserMinus className="size-4" aria-hidden="true" />
-              Remove friend
-            </Button>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link to={`/messages?with=${encodeURIComponent(profile.name)}`} className={buttonClasses({})}>
+                <MessageCircle className="size-4" aria-hidden="true" />
+                Message
+              </Link>
+              <Button variant="dangerOutline" onClick={() => setToRemove(profile.name)}>
+                <UserMinus className="size-4" aria-hidden="true" />
+                Remove friend
+              </Button>
+            </div>
           </div>
         )}
       </PopUp>
