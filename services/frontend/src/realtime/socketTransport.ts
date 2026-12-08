@@ -3,10 +3,6 @@ import type { CreateTransport, RoomEvent, TransportOptions } from "./types";
 
 // WebSocket transport, served by the backend's room gateway.
 //
-// Set VITE_REALTIME_URL and `createTransport` picks this instead of the
-// tab-to-tab channel; nothing above the transport layer changes. The hook owns
-// reconnection, so a drop here is reported as "closed" and not retried locally.
-//
 // The backend checks the access token once, when the socket opens, and closes
 // it with 1008 if the token is missing or invalid. Browsers cannot set headers
 // on a WebSocket, so the token goes in the URL as ?token=. It is read on every
@@ -69,7 +65,6 @@ export function createSocketTransport(
 
     // Both paths mean the same thing to the hook: this transport is finished,
     // start a new one after the backoff (which reads a fresh token).
-    socket.onerror = () => handlers.onStatus("closed");
     socket.onclose = () => handlers.onStatus("closed");
 
     return {

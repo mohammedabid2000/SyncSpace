@@ -11,6 +11,8 @@ export interface Person {
 
 /** The signed-in user. */
 export interface Account {
+  id?: string;
+  username?: string;
   name: string;
   email: string;
   photo?: string;
@@ -47,7 +49,9 @@ export interface Room {
   visibility: RoomVisibility;
   /** Name of the person who owns the room. */
   hostName: string;
-  peopleLimit: number;
+  hostId?: string;
+  description?: string | null;
+  peopleLimit?: number;
   participantCount: number;
   /** Epoch ms — rooms are listed newest first. */
   createdAt: number;

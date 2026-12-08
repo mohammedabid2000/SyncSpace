@@ -9,7 +9,7 @@
 // Change VERSION to throw away old caches after a big update.
 
 const CACHE_PREFIX = "syncspace-";
-const VERSION = CACHE_PREFIX + "v1";
+const VERSION = CACHE_PREFIX + "v2";
 const APP_SHELL = ["/", "/index.html", "/syncspace-logo.svg", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 // 1. Install: save the app shell
@@ -41,7 +41,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   // Only our own GET requests (never the backend API, WebSockets or other sites)
-  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api")) return;
+  if (request.method !== "GET" || url.origin !== self.location.origin || /^\/(api|ws|neko)(\/|$)/.test(url.pathname)) return;
 
   const cacheKey = request.mode === "navigate" ? "/index.html" : request;
   const fetchAndCache = () => fetch(request).then((response) => save(cacheKey, response));
