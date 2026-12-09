@@ -138,7 +138,7 @@ services:
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     volumes:
-      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
+      - ./services/vault/config.hcl:/vault/config/config.hcl:ro
       - vault_data:/vault/file
       - vault_logs:/vault/logs
     networks:
@@ -159,8 +159,11 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://localhost:${HTTPS_PORT:-8443}/api/auth/google/callback}
     volumes:
-      - ./infra/vault/init.sh:/vault/init.sh:ro
+      - ./services/vault/init.sh:/vault/init.sh:ro
       - vault_init:/vault/init
       - vault_token_auth:/vault/tokens/auth
       - vault_token_backend:/vault/tokens/backend
@@ -358,7 +361,7 @@ services:
       VAULT_SECRET_PATH: secret/data/backend
       VAULT_TOKEN_FILE: /run/vault/token
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
@@ -376,7 +379,7 @@ services:
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "dist/main.js"]
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
@@ -416,7 +419,7 @@ services:
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "src/server.js"]
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_auth:/run/vault:ro
     depends_on:
       postgres:
@@ -493,7 +496,7 @@ services:
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "dist/main.js"]
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_orchestrator:/run/vault:ro
     environment:
       PORT: 3100

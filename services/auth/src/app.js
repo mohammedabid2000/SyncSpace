@@ -59,10 +59,7 @@ export async function buildApp({ db, config, logger = true }) {
   await fastify.register(authRoutes);
   await fastify.register(internalRoutes);
   await fastify.register(rbacRoutes);
-<<<<<<< HEAD
   await fastify.register(oauthRoutes);
-=======
->>>>>>> develop
 
   return fastify;
 }
