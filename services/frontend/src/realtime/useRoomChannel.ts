@@ -14,31 +14,23 @@ import type { RoomState } from "./roomReducer";
 import { newId } from "./types";
 import type { RoomEvent, Transport } from "./types";
 
-/** First retry waits this long; each further one doubles up to the cap. */
 const RETRY_BASE_MS = 500;
 const RETRY_MAX_MS = 10_000;
-/** A message with no echo by then is shown as failed. */
 const DELIVERY_TIMEOUT_MS = 6_000;
-/** Expired cursors and typing flags are swept on this interval. */
 const PRUNE_INTERVAL_MS = 1_000;
 
 const createTransport = createSocketTransport(import.meta.env.VITE_REALTIME_URL || "/ws");
 
 export interface RoomChannel {
   state: RoomState;
-  /** The local user's role in this room. */
   role: RoomRole;
   canControl: boolean;
   canGrant: boolean;
-  /** Names currently typing, excluding the local user. */
   typing: string[];
   sendChat: (text: string) => void;
-  /** Re-sends a message that failed, under its original id. */
   retryChat: (id: string) => void;
-  /** Pointer position in stream coordinates (0..1); coalesced to one per frame. */
   sendCursor: (x: number, y: number) => void;
   notifyTyping: () => void;
-  /** A message for the local user, or null. Clear it once shown. */
   notice: string | null;
   clearNotice: () => void;
   grantRole: (name: string, role: RoomRole) => void;
@@ -56,17 +48,11 @@ export function useRoomChannel(
 
   const notifyRoomEvent = useEffectEvent((event: RoomEvent) => onRoomEvent?.(event));
   const transportRef = useRef<Transport | null>(null);
-  /** Pending cursor, flushed once per animation frame. */
   const pendingCursor = useRef<{ x: number; y: number } | null>(null);
   const frameRef = useRef<number | null>(null);
-  /** Delivery timers, so unmounting cannot mark a message failed later. */
   const deliveryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  /** Text of messages we sent, kept for retry under the same id. */
   const sentText = useRef(new Map<string, string>());
 
-  // One connection per room, with backoff between attempts. `me` is deliberately
-  // not a dependency of the connection effect: a role change must not tear the
-  // connection down, so the transport reads the latest value through this ref.
   const meRef = useRef(me);
   useEffect(() => {
     meRef.current = me;
@@ -103,7 +89,6 @@ export function useRoomChannel(
         {
           onEvent: (event) => {
             if (cancelled) return;
-            // An echo of our own message is its delivery receipt
             if (event.kind === "chat" && event.message.author === meRef.current.name) {
               clearDelivery(event.message.id);
             }
@@ -139,13 +124,11 @@ export function useRoomChannel(
     };
   }, [roomId]);
 
-  // Sweep expired cursors and typing flags
   useEffect(() => {
     const timer = setInterval(() => dispatch({ type: "prune", now: Date.now() }), PRUNE_INTERVAL_MS);
     return () => clearInterval(timer);
   }, []);
 
-  // Stop a queued cursor frame from firing after unmount
   useEffect(
     () => () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);

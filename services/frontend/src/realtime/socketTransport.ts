@@ -1,12 +1,6 @@
 import { readAccessToken } from "../auth/session";
 import type { CreateTransport, RoomEvent, TransportOptions } from "./types";
 
-// WebSocket transport, served by the backend's room gateway.
-//
-// The backend checks the access token once, when the socket opens, and closes
-// it with 1008 if the token is missing or invalid. Browsers cannot set headers
-// on a WebSocket, so the token goes in the URL as ?token=. It is read on every
-// connect, so each reconnect uses the latest (refreshed) token.
 
 export type TokenSource = () => string | null;
 
@@ -25,9 +19,6 @@ export function createSocketTransport(
   return ({ roomId, me }: TransportOptions, handlers) => {
     const token = getToken();
 
-    // Without a token the backend would only reject the socket. Report the
-    // attempt as closed, after the caller has stored the transport, so the hook
-    // retries on its usual backoff and connects once a token is available.
     if (!token) {
       handlers.onStatus("connecting");
       let closed = false;
@@ -43,14 +34,12 @@ export function createSocketTransport(
     }
 
     const socket = new WebSocket(socketUrl(base, roomId, token));
-    /** Events sent before the socket opened, flushed on open. */
     const queue: RoomEvent[] = [];
 
     handlers.onStatus("connecting");
 
     socket.onopen = () => {
       handlers.onStatus("open");
-      // The server takes our name, photo and role from our profile, not from here.
       socket.send(JSON.stringify({ kind: "join", participant: me }));
       for (const event of queue.splice(0)) socket.send(JSON.stringify(event));
     };
@@ -59,12 +48,10 @@ export function createSocketTransport(
       try {
         handlers.onEvent(JSON.parse(message.data) as RoomEvent);
       } catch {
-        // A frame we cannot parse is not worth tearing the room down for
+        return;
       }
     };
 
-    // Both paths mean the same thing to the hook: this transport is finished,
-    // start a new one after the backoff (which reads a fresh token).
     socket.onclose = (event) => {
       if (event.code === 4004) handlers.onEvent({ kind: "room-closed" });
       else handlers.onStatus("closed");

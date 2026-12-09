@@ -6,7 +6,6 @@ import type { TransportHandlers } from "./types";
 
 const me: Participant = { name: "Alice", online: true, role: "host" };
 
-/** Records every socket the transport opens instead of connecting anywhere. */
 class FakeSocket {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;

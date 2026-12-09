@@ -21,8 +21,6 @@ import { SocialProvider } from './social/SocialProvider.tsx'
 import { AuthProvider } from './auth/AuthProvider.tsx'
 import RequireAuth, { RedirectAdmin, RedirectIfSignedIn } from './auth/RequireAuth.tsx'
 
-// PWA: register the service worker (public/sw.js) so the app can be installed and opens offline.
-// Only in the production build: during `npm run dev` a cache would hide your code changes.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'))
 }
@@ -34,7 +32,6 @@ createRoot(document.getElementById('root')!).render(
         <AuthProvider>
           <OfflineBanner />
           <Routes>
-            {/* Public */}
             <Route element={<RedirectAdmin />}>
               <Route path="/" element={<App />} />
               <Route path="/privacy" element={<Privacy />} />
@@ -43,13 +40,11 @@ createRoot(document.getElementById('root')!).render(
               <Route path="*" element={<NotFound />} />
             </Route>
 
-            {/* Signing in while already signed in just goes where you were headed */}
             <Route element={<RedirectIfSignedIn />}>
               <Route path="/signin" element={<SignIn />} />
               <Route path="/signup" element={<SignUp />} />
             </Route>
 
-            {/* Everything behind the sign-in wall */}
             <Route element={<RequireAuth />}>
               <Route path="/admin" element={<AdminUsers />} />
               <Route element={<RedirectAdmin />}>

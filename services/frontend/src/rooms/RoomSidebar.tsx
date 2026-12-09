@@ -12,8 +12,6 @@ import type { Room } from "../data/types";
 import { ROOM_ROLE_LABEL, formatTime } from "../data/types";
 import type { RoomChannel } from "../realtime/useRoomChannel";
 
-// Chat and people for a room. Both read from the live channel, so a message or a
-// role change made in one tab appears here without a reload.
 
 const EMOJIS = ["😂", "😍", "😮", "😢", "😡", "👍", "👏", "🔥", "🎉", "❤️", "🍿", "🎬"];
 
@@ -136,7 +134,6 @@ export default function RoomSidebar({ channel, roomId, accountId, isOwner }: Roo
                       >
                         {message.text}
                       </p>
-                      {/* A send that never got through is recoverable, not lost */}
                       {failed && (
                         <button
                           type="button"
@@ -154,7 +151,6 @@ export default function RoomSidebar({ channel, roomId, accountId, isOwner }: Roo
               <li ref={chatEndRef} aria-hidden="true" />
             </ul>
 
-            {/* Who is typing, announced politely rather than on every keystroke */}
             <p aria-live="polite" className="h-5 px-4 text-xs text-muted-foreground">
               {typing.length === 1 && `${typing[0]} is typing…`}
               {typing.length === 2 && `${typing[0]} and ${typing[1]} are typing…`}
