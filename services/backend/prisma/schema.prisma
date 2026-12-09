@@ -28,25 +28,27 @@ model User {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
-  sentRoomInvitations   RoomInvitation[] @relation("RoomInvitationSender")
-  roomInvitations       RoomInvitation[] @relation("RoomInvitationRecipient")
-  sentMessages          Message[]      @relation("MessageSender")
-  memberships           RoomMember[]   @relation("MemberUser")
-  referencedMemberships RoomMember[]   @relation("MemberReferencedByUser")
-  sentFriendRequests    Friendship[]   @relation("FriendshipRequester")
-  receivedFriendships   Friendship[]   @relation("FriendshipAddressee")
+  sentRoomInvitations    RoomInvitation[] @relation("RoomInvitationSender")
+  roomInvitations        RoomInvitation[] @relation("RoomInvitationRecipient")
+  sentMessages           Message[]        @relation("MessageSender")
+  sentDirectMessages     DirectMessage[]  @relation("DirectMessageSender")
+  receivedDirectMessages DirectMessage[]  @relation("DirectMessageRecipient")
+  memberships            RoomMember[]     @relation("MemberUser")
+  referencedMemberships  RoomMember[]     @relation("MemberReferencedByUser")
+  sentFriendRequests     Friendship[]     @relation("FriendshipRequester")
+  receivedFriendships    Friendship[]     @relation("FriendshipAddressee")
 
   @@map("users")
 }
 
 model Room {
-  id          String   @id @default(uuid())
+  id          String           @id @default(uuid())
   name        String
   description String?
-  isPrivate   Boolean  @default(false) @map("is_private")
-  maxMembers  Int?     @map("max_members")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  isPrivate   Boolean          @default(false) @map("is_private")
+  maxMembers  Int?             @map("max_members")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
   nekoSession RoomNekoSession?
   invitations RoomInvitation[]
 
@@ -59,15 +61,14 @@ model Room {
 
 model RoomNekoSession {
   roomId String @id @map("room_id")
-  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  room   Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   // @map -> is for name of the sql column
-  sessionId       Int     @unique @map("session_id") // @unique -> cannot be assigned to two rooms
-  httpPort        Int     @map("http_port")
-  udpPort         Int     @map("udp_port")
-  ownerPassword   String  @map("owner_password")
-  viewerPassword  String  @map("viewer_password")
-
+  sessionId      Int    @unique @map("session_id") // @unique -> cannot be assigned to two rooms
+  httpPort       Int    @map("http_port")
+  udpPort        Int    @map("udp_port")
+  ownerPassword  String @map("owner_password")
+  viewerPassword String @map("viewer_password")
 
   @@map("room_neko_sessions")
 }
@@ -122,7 +123,6 @@ model Friendship {
   @@map("friendships")
 }
 
-
 model RoomInvitation {
   roomId      String    @map("room_id")
   recipientId String    @map("recipient_id")
@@ -137,4 +137,20 @@ model RoomInvitation {
   @@id([roomId, recipientId])
   @@index([recipientId, seenAt])
   @@map("room_invitations")
+}
+
+model DirectMessage {
+  id          String    @id @default(uuid())
+  senderId    String    @map("sender_id")
+  recipientId String    @map("recipient_id")
+  content     String
+  createdAt   DateTime  @default(now()) @map("created_at")
+  readAt      DateTime? @map("read_at")
+
+  sender    User @relation("DirectMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("DirectMessageRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, recipientId, createdAt])
+  @@index([recipientId, readAt])
+  @@map("direct_messages")
 }

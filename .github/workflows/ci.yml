@@ -68,6 +68,33 @@ jobs:
       - name: Unit tests
         run: npm test
 
+  # The auth service has no build step or tests yet: install it exactly as
+  # its image does, and check that every source file parses.
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/auth
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: services/auth/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --omit=dev
+
+      - name: Check every source file parses
+        run: find src -name '*.js' -print0 | xargs -0 -n1 node --check
+
   # Build the images exactly as `make up` does, so a broken Dockerfile fails here.
   images:
     runs-on: ubuntu-latest
@@ -80,7 +107,7 @@ jobs:
           persist-credentials: false
 
       - name: Build Docker images
-        run: docker compose --env-file .env.example build nginx frontend auth backend backend-migrate orchestrator
+        run: docker compose --env-file .env.example build nginx elasticsearch frontend auth backend backend-migrate orchestrator
 
   security-scan:
     runs-on: ubuntu-latest

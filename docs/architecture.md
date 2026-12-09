@@ -33,7 +33,7 @@ To ensure clean ownership boundaries and minimize merge conflicts, the project i
 When a user interacts with SyncSpace, the data flows through the system in the following sequence:
 
 1.  **Request Initiation:** Yasser (Frontend) sends a request from the user's browser.
-2.  **Authentication:** aelbouss (Auth) verifies the user's identity and permissions.
+2.  **Authentication:** the auth service (Dev 4) signs the user in and issues their tokens; the backend asks it to verify the token on every request.
 3.  **Action Processing:** If authorized, aelbouss (Backend) processes the request (e.g., creating a room or sending a message).
 4.  **Container Orchestration:** If a new room is requested, Hamza (Neko) spins up a new isolated Docker container running a virtual browser.
 5.  **Streaming:** Hamza (Neko) captures the browser's display and audio, encoding it into a WebRTC stream.
