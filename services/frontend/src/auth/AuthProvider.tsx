@@ -14,12 +14,13 @@ function toAccount(user: ApiUser): Account {
     name: user.displayName || user.username,
     email: user.email,
     photo: user.avatar ?? undefined,
+    globalRole: user.globalRole,
   };
 }
 
 async function loadAccount(user: ApiUser) {
   try {
-    return toAccount(await api<ApiUser>(`/users/${user.id}`));
+    return toAccount({ ...user, ...await api<ApiUser>(`/users/${user.id}`) });
   } catch {
     return toAccount(user);
   }
@@ -62,11 +63,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateAccount = useCallback<AuthValue["updateAccount"]>(async ({ name, photo }) => {
     if (!account?.id) return;
-    const user = await api<ApiUser>(`/users/${account.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ displayName: name, avatar: photo }),
-    });
-    setAccount(toAccount(user));
+    let user: ApiUser;
+    if (photo !== account.photo && photo?.startsWith("data:image/jpeg;base64,")) {
+      const form = new FormData();
+      form.set("displayName", name);
+      form.set("avatar", await (await fetch(photo)).blob(), "avatar.jpg");
+      user = await api<ApiUser>(`/users/${account.id}/avatar`, { method: "PATCH", body: form });
+    } else {
+      user = await api<ApiUser>(`/users/${account.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ displayName: name, ...(photo !== account.photo ? { avatar: photo } : {}) }),
+      });
+    }
+    setAccount(toAccount({ ...user, globalRole: account.globalRole }));
   }, [account]);
 
   const value = useMemo<AuthValue>(

@@ -5,6 +5,7 @@ import './index.css'
 import App from './App.tsx'
 import SignIn from './Pages/SignIn.tsx'
 import SignUp from './Pages/SignUp.tsx'
+import AdminUsers from './Pages/AdminUsers.tsx'
 import Home from './Pages/Home.tsx'
 import Room from './Pages/Room.tsx'
 import Rooms from './Pages/Rooms.tsx'
@@ -18,7 +19,7 @@ import OfflineBanner from './components/OfflineBanner.tsx'
 import ErrorBoundary from './app/ErrorBoundary.tsx'
 import { SocialProvider } from './social/SocialProvider.tsx'
 import { AuthProvider } from './auth/AuthProvider.tsx'
-import RequireAuth, { RedirectIfSignedIn } from './auth/RequireAuth.tsx'
+import RequireAuth, { RedirectAdmin, RedirectIfSignedIn } from './auth/RequireAuth.tsx'
 
 // PWA: register the service worker (public/sw.js) so the app can be installed and opens offline.
 // Only in the production build: during `npm run dev` a cache would hide your code changes.
@@ -34,10 +35,13 @@ createRoot(document.getElementById('root')!).render(
           <OfflineBanner />
           <Routes>
             {/* Public */}
-            <Route path="/" element={<App />} />
-            <Route path="/privacy" element={<Privacy />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/design-system" element={<DesignSystem />} />
+            <Route element={<RedirectAdmin />}>
+              <Route path="/" element={<App />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/design-system" element={<DesignSystem />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
 
             {/* Signing in while already signed in just goes where you were headed */}
             <Route element={<RedirectIfSignedIn />}>
@@ -47,15 +51,15 @@ createRoot(document.getElementById('root')!).render(
 
             {/* Everything behind the sign-in wall */}
             <Route element={<RequireAuth />}>
-              <Route path="/home" element={<Home />} />
-              <Route path="/rooms" element={<Rooms />} />
-              <Route path="/room/:roomId" element={<Room />} />
-              <Route path="/friends" element={<SocialProvider><Friends /></SocialProvider>} />
-              <Route path="/messages" element={<Messages />} />
+              <Route path="/admin" element={<AdminUsers />} />
+              <Route element={<RedirectAdmin />}>
+                <Route path="/home" element={<Home />} />
+                <Route path="/rooms" element={<Rooms />} />
+                <Route path="/room/:roomId" element={<Room />} />
+                <Route path="/friends" element={<SocialProvider><Friends /></SocialProvider>} />
+                <Route path="/messages" element={<Messages />} />
+              </Route>
             </Route>
-
-            {/* "*" = any other URL → 404 page (keep it LAST) */}
-            <Route path="*" element={<NotFound />} />
           </Routes>
         </AuthProvider>
       </BrowserRouter>

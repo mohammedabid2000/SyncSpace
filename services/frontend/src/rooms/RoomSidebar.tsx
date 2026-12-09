@@ -6,6 +6,9 @@ import Badge from "../components/Badge";
 import IconButton from "../components/IconButton";
 import StatusDot from "../components/StatusDot";
 import { Tabs, TabPanel } from "../components/Tabs";
+import RoomPermissions from "./RoomPermissions";
+import { getRoom } from "../data/rooms";
+import type { Room } from "../data/types";
 import { ROOM_ROLE_LABEL, formatTime } from "../data/types";
 import type { RoomChannel } from "../realtime/useRoomChannel";
 
@@ -16,13 +19,29 @@ const EMOJIS = ["😂", "😍", "😮", "😢", "😡", "👍", "👏", "🔥", 
 
 interface RoomSidebarProps {
   channel: RoomChannel;
+  roomId: string;
+  accountId?: string;
+  isOwner: boolean;
 }
 
-export default function RoomSidebar({ channel }: RoomSidebarProps) {
+export default function RoomSidebar({ channel, roomId, accountId, isOwner }: RoomSidebarProps) {
   const { state, typing } = channel;
   const [tab, setTab] = useState("chat");
   const [newMessage, setNewMessage] = useState("");
   const [profile, setProfile] = useState<string | null>(null);
+  const [profileRoom, setProfileRoom] = useState<Room | null>(null);
+  const [profileError, setProfileError] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+    const controller = new AbortController();
+    void getRoom(roomId, controller.signal).then((room) => {
+      if (!controller.signal.aborted) setProfileRoom(room);
+    }).catch(() => {
+      if (!controller.signal.aborted) setProfileError(true);
+    });
+    return () => controller.abort();
+  }, [profile, roomId]);
 
   const chatEndRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -63,7 +82,16 @@ export default function RoomSidebar({ channel }: RoomSidebarProps) {
   }, [showEmojis]);
 
   const participants = state.participants;
-  const profilePerson = profile ? participants.find((person) => person.name === profile) : null;
+  const profilePerson = profile ? participants.find((person) => (person.userId ?? person.name) === profile) : null;
+  const profileMember = profileRoom?.members?.find((member) => member.userId === profilePerson?.userId);
+  const canManage = isOwner && !!accountId && profileRoom?.hostId === accountId &&
+    profileMember && profileMember.userId !== accountId && profileMember.role !== "OWNER";
+
+  function openProfile(id: string) {
+    setProfileRoom(null);
+    setProfileError(false);
+    setProfile(id);
+  }
 
 
 
@@ -192,10 +220,10 @@ export default function RoomSidebar({ channel }: RoomSidebarProps) {
           <TabPanel idPrefix="room" id="people" className="min-h-0 flex-1 overflow-y-auto p-4">
             <ul className="space-y-0.5">
               {participants.map((person) => (
-                <li key={person.name} className="flex items-center gap-1">
+                <li key={person.userId ?? person.name} className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setProfile(person.name)}
+                    onClick={() => openProfile(person.userId ?? person.name)}
                     aria-label={`View ${person.name}'s profile`}
                     className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left transition-colors duration-150 hover:bg-background focus-visible:outline-2 focus-visible:outline-ring"
                   >
@@ -228,9 +256,25 @@ export default function RoomSidebar({ channel }: RoomSidebarProps) {
                 {ROOM_ROLE_LABEL[profilePerson.role]}
               </Badge>
             </p>
+            {profileMember?.username && <p className="text-sm text-muted-foreground">@{profileMember.username}</p>}
+            {profileMember?.role === "MODERATOR" && <Badge>Moderator</Badge>}
             <StatusDot online={profilePerson.online} />
-
           </div>
+        )}
+        {profilePerson && profileError && <p role="alert" className="mt-4 text-sm text-destructive">Could not load this member’s room details.</p>}
+        {canManage && profileMember && accountId && (
+          <RoomPermissions
+            key={profileMember.userId}
+            roomId={roomId}
+            hostId={accountId}
+            member={profileMember}
+            controlling={profilePerson?.role === "controller"}
+            onRoleChange={(role) => setProfileRoom((room) => room ? {
+              ...room,
+              members: room.members?.map((member) => member.userId === profileMember.userId ? { ...member, role } : member),
+            } : null)}
+            onKick={() => setProfile(null)}
+          />
         )}
       </PopUp>
     </>
