@@ -13,7 +13,7 @@ import RoomSidebar from "../rooms/RoomSidebar";
 import InviteFriends from "../rooms/InviteFriends";
 import RoomBrowser from "../rooms/RoomBrowser";
 import { MAX_ROOM_NAME, roomNameLength, validRoomName } from "../rooms/roomName";
-import { closeRoom, inviteLinkFor, leaveRoom, listRoomViewers, openRoom, updateRoom } from "../data/rooms";
+import { closeRoom, getRoom, inviteLinkFor, leaveRoom, listRoomViewers, openRoom, updateRoom } from "../data/rooms";
 import type { RoomViewer } from "../data/rooms";
 import { errorMessage } from "../api/client";
 import type { Account, ChatMessage, Participant, Room as RoomRecord } from "../data/types";
@@ -115,6 +115,7 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
   // Who we are inside this room. Whoever owns it is the host; everyone else
   // arrives as a spectator until the host grants control.
   const me: Participant = {
+    userId: account.id,
     name: account.name,
     photo: account.photo,
     online: true,
@@ -122,6 +123,9 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
   };
 
   const channel = useRoomChannel(roomId, me, messages, (event) => {
+    if (event.kind === "member-kicked" && event.userId === account.id) {
+      navigate("/rooms", { replace: true, state: { notice: "You were removed from the room." } });
+    }
     if (event.kind === "room-closed") {
       navigate("/rooms", { replace: true, state: { notice: "The host closed this room." } });
     }
@@ -181,11 +185,17 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
   const roomName = room.name;
   const participants = state.participants;
 
-  function openSettings() {
-    setDraftName(roomName);
-    setDraftLimit(room.maxMembers?.toString() ?? "");
-    setSettingsError("");
-    setShowSettings(true);
+  async function openSettings() {
+    try {
+      const current = await getRoom(roomId);
+      onRoomChange(current);
+      setDraftName(current.name);
+      setDraftLimit(current.maxMembers?.toString() ?? "");
+      setSettingsError("");
+      setShowSettings(true);
+    } catch {
+      setToast("Could not load room settings.");
+    }
   }
 
   function closeSettings() {
@@ -318,7 +328,13 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
                 Virtual browser
               </h2>
 
-              <RoomBrowser roomId={roomId} displayName={account.name} />
+              <RoomBrowser
+                roomId={roomId}
+                displayName={account.name}
+                userId={account.id}
+                isOwner={isOwner}
+                browserStarted={Boolean(room.browserStarted || state.browserStarted)}
+              />
             </div>
           </section>
 
@@ -338,7 +354,7 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
           </div>
         </main>
 
-        <RoomSidebar channel={channel} />
+        <RoomSidebar channel={channel} roomId={roomId} accountId={account.id} isOwner={isOwner} />
       </div>
 
       <PopUp showPopUp={showSettings} closePopUp={closeSettings} title="Room settings">

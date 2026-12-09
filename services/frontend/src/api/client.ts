@@ -8,6 +8,7 @@ export interface ApiUser {
   email: string;
   displayName: string | null;
   avatar?: string | null;
+  globalRole?: "USER" | "ADMIN";
 }
 
 interface AuthResponse {
@@ -24,7 +25,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit, token: string | null = null): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set("Content-Type", "application/json");
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
   if (!response.ok) {
@@ -35,13 +36,29 @@ async function request<T>(path: string, init: RequestInit, token: string | null 
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }
 
+const signedOutKey = "syncspace-signed-out";
+let knownSignedOut = false;
+try { knownSignedOut = localStorage.getItem(signedOutKey) === "1"; } catch { /* Storage is optional. */ }
+
+export function allowSessionRestore() {
+  knownSignedOut = false;
+  try { localStorage.removeItem(signedOutKey); } catch { /* Continue in memory. */ }
+}
+
+function markSignedOut() {
+  knownSignedOut = true;
+  writeAccessToken(null);
+  accessExpiresAt = 0;
+  try { localStorage.setItem(signedOutKey, "1"); } catch { /* Continue in memory. */ }
+}
+
 let accessExpiresAt = 0;
 let signingOut = false;
 let refreshing: Promise<AuthResponse | null> | null = null;
 export const sessionEvents = new EventTarget();
 
 export function refreshSession() {
-  if (signingOut) return Promise.resolve(null);
+  if (signingOut || knownSignedOut) return Promise.resolve(null);
   refreshing ??= request<AuthResponse>("/auth/refresh", { method: "POST" })
     .then((session) => {
       writeAccessToken(session.accessToken);
@@ -50,7 +67,7 @@ export function refreshSession() {
     })
     .catch((error: unknown) => {
       if (!(error instanceof ApiError && error.status === 401)) throw error;
-      writeAccessToken(null);
+      markSignedOut();
       sessionEvents.dispatchEvent(new Event("expired"));
       return null;
     })
@@ -64,6 +81,7 @@ export function authRequest<T>(path: string, body?: object): Promise<T> {
 
 export async function signInWithPassword(identifier: string, password: string) {
   const session = await authRequest<AuthResponse>("login", { identifier, password });
+  allowSessionRestore();
   writeAccessToken(session.accessToken);
   accessExpiresAt = Date.now() + session.expiresIn * 1000;
   return session.user;
@@ -81,7 +99,8 @@ export async function endSession() {
     // Finish any pending rotation so logout revokes the cookie the browser actually holds.
     await refreshing?.catch(() => null);
     await authRequest("logout");
-    writeAccessToken(null);
+    markSignedOut();
+    sessionEvents.dispatchEvent(new Event("expired"));
   } finally {
     signingOut = false;
   }
