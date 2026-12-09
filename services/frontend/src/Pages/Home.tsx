@@ -16,7 +16,6 @@ function Home() {
   const account = useAccount();
   const { updateAccount } = useAuth();
 
-  /** Non-null while editing: the unsaved copy of the profile. */
   const [draft, setDraft] = useState<Account | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -101,9 +100,7 @@ function Home() {
       <AppNav />
 
       <main className="mx-auto max-w-6xl px-4 pt-6 pb-16 md:px-6 md:pt-8">
-        {/* ===== PROFILE CARD ===== */}
         <Card as="section" className="overflow-hidden">
-          {/* Keep the default cover logo visible on narrow screens. */}
           <div className="relative h-44 md:h-72">
             <img
               src={cover}
@@ -115,7 +112,6 @@ function Home() {
 
           <div className="px-6 pb-8 md:px-8">
             <div className="flex flex-col gap-4 md:flex-row md:gap-8">
-              {/* Big profile photo, overlapping the cover (negative margin-top) */}
               <div className="relative z-10 -mt-16 size-32 shrink-0 md:-mt-20 md:size-40">
                 <Avatar
                   src={shown.photo}
@@ -124,7 +120,6 @@ function Home() {
                 />
               </div>
 
-              {/* A form, so pressing Enter in an input also saves */}
               <form onSubmit={saveProfile} noValidate className="min-w-0 flex-1 md:pt-6">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">

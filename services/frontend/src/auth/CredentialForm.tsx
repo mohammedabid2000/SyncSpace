@@ -21,7 +21,6 @@ interface CredentialFormProps {
   submitLabel: string;
   googleLabel?: string;
   dividerText: string;
-  /** Sign-up collects an email; sign-in does not. */
   mode: "signin" | "signup";
 }
 
@@ -63,7 +62,6 @@ export default function CredentialForm({
       } else {
         await signIn({ username: values.username ?? "", password: values.password ?? "" });
       }
-      // Land where they were going before the gate sent them here
       navigate(safeNext(params.get("next")), { replace: true });
     } catch (error) {
       setFormError(errorMessage(error, "Could not reach the sign-in service. Try again."));

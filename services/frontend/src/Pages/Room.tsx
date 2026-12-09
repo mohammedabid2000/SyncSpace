@@ -20,25 +20,12 @@ import type { Account, ChatMessage, Participant, Room as RoomRecord } from "../d
 import { useAccount } from "../auth/authContext";
 import { useRoomChannel } from "../realtime/useRoomChannel";
 
-// A room: the virtual browser on the left, chat and people on the right.
-//
-// The room is identified by the URL (/room/:roomId), so an invite link opens the
-// same room for everyone instead of whatever the last hardcoded name happened to be.
 
-/**
- * Loads the room, then hands it to the body below.
- *
- * The split matters: our role depends on who owns the room, and the live channel
- * seeds its state from that role on its very first render. Mounting the body
- * before the room has loaded would join us as a spectator and leave us there,
- * even in a room we host.
- */
 export default function Room() {
   const { roomId = "" } = useParams();
   const navigate = useNavigate();
   const account = useAccount();
 
-  /** The loaded room, tagged with the id it was loaded for. */
   const [loaded, setLoaded] = useState<{ roomId: string; room: RoomRecord; messages: ChatMessage[] } | { roomId: string; error: string } | null>(null);
 
   useEffect(() => {
@@ -55,7 +42,6 @@ export default function Room() {
     };
   }, [roomId, account.id]);
 
-  // A result for a different id is a stale answer: the new one is still loading
   const current = loaded?.roomId === roomId ? loaded : null;
 
   if (current === null) {
@@ -112,8 +98,6 @@ interface RoomViewProps {
 function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewProps) {
   const navigate = useNavigate();
 
-  // Who we are inside this room. Whoever owns it is the host; everyone else
-  // arrives as a spectator until the host grants control.
   const me: Participant = {
     userId: account.id,
     name: account.name,
@@ -435,7 +419,6 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
         )}
       </PopUp>
 
-      {/* Our own confirmations and the room's notices share one toast */}
       <Toast
         message={channel.notice ?? toast}
         onDone={() => (channel.notice ? channel.clearNotice() : setToast(""))}

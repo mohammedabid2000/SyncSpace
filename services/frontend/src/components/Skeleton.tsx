@@ -1,14 +1,8 @@
-// Grey placeholder shaped like the content that is loading.
-//
-// Shown instead of a spinner so the layout does not jump when the data lands.
-// aria-hidden with a "Loading" status beside it: screen readers get the state,
-// not a description of grey boxes.
 
 export function Skeleton({ className = "" }: { className?: string }) {
   return <span aria-hidden="true" className={`block animate-pulse rounded-lg bg-accent/70 ${className}`} />;
 }
 
-/** Announces a loading region once, for assistive technology. */
 export function LoadingStatus({ label }: { label: string }) {
   return (
     <p role="status" aria-live="polite" className="sr-only">
@@ -17,7 +11,6 @@ export function LoadingStatus({ label }: { label: string }) {
   );
 }
 
-/** Placeholder matching one row of the public rooms list. */
 export function RoomCardSkeleton() {
   return (
     <div className="rounded-2xl border border-border bg-card p-5">

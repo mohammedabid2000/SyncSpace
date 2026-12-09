@@ -7,8 +7,6 @@ import { AuthProvider } from "./AuthProvider";
 import { allowSessionRestore } from "../api/client";
 import { writeAccessToken } from "./session";
 
-// The gate is the only thing standing between a visitor and the signed-in pages,
-// and `?next=` is a redirect built from the URL bar — both worth testing.
 
 function renderAt(path: string) {
   return render(
@@ -96,7 +94,6 @@ describe("safeNext", () => {
   });
 
   it("refuses to redirect off this site", () => {
-    // An absolute URL or a protocol-relative one would be an open redirect
     expect(safeNext("https://evil.example.com")).toBe("/home");
     expect(safeNext("//evil.example.com")).toBe("/home");
     expect(safeNext("javascript:alert(1)")).toBe("/home");

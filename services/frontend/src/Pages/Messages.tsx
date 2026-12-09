@@ -46,7 +46,6 @@ export default function Messages() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("with");
 
-  // ===== Conversation list =====
   const [conversations, setConversations] = useState<Conversation[] | null>(null);
   const [listError, setListError] = useState("");
   const [listAttempt, setListAttempt] = useState(0);
@@ -54,6 +53,7 @@ export default function Messages() {
   useEffect(() => {
     const controller = new AbortController();
     listConversations(controller.signal).then((list) => {
+      if (controller.signal.aborted) return;
       setConversations(list);
       setListError("");
     }).catch((error) => {
@@ -62,7 +62,6 @@ export default function Messages() {
     return () => controller.abort();
   }, [listAttempt]);
 
-  // ===== Open thread (read direct messages) =====
   const [thread, setThread] = useState<ThreadState | null>(null);
   const [threadAttempt, setThreadAttempt] = useState(0);
   const current = thread?.username === selected ? thread : null;
@@ -72,10 +71,8 @@ export default function Messages() {
     const controller = new AbortController();
     readThread(selected, { signal: controller.signal }).then((page) => {
       setThread((previous) => previous?.username === selected && previous.user
-        // A refresh: keep earlier pages already loaded and add anything new.
         ? { ...previous, user: page.user, messages: mergeMessages(previous.messages, page.messages), error: "" }
         : { username: selected, user: page.user, messages: page.messages, hasMore: page.hasMore, error: "" });
-      // Opening the thread marked their messages as read on the server.
       setConversations((previous) => previous?.map((entry) =>
         entry.user.username === selected ? { ...entry, unread: 0 } : entry) ?? previous);
     }).catch((error) => {
@@ -88,7 +85,6 @@ export default function Messages() {
     return () => controller.abort();
   }, [selected, threadAttempt]);
 
-  // ===== Live updates over the direct-message socket =====
   const pageVisible = () => document.visibilityState === "visible";
 
   function onSocketEvent(event: DirectMessageEvent) {
@@ -97,20 +93,16 @@ export default function Messages() {
     setThread((previous) => previous
       ? { ...previous, messages: applyEventToMessages(previous.messages, previous.username, event) }
       : previous);
-    // A message arriving in the open conversation is read right away: reloading
-    // the thread marks it read on the server, which sends the sender a receipt.
     if (event.kind === "dm" && !event.message.mine && event.with.username === viewing) {
       setThreadAttempt((attempt) => attempt + 1);
     }
   }
 
-  // Nothing is replayed after a disconnect, so catch up on every (re)connect.
   const socketStatus = useDirectMessageSocket(onSocketEvent, () => {
     setListAttempt((attempt) => attempt + 1);
     setThreadAttempt((attempt) => attempt + 1);
   });
 
-  // Messages that arrived while the tab was hidden get read when it comes back.
   useEffect(() => {
     if (!selected) return;
     const onVisible = () => {
@@ -139,14 +131,12 @@ export default function Messages() {
     }
   }
 
-  // Keep the newest message in view when one arrives (not when older ones load above).
   const endRef = useRef<HTMLLIElement>(null);
   const lastId = current?.messages.at(-1)?.id;
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [lastId, selected]);
 
-  // ===== Composer (send a direct message) =====
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
@@ -163,7 +153,6 @@ export default function Messages() {
       setThread((previous) => previous?.username === selected
         ? { ...previous, messages: mergeMessages(previous.messages, [message]) }
         : previous);
-      // The socket echoes it too; updating here keeps the list right if it is down.
       const user = current?.user;
       if (user) {
         setConversations((previous) => applyEventToConversations(previous, { kind: "dm", with: user, message }, selected));
@@ -183,7 +172,6 @@ export default function Messages() {
     setParams(username ? { with: username } : {});
   }
 
-  // ===== Sidebar entries: conversations, then friends you have not messaged yet =====
   const friendByName = new Map(friends.map((friend) => [friend.name, friend]));
   const talkedTo = new Set(conversations?.map((entry) => entry.user.username));
   const newContacts = friends.filter((friend) => !talkedTo.has(friend.name));
@@ -192,7 +180,7 @@ export default function Messages() {
 
   return (
     <div className="min-h-screen">
-      <AppNav />
+      <AppNav hasUnreadMessages={conversations?.some(({ unread }) => unread > 0) ?? false} />
       <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-[32px] font-medium leading-tight tracking-[-0.01em] text-secondary">Messages</h1>
@@ -208,7 +196,6 @@ export default function Messages() {
         </p>
 
         <div className="mt-8 grid h-[calc(100dvh-14rem)] min-h-[28rem] gap-6 md:grid-cols-[20rem_minmax(0,1fr)]">
-          {/* ===== CONVERSATION LIST ===== */}
           <Card as="section" aria-labelledby="conversations-title" className={`min-h-0 flex-col overflow-hidden ${selected ? "hidden md:flex" : "flex"}`}>
             <h2 id="conversations-title" className="border-b border-border px-5 py-4 text-lg font-medium text-secondary">Conversations</h2>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -276,7 +263,6 @@ export default function Messages() {
             </div>
           </Card>
 
-          {/* ===== THREAD ===== */}
           <Card as="section" aria-label={selected ? `Conversation with ${selected}` : "Conversation"} className={`min-h-0 flex-col overflow-hidden ${selected ? "flex" : "hidden md:flex"}`}>
             {!selected ? (
               <div className="flex flex-1 items-center justify-center p-6 text-center text-muted-foreground">

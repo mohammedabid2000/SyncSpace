@@ -54,22 +54,18 @@ export default function RoomBrowser({ roomId, displayName, userId, isOwner, brow
   const [starting, setStarting] = useState(false);
   const ready = browserStarted || started;
 
-  // Recover the current state if the start event arrived before the room socket joined.
   useEffect(() => {
     if (ready) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function checkStatus() {
-      try {
-        const room = await getRoom(roomId, controller.signal);
-        if (!controller.signal.aborted && room.browserStarted) {
-          setStarted(true);
-          return;
-        }
-      } catch {
-        // Retry while this room is still open.
+      const room = await getRoom(roomId, controller.signal).catch(() => null);
+      if (controller.signal.aborted) return;
+      if (room?.browserStarted) {
+        setStarted(true);
+        return;
       }
-      if (!controller.signal.aborted) timer = setTimeout(checkStatus, 5000);
+      timer = setTimeout(checkStatus, 5000);
     }
     timer = setTimeout(checkStatus, 5000);
     return () => {
@@ -95,7 +91,6 @@ export default function RoomBrowser({ roomId, displayName, userId, isOwner, brow
     if (!ready) return;
     const controller = new AbortController();
     const { signal } = controller;
-    // Wait until this mount survives the development Strict Mode effect replay.
     queueMicrotask(() => {
       if (signal.aborted) return;
       connectBrowser(roomId, displayName, signal)
@@ -124,18 +119,21 @@ export default function RoomBrowser({ roomId, displayName, userId, isOwner, brow
   if (session) return <BrowserStream session={session} roomId={roomId} userId={userId} onFailure={connectionFailed} />;
 
   return (
-    <div className="relative flex aspect-video w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl rounded-tl-none bg-secondary bg-[radial-gradient(ellipse_at_50%_45%,#17364D_0%,#0D2434_65%)] text-white">
+    <div className="relative flex aspect-video min-h-min w-full min-w-0 items-center justify-center overflow-hidden rounded-2xl rounded-tl-none bg-secondary bg-[radial-gradient(ellipse_at_50%_45%,#17364D_0%,#0D2434_65%)] text-white">
       {!ready ? (
-        <div className="flex max-w-xl flex-col items-center gap-3 px-6 text-center">
-          <h3 className="text-xl font-medium">Virtual browser is off</h3>
-          {isOwner ? (
-            <Button onClick={start} disabled={starting}>
-              {starting ? "Starting…" : "Start browser"}
+        <div className="flex max-w-xl flex-col items-center px-6 py-6 text-center">
+          <h3 className="text-[32px] font-normal leading-[1.1] tracking-[-0.02em] md:text-[44px]">
+            Nothing on screen <span className="accent-word">yet</span>
+          </h3>
+          <p className="mt-4 max-w-md leading-relaxed text-white/70">
+            The host starts the virtual browser for everyone. Then open any site and watch in sync.
+          </p>
+          {isOwner && (
+            <Button variant="primary" size="lg" onClick={start} disabled={starting} className="mt-8">
+              {starting ? "Starting…" : "Start the browser"}
             </Button>
-          ) : (
-            <p role="status" className="text-sm">Waiting for the host to start the browser.</p>
           )}
-          {error && <p role="alert" className="text-sm">{error}</p>}
+          {error && <p role="alert" className="mt-4 text-sm">{error}</p>}
         </div>
       ) : error ? (
         <div className="flex max-w-xl flex-col items-center px-6 text-center">

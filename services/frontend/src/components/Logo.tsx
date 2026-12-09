@@ -8,14 +8,11 @@ const SIZES = {
 
 interface LogoProps {
   size?: keyof typeof SIZES;
-  /** With "to", the logo is a link (e.g. back to the home page). */
   to?: string;
-  /** On phones only the logo image is shown (the name comes back from 640px). */
   compact?: boolean;
   className?: string;
 }
 
-// SyncSpace logo + name.
 function Logo({ size = "md", to, compact = false, className = "" }: LogoProps) {
   const s = SIZES[size];
   const content = (

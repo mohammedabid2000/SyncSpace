@@ -3,14 +3,9 @@ import { ensureAccessToken } from "../api/client";
 import { mergeMessages } from "./directMessagesApi";
 import type { Conversation, DirectMessage, DmUser } from "./directMessagesApi";
 
-// Live direct-message events from the backend's /direct-messages socket.
-// The socket only receives: sending and reading still go over REST, and the
-// backend pushes the result to every tab of both people.
 
-/** `with` is always the other person in the conversation. */
 export type DirectMessageEvent =
   | { kind: "dm"; with: DmUser; message: DirectMessage }
-  /** Messages were read: by me in another tab (`byMe`), or by `with`. */
   | { kind: "dm-read"; with: string; ids: string[]; readAt: number; byMe: boolean };
 
 export type DirectMessageSocketStatus = "connecting" | "open" | "reconnecting";
@@ -26,11 +21,6 @@ export function directMessageSocketUrl(base: string, token: string): string {
   return url.toString();
 }
 
-/**
- * Keeps one direct-message socket open while mounted, reconnecting with
- * backoff. `onReady` runs on every (re)connect: anything sent while the
- * socket was down is not replayed, so the caller reloads then.
- */
 export function useDirectMessageSocket(
   onEvent: (event: DirectMessageEvent) => void,
   onReady: () => void,
@@ -106,10 +96,6 @@ export function useDirectMessageSocket(
   return status;
 }
 
-/**
- * The conversation list after a pushed event. `viewing` names the conversation
- * the user is looking at right now, whose new messages do not count as unread.
- */
 export function applyEventToConversations(
   list: Conversation[] | null,
   event: DirectMessageEvent,
@@ -140,7 +126,6 @@ export function applyEventToConversations(
     .sort((a, b) => b.lastMessage.sentAt - a.lastMessage.sentAt);
 }
 
-/** The open thread's messages after a pushed event, or the same array if it is about another conversation. */
 export function applyEventToMessages(
   messages: DirectMessage[],
   threadWith: string,

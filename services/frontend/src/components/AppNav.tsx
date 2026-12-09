@@ -1,12 +1,47 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Toast from "./Toast";
 import { NavLink, useNavigate } from "react-router";
 import { LogOut } from "lucide-react";
 import { hasUnreadRoomInvitations, roomInvitationsRead } from "../data/roomInvitations";
+import { listConversations } from "../social/directMessagesApi";
+import { useDirectMessageSocket } from "../social/directMessageSocket";
 import Logo from "./Logo";
 import { useAuth } from "../auth/authContext";
 
-function AppNav() {
+function UnreadDot({ label }: { label: string }) {
+  return (
+    <>
+      <span className="absolute -end-2 -top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+      <span className="sr-only">, {label}</span>
+    </>
+  );
+}
+
+function LiveMessageUnreadDot() {
+  const [unread, setUnread] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  useDirectMessageSocket((event) => {
+    if (event.kind === "dm" ? !event.message.mine : event.byMe) refresh();
+  }, refresh);
+
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refresh]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void listConversations(controller.signal).then((conversations) => {
+      if (!controller.signal.aborted) setUnread(conversations.some(({ unread }) => unread > 0));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [revision]);
+
+  return unread ? <UnreadDot label="unread messages" /> : null;
+}
+
+function AppNav({ hasUnreadMessages }: { hasUnreadMessages?: boolean }) {
   const navigate = useNavigate();
   const { account, signOut } = useAuth();
   const isAdmin = account?.globalRole === "ADMIN";
@@ -46,7 +81,6 @@ function AppNav() {
     }
   }
 
-  // NavLink knows if its page is the current one (isActive) and sets aria-current="page" for us
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `flex h-16 items-center border-b-2 text-sm font-medium transition-colors duration-150 ${
       isActive ? "border-secondary text-secondary" : "border-transparent text-muted-foreground hover:text-secondary"
@@ -66,16 +100,18 @@ function AppNav() {
               <NavLink to="/rooms" className={linkClass}>
                 <span className="relative">
                   Rooms
-                  {unreadInvitations && (
-                    <>
-                      <span className="absolute -end-2 -top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
-                      <span className="sr-only">, unread invitations</span>
-                    </>
-                  )}
+                  {unreadInvitations && <UnreadDot label="unread invitations" />}
                 </span>
               </NavLink>
               <NavLink to="/friends" className={linkClass}>Friends</NavLink>
-              <NavLink to="/messages" className={linkClass}>Messages</NavLink>
+              <NavLink to="/messages" className={linkClass}>
+                <span className="relative">
+                  Messages
+                  {hasUnreadMessages === undefined
+                    ? <LiveMessageUnreadDot />
+                    : hasUnreadMessages && <UnreadDot label="unread messages" />}
+                </span>
+              </NavLink>
             </>
           )}
           <button

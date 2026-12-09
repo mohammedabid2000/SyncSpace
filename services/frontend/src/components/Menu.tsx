@@ -9,24 +9,17 @@ export interface MenuItem {
 }
 
 interface MenuProps {
-  /** What screen readers say for the button. */
   label: string;
-  /** What is shown (e.g. an <Avatar />). */
   button: ReactNode;
   items: MenuItem[];
 }
 
-// Dropdown menu opened by a button (e.g. the avatar in the top bar).
-// Keyboard: opens with the first item focused, ↑ ↓ move, Escape closes and goes back to the button.
-// label: what screen readers say for the button — button: what is shown (e.g. an <Avatar />)
-// items: [{ label, icon: LucideIcon, onSelect }]
 function Menu({ label, button, items }: MenuProps) {
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  // When the menu opens: focus the first item. While open: close on a click outside.
   useEffect(() => {
     if (!open) return;
     itemRefs.current[0]?.focus();
@@ -39,7 +32,7 @@ function Menu({ label, button, items }: MenuProps) {
 
   function close() {
     setOpen(false);
-    buttonRef.current?.focus(); // keyboard users land back on the button
+    buttonRef.current?.focus();
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -52,7 +45,7 @@ function Menu({ label, button, items }: MenuProps) {
       const step = event.key === "ArrowDown" ? 1 : -1;
       itemRefs.current[(current + step + items.length) % items.length]?.focus();
     } else if (event.key === "Tab") {
-      setOpen(false); // leaving the menu with Tab closes it
+      setOpen(false);
     }
   }
 
@@ -71,7 +64,6 @@ function Menu({ label, button, items }: MenuProps) {
       </button>
 
       {open && (
-        // end-0: aligned to the right edge of the button
         <div role="menu" aria-label={label} className="animate-pop absolute end-0 top-full z-40 mt-2 w-52 rounded-xl border border-border bg-card p-1 shadow-[0_8px_24px_rgb(13_36_52/10%)]">
           {items.map((item, index) => (
             <button

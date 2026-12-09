@@ -7,15 +7,11 @@ interface AuthLayoutProps {
   title: string;
   subtitle: string;
   children: ReactNode;
-  /** Quiet line under the form, e.g. "New to SyncSpace?". */
   footer: string;
   linkTo: string;
   linkText: string;
 }
 
-// Card shared by the Sign in and Sign up pages:
-// illustration on the left (desktop only), logo + title + the form (children) on the right,
-// and a quiet line under the form to switch page (footer).
 function AuthLayout({ title, subtitle, children, footer, linkTo, linkText }: AuthLayoutProps) {
   return (
     <div className="flex min-h-screen items-center justify-center p-4 md:p-8">
