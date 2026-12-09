@@ -215,12 +215,6 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
         break;
       }
 
-      case 'browser': {
-        if (me.role !== 'host') return;
-        this.presence.broadcast(roomId, { kind: 'browser', started: Boolean(event.started) });
-        break;
-      }
-
       default:
         this.logger.warn(`Unknown event received in room ${roomId}`);
     }

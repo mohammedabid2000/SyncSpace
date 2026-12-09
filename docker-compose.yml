@@ -534,6 +534,7 @@ services:
       - backend
       - vault
       - redis
+      - neko
 
   # ---------- AUTH ----------
   # Accounts, passwords and JWTs. Creates its own "auth" schema at startup.

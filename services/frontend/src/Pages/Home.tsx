@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { UserRound } from "lucide-react";
 import AppNav from "../components/AppNav";
 import Avatar from "../components/Avatar";
@@ -21,6 +21,42 @@ function Home() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [saving, setSaving] = useState(false);
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const photoRequest = useRef(0);
+
+  async function selectAvatar(file?: File) {
+    if (!file) return;
+    const request = ++photoRequest.current;
+    setError("");
+    setReadingPhoto(true);
+    try {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+        throw new Error("Choose a JPEG, PNG, or WebP image up to 5 MB.");
+      }
+      const bitmap = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 256 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Could not prepare that image.");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const photo = canvas.toDataURL("image/jpeg", 0.85);
+        if (request === photoRequest.current) {
+          setDraft((current) => current ? { ...current, photo } : current);
+        }
+      } finally {
+        bitmap.close();
+      }
+    } catch (error) {
+      if (request === photoRequest.current) setError(error instanceof Error ? error.message : "Could not read that image.");
+    } finally {
+      if (request === photoRequest.current) setReadingPhoto(false);
+    }
+  }
 
   const shown = draft ?? account;
   const cover = shown.cover ?? DEFAULT_COVER;
@@ -31,13 +67,15 @@ function Home() {
   }
 
   function cancelEditing() {
+    photoRequest.current++;
+    setReadingPhoto(false);
     setDraft(null);
     setError("");
   }
 
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || readingPhoto || saving) return;
 
     const name = draft.name.trim();
     const photo = draft.photo?.trim() ?? "";
@@ -45,15 +83,6 @@ function Home() {
       setError("Enter a display name of up to 100 characters.");
       return;
     }
-    if (photo && !URL.canParse(photo)) {
-      setError("Enter a valid avatar URL.");
-      return;
-    }
-    if (photo && !["https:", "http:"].includes(new URL(photo).protocol)) {
-      setError("Use an HTTP or HTTPS avatar URL.");
-      return;
-    }
-
     setSaving(true);
     try {
       await updateAccount({ name, photo });
@@ -102,13 +131,13 @@ function Home() {
                     <h1 className="truncate text-[28px] font-medium leading-tight tracking-[-0.01em] text-secondary md:text-[32px]">
                       {account.name}
                     </h1>
-                    <p className="mt-1 truncate text-muted-foreground">{account.username ? `@${account.username} · ` : ""}{account.email}</p>
+                    <p className="mt-1 truncate text-muted-foreground">{account.email}</p>
                   </div>
 
                   {draft ? (
                     <div className="flex shrink-0 gap-2">
                       <Button variant="subtle" onClick={cancelEditing}>Cancel</Button>
-                      <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
+                      <Button type="submit" disabled={saving || readingPhoto}>{saving ? "Saving…" : "Save"}</Button>
                     </div>
                   ) : (
                     <Button variant="subtle" onClick={startEditing} className="w-fit shrink-0">
@@ -133,13 +162,19 @@ function Home() {
                       value={draft.name}
                       onChange={(name) => setDraft({ ...draft, name })}
                     />
-                    <TextField
-                      id="edit-avatar"
-                      label="Avatar image URL"
-                      type="url"
-                      value={draft.photo ?? ""}
-                      onChange={(photo) => setDraft({ ...draft, photo })}
-                    />
+                    <div className="grid gap-2">
+                      <label htmlFor="edit-avatar" className="text-sm font-medium text-secondary">Upload avatar</label>
+                      <input
+                        id="edit-avatar"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={saving}
+                        onChange={(event) => { void selectAvatar(event.currentTarget.files?.[0]); }}
+                        className="text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-2 file:font-medium file:text-secondary"
+                      />
+                      {readingPhoto && <p role="status" className="text-sm">Preparing image…</p>}
+                      {draft.photo && <Button variant="outline" size="sm" className="w-fit" disabled={saving || readingPhoto} onClick={() => setDraft({ ...draft, photo: "" })}>Remove avatar</Button>}
+                    </div>
                   </div>
                 )}
               </form>
