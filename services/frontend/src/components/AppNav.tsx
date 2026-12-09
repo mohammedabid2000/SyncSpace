@@ -5,6 +5,7 @@ import { LogOut } from "lucide-react";
 import { hasUnreadRoomInvitations, roomInvitationsRead } from "../data/roomInvitations";
 import { listConversations } from "../social/directMessagesApi";
 import { useDirectMessageSocket } from "../social/directMessageSocket";
+import { friendRequestsChanged, listFriendRequests } from "../social/friendsApi";
 import Logo from "./Logo";
 import { useAuth } from "../auth/authContext";
 
@@ -46,6 +47,7 @@ function AppNav({ hasUnreadMessages }: { hasUnreadMessages?: boolean }) {
   const { account, signOut } = useAuth();
   const isAdmin = account?.globalRole === "ADMIN";
   const [unreadInvitations, setUnreadInvitations] = useState(false);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState(false);
   useEffect(() => {
     if (isAdmin) return;
     let request: AbortController | undefined;
@@ -56,16 +58,21 @@ function AppNav({ hasUnreadMessages }: { hasUnreadMessages?: boolean }) {
       void hasUnreadRoomInvitations(controller.signal).then(({ unread }) => {
         if (!controller.signal.aborted) setUnreadInvitations(unread);
       }).catch(() => {});
+      void listFriendRequests(controller.signal).then(({ incoming }) => {
+        if (!controller.signal.aborted) setPendingFriendRequests(incoming.length > 0);
+      }).catch(() => {});
     };
     refresh();
     const timer = window.setInterval(refresh, 10_000);
     window.addEventListener("focus", refresh);
     window.addEventListener(roomInvitationsRead, refresh);
+    window.addEventListener(friendRequestsChanged, refresh);
     return () => {
       request?.abort();
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener(roomInvitationsRead, refresh);
+      window.removeEventListener(friendRequestsChanged, refresh);
     };
   }, [isAdmin]);
   const [signingOut, setSigningOut] = useState(false);
@@ -103,7 +110,12 @@ function AppNav({ hasUnreadMessages }: { hasUnreadMessages?: boolean }) {
                   {unreadInvitations && <UnreadDot label="unread invitations" />}
                 </span>
               </NavLink>
-              <NavLink to="/friends" className={linkClass}>Friends</NavLink>
+              <NavLink to="/friends" className={linkClass}>
+                <span className="relative">
+                  Friends
+                  {pendingFriendRequests && <UnreadDot label="pending friend requests" />}
+                </span>
+              </NavLink>
               <NavLink to="/messages" className={linkClass}>
                 <span className="relative">
                   Messages
