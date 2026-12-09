@@ -8,8 +8,9 @@ const fs = require("node:fs");
 const { KIBANA_URL, ELASTIC_PASSWORD } = process.env;
 const file = "/usr/local/share/kibana-dashboards.ndjson";
 const defaultDataView = "syncspace-nginx-access";
-// 60 tries 5 s apart: a first Kibana start can take a few minutes.
-const ATTEMPTS = 60;
+// 120 tries 5 s apart (10 minutes): a first Kibana start on a busy 8 GB
+// machine took about 4 minutes, too close to the old 5-minute limit.
+const ATTEMPTS = 120;
 
 const headers = {
   authorization: `Basic ${Buffer.from(`elastic:${ELASTIC_PASSWORD}`).toString("base64")}`,

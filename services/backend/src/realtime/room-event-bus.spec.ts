@@ -47,6 +47,23 @@ describe('RoomEventBus', () => {
     expect(handler).toHaveBeenCalledWith('r', { kind: 'typing', name: 'x' });
   });
 
+  it('hands user events from other instances to user handlers only', () => {
+    const bus = new RoomEventBus();
+    const roomHandler = vi.fn();
+    const userHandler = vi.fn();
+    bus.onRemoteEvent(roomHandler);
+    bus.onRemoteUserEvent(userHandler);
+
+    bus.receiveUserEvent('not json');
+    bus.receiveUserEvent(JSON.stringify({ origin: bus.instanceId, userId: 'u1', event: { kind: 'dm' } }));
+    bus.receiveUserEvent(JSON.stringify({ origin: 'other', userId: 'u1' }));
+    expect(userHandler).not.toHaveBeenCalled();
+
+    bus.receiveUserEvent(JSON.stringify({ origin: 'other', userId: 'u1', event: { kind: 'dm', n: 1 } }));
+    expect(userHandler).toHaveBeenCalledWith('u1', { kind: 'dm', n: 1 });
+    expect(roomHandler).not.toHaveBeenCalled();
+  });
+
   describe('without REDIS_URL', () => {
     const original = process.env.REDIS_URL;
     beforeEach(() => {

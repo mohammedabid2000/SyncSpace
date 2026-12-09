@@ -2,7 +2,7 @@
 # Checked with the shell each time, because "make up" may create .env.
 ENV_FILE ?= $(shell test -e .env && echo .env || echo .env.example)
 COMPOSE = docker compose --env-file $(ENV_FILE)
-SERVICES ?= vault vault-init vault-unseal frontend nginx postgres redis auth backend elasticsearch logstash kibana kibana-dashboards filebeat prometheus grafana node-exporter cadvisor postgres-exporter docker-socket-proxy orchestrator
+SERVICES ?= vault vault-init vault-unseal frontend nginx postgres postgres-monitor-init redis auth backend elasticsearch logstash kibana kibana-dashboards filebeat prometheus grafana node-exporter cadvisor postgres-exporter docker-socket-proxy orchestrator
 # Must match the image in services/orchestrator/src/neko/neko.service.ts.
 NEKO_IMAGE ?= ghcr.io/m1k1o/neko/firefox:latest
 # Socket of the active Docker context (rootless Docker uses /run/user/<uid>/docker.sock).
@@ -54,6 +54,7 @@ test:
 	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" "localhost:9200/_cluster/health?wait_for_status=green&timeout=30s"'
 	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" localhost:9200/_slm/policy/syncspace-daily-snapshots'
 	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" http://kibana:5601/api/saved_objects/dashboard/syncspace-gateway'
+	$(COMPOSE) exec -T prometheus wget -q -O - http://postgres-exporter:9187/metrics | grep -q '^pg_up 1'
 
 db-up:
 	$(COMPOSE) up -d --wait postgres

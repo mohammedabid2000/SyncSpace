@@ -1,5 +1,26 @@
 const { ELASTICSEARCH_URL, ELASTIC_PASSWORD, KIBANA_PASSWORD } = process.env;
 
+// Elasticsearch can be slow right after it turns healthy, when every service
+// starts at once: a timeout, a network error or a temporary status (408, 429,
+// 5xx) is tried again. Any other answer, such as 401, is returned as is.
+const ATTEMPTS = 12;
+const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function request(url, init = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, { ...init, signal: AbortSignal.timeout(30000) });
+      if (!RETRY_STATUS.has(response.status) || attempt >= ATTEMPTS) return response;
+      console.log(`${url.pathname}: HTTP ${response.status}, retry ${attempt}/${ATTEMPTS}`);
+    } catch (error) {
+      if (attempt >= ATTEMPTS) throw new Error(`${url.pathname}: ${error.message}`);
+      console.log(`${url.pathname}: ${error.message}, retry ${attempt}/${ATTEMPTS}`);
+    }
+    await sleep(5000);
+  }
+}
+
 function authorization(username, password) {
   return `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
 }
@@ -11,9 +32,8 @@ async function setupKibana() {
 
   const kibanaAuth = authorization("kibana_system", KIBANA_PASSWORD);
   const authenticate = () =>
-    fetch(new URL("/_security/_authenticate", ELASTICSEARCH_URL), {
+    request(new URL("/_security/_authenticate", ELASTICSEARCH_URL), {
       headers: { authorization: kibanaAuth },
-      signal: AbortSignal.timeout(10000),
     });
 
   const current = await authenticate();
@@ -25,7 +45,7 @@ async function setupKibana() {
     throw new Error(`Kibana authentication check returned HTTP ${current.status}.`);
   }
 
-  const update = await fetch(
+  const update = await request(
     new URL("/_security/user/kibana_system/_password", ELASTICSEARCH_URL),
     {
       method: "POST",
@@ -34,7 +54,6 @@ async function setupKibana() {
         "content-type": "application/json",
       },
       body: JSON.stringify({ password: KIBANA_PASSWORD }),
-      signal: AbortSignal.timeout(10000),
     },
   );
   if (!update.ok) {
