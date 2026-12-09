@@ -110,7 +110,7 @@ services:
 
   # ---------- POSTGRESQL ----------
   postgres:
-    image: postgres:17-alpine
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
     container_name: syncspace-postgres
     restart: unless-stopped
     logging: *gelf-logging
@@ -138,7 +138,7 @@ services:
   # One-shot job on every `make up`: create or update the read-only role the
   # exporter uses (infra/postgres/create-monitor-role.sh).
   postgres-monitor-init:
-    image: postgres:17-alpine
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
     restart: "no"
     entrypoint: ["/bin/sh", "/usr/local/bin/create-monitor-role.sh"]
     environment:
