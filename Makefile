@@ -12,7 +12,7 @@ HTTP_URL ?= http://localhost:8080
 HTTPS_URL ?= https://localhost:8443
 
 .DEFAULT_GOAL := up
-.PHONY: up down logs re config ps test db-up db-test psql update-db certs env neko-image
+.PHONY: up down logs re config ps test db-up db-test psql update-db admin certs env neko-image
 
 # The Neko image comes last, so a failed download never keeps the site down.
 PULL_NEKO = $(if $(filter orchestrator,$(SERVICES)),$(MAKE) --no-print-directory neko-image)
@@ -69,6 +69,9 @@ psql:
 # Apply the configured password without deleting PostgreSQL data.
 update-db:
 	bash scripts/update-db.sh "$(ENV_FILE)"
+
+admin:
+	$(COMPOSE) exec -T auth node /vault/load-secrets.mjs node --input-type=module < scripts/create-local-admin.mjs
 
 # Create .env on first use. An ENV_FILE given on the command line is only
 # checked, never created. Application secrets live in Vault, not in .env.
