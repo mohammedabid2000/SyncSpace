@@ -57,7 +57,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="/rooms" element={<Rooms />} />
                 <Route path="/room/:roomId" element={<Room />} />
                 <Route path="/friends" element={<SocialProvider><Friends /></SocialProvider>} />
-                <Route path="/messages" element={<Messages />} />
+                <Route path="/messages" element={<SocialProvider><Messages /></SocialProvider>} />
               </Route>
             </Route>
           </Routes>

@@ -16,6 +16,14 @@ const writer = "syncspace_log_writer";
 
 const keyword = { type: "keyword" };
 
+// Elasticsearch can take a while to answer right after it turns healthy (it
+// is still creating its security index), especially when every service
+// starts at once. A slow or temporarily failing request is tried again
+// instead of failing the whole start; a refused password still fails at once.
+const ATTEMPTS = 12;
+const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function configureLogstash() {
   if (!ELASTIC_PASSWORD || !LOGSTASH_ES_PASSWORD || LOGSTASH_ES_PASSWORD.length < 6) {
     throw new Error("Set ELASTIC_PASSWORD and a LOGSTASH_ES_PASSWORD of at least six characters.");
@@ -24,14 +32,28 @@ async function configureLogstash() {
   const authorization = `Basic ${Buffer.from(`elastic:${ELASTIC_PASSWORD}`).toString("base64")}`;
 
   async function put(path, body) {
-    const response = await fetch(`http://elasticsearch:9200${path}`, {
-      method: "PUT",
-      headers: { authorization, "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) {
-      throw new Error(`${path} returned HTTP ${response.status}: ${await response.text()}`);
+    for (let attempt = 1; ; attempt++) {
+      let response;
+      try {
+        response = await fetch(`http://elasticsearch:9200${path}`, {
+          method: "PUT",
+          headers: { authorization, "content-type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(30000),
+        });
+      } catch (error) {
+        if (attempt >= ATTEMPTS) throw new Error(`${path}: ${error.message}`);
+        console.log(`${path}: ${error.message}, retry ${attempt}/${ATTEMPTS}`);
+        await sleep(5000);
+        continue;
+      }
+      if (response.ok) return;
+      const text = await response.text();
+      if (attempt >= ATTEMPTS || !RETRY_STATUS.has(response.status)) {
+        throw new Error(`${path} returned HTTP ${response.status}: ${text}`);
+      }
+      console.log(`${path}: HTTP ${response.status}, retry ${attempt}/${ATTEMPTS}`);
+      await sleep(5000);
     }
   }
 

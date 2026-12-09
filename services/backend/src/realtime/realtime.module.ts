@@ -7,6 +7,6 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 @Module({
   imports: [PrismaModule],
   providers: [RoomGateway, PresenceService, RoomEventBus],
-  exports: [PresenceService, RoomGateway],
+  exports: [PresenceService, RoomGateway, RoomEventBus],
 })
 export class RealtimeModule {}
