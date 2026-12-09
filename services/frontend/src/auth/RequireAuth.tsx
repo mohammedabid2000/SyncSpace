@@ -23,15 +23,20 @@ export default function RequireAuth() {
   return <Outlet />;
 }
 
+export function RedirectAdmin() {
+  const { account } = useAuth();
+  return account?.globalRole === "ADMIN" ? <Navigate to="/admin" replace /> : <Outlet />;
+}
+
 /**
  * Keeps someone who is already signed in out of /signin and /signup — following
  * an old link to either should not look like being signed out.
  */
 export function RedirectIfSignedIn() {
-  const { signedIn, loading } = useAuth();
+  const { account, signedIn, loading } = useAuth();
   const params = new URLSearchParams(useLocation().search);
 
   if (loading) return <LoadingStatus label="Checking your session" />;
-  if (signedIn) return <Navigate to={safeNext(params.get("next"))} replace />;
+  if (signedIn) return <Navigate to={account?.globalRole === "ADMIN" ? "/admin" : safeNext(params.get("next"))} replace />;
   return <Outlet />;
 }

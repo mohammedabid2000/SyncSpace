@@ -164,6 +164,19 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
         cursors: state.cursors.filter((cursor) => cursor.name !== event.name),
       };
 
+    case "browser-controller":
+      return {
+        ...state,
+        participants: state.participants.map((person) =>
+          person.role === "host" ? person : {
+            ...person,
+            role: person.userId === event.userId ? "controller" : "spectator",
+          }),
+      };
+
+    case "member-kicked":
+      return { ...state, participants: state.participants.filter((person) => person.userId !== event.userId) };
+
     case "role": {
       const participants = setRole(state.participants, event.name, event.role);
       if (event.name !== state.me) return { ...state, participants };

@@ -198,6 +198,10 @@ server {
     # syncspace-neko-<sessionId>:8080, path kept as is (each Neko container
     # runs with NEKO_SERVER_PATH_PREFIX=/neko/<sessionId>). Containers come
     # and go, so the name is resolved per request through Docker's DNS.
+    location ~ "^/neko/[0-9]{1,10}/api/(profile|room/control/(give|take|reset))(/|$)" {
+        return 403;
+    }
+
     location ~ "^/neko/(?<neko_id>[0-9]{1,10})/" {
         resolver 127.0.0.11 valid=10s ipv6=off;
         proxy_pass http://syncspace-neko-$neko_id:8080;

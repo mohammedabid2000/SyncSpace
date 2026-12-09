@@ -13,6 +13,7 @@ import type { AuthenticatedUser } from '../common/types/authenticated-user.type.
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { PresenceService } from '../realtime/presence.service.js';
+import { NekoControlClient } from './neko-control.client.js';
 import { OrchestratorClient } from './orchestrator.client.js';
 
 @Injectable()
@@ -21,58 +22,60 @@ export class RoomsService {
     private readonly prisma: PrismaService,
     private readonly orchestratorClient: OrchestratorClient,
     @Optional() private readonly presence?: PresenceService,
+    @Optional() private readonly neko?: NekoControlClient,
   ) {}
 
   async create(user: AuthenticatedUser, data: CreateRoomDto) {
     const userId = user.sub;
-    const session = await this.orchestratorClient.createSession();
+    return this.prisma.room.create({
+      data: {
+        name: data.name,
+        description: data.description,
+        isPrivate: data.isPrivate ?? false,
+        members: { create: { userId, role: RoomRole.OWNER } },
+      },
+      include: {
+        members: {
+          include: { user: { select: { id: true, username: true, displayName: true, avatar: true } } },
+        },
+        _count: { select: { members: true, messages: true } },
+      },
+    });
+  }
+
+  async startBrowser(roomId: string, userId: string): Promise<void> {
+    let allocatedId: number | undefined;
     try {
-      return await this.prisma.room.create({
-        data: {
-          name: data.name,
-          description: data.description,
-          isPrivate: data.isPrivate ?? false,
-          members: {
-            create: {
-              userId,
-              role: RoomRole.OWNER,
-            },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${roomId} FOR UPDATE`;
+        const owner = await tx.roomMember.findUnique({
+          where: { roomId_userId: { roomId, userId } },
+          select: { role: true },
+        });
+        if (owner?.role !== RoomRole.OWNER) {
+          throw new ForbiddenException('Only the host can start the browser.');
+        }
+        const existing = await tx.roomNekoSession.findUnique({ where: { roomId }, select: { roomId: true } });
+        if (existing) return;
+
+        const session = await this.orchestratorClient.createSession();
+        allocatedId = session.id;
+        await tx.roomNekoSession.create({
+          data: {
+            roomId,
+            sessionId: session.id,
+            httpPort: session.httpPort,
+            udpPort: session.udpPort,
+            ownerPassword: session.credentials.ownerPassword,
+            viewerPassword: session.credentials.viewerPassword,
           },
-          nekoSession: {
-            create: {
-              sessionId: session.id,
-              httpPort: session.httpPort,
-              udpPort: session.udpPort,
-              ownerPassword: session.credentials.ownerPassword,
-              viewerPassword: session.credentials.viewerPassword,
-            },
-          },
-        },
-        include: {
-          members: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  username: true,
-                  displayName: true,
-                  avatar: true,
-                },
-              },
-            },
-          },
-          _count: {
-            select: {
-              members: true,
-              messages: true,
-            },
-          },
-        },
-      });
+        });
+      }, { timeout: 60_000 });
     } catch (error) {
-      await this.orchestratorClient.deleteSession(session.id);
+      if (allocatedId !== undefined) await this.orchestratorClient.deleteSession(allocatedId);
       throw error;
     }
+    this.presence?.broadcast(roomId, { kind: 'browser', started: true });
   }
 
   async findAll(userId: string) {
@@ -101,10 +104,22 @@ export class RoomsService {
     });
   }
 
+  async adminOverview() {
+    const rooms = await this.prisma.room.findMany({
+      select: { id: true, name: true, isPrivate: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return Promise.all(rooms.map(async (room) => ({
+      ...room,
+      onlineCount: (await this.presence?.viewers(room.id))?.length ?? 0,
+    })));
+  }
+
   async findOne(id: string) {
     const room = await this.prisma.room.findUnique({
       where: { id },
       include: {
+        nekoSession: { select: { roomId: true } },
         members: {
           include: {
             user: {
@@ -130,7 +145,8 @@ export class RoomsService {
       throw new NotFoundException(`Room with ID ${id} not found`);
     }
 
-    return room;
+    const { nekoSession, ...details } = room;
+    return { ...details, browserStarted: Boolean(nekoSession) };
   }
 
   async getNekoConnection(roomId: string, userId: string) {
@@ -155,11 +171,26 @@ export class RoomsService {
     }
 
     const isOwner = member.role === RoomRole.OWNER;
+    const password = isOwner ? session.ownerPassword : session.viewerPassword;
+    const token = await this.neko?.login(session.sessionId, userId, password);
     return {
       path: `/neko/${session.sessionId}/`,
       role: isOwner ? 'owner' : 'viewer',
-      password: isOwner ? session.ownerPassword : session.viewerPassword,
+      ...(token ? { token } : { password }),
     };
+  }
+
+  async giveBrowserControl(roomId: string, ownerId: string, targetId: string, onlyIfVacant: boolean) {
+    const [owner, target, session] = await Promise.all([
+      this.prisma.roomMember.findUnique({ where: { roomId_userId: { roomId, userId: ownerId } } }),
+      this.prisma.roomMember.findUnique({ where: { roomId_userId: { roomId, userId: targetId } } }),
+      this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } }),
+    ]);
+    if (owner?.role !== RoomRole.OWNER) throw new ForbiddenException('Only the host can assign browser control.');
+    if (!target || !session || !this.neko) throw new NotFoundException('Room member or browser session not found.');
+    if (await this.neko.give(session.sessionId, targetId, onlyIfVacant)) {
+      this.presence?.broadcast(roomId, { kind: 'browser-controller', userId: targetId });
+    }
   }
 
   async update(id: string, data: UpdateRoomDto) {
@@ -174,19 +205,17 @@ export class RoomsService {
     });
   }
 
-  private async stopNekoForRoom(roomId: string): Promise<void> {
-    const saved = await this.prisma.roomNekoSession.findUnique({
-      where: { roomId },
-      select: { sessionId: true },
-    });
-    if (saved) {
-      await this.orchestratorClient.deleteSession(saved.sessionId);
-    }
-  }
-
   async remove(id: string) {
-    await this.stopNekoForRoom(id);
-    const room = await this.prisma.room.delete({ where: { id } });
+    const room = await this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM rooms WHERE id = ${id} FOR UPDATE`;
+      if (locked.length === 0) throw new NotFoundException(`Room with ID ${id} not found`);
+      const saved = await tx.roomNekoSession.findUnique({
+        where: { roomId: id },
+        select: { sessionId: true },
+      });
+      if (saved) await this.orchestratorClient.deleteSession(saved.sessionId);
+      return tx.room.delete({ where: { id } });
+    }, { timeout: 60_000 });
     this.presence?.broadcast(id, { kind: 'room-closed' });
     return room;
   }
@@ -447,9 +476,13 @@ export class RoomsService {
       throw new ForbiddenException('Cannot kick the room owner');
     }
 
-    return this.prisma.roomMember.delete({
-      where: { id: target.id },
-    });
+    if (this.neko) {
+      const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
+      if (session) await this.neko.disconnect(session.sessionId, targetUserId);
+    }
+    const removed = await this.prisma.roomMember.delete({ where: { id: target.id } });
+    this.presence?.broadcast(roomId, { kind: 'member-kicked', userId: targetUserId });
+    return removed;
   }
 
   async getRoomMessages(roomId: string, limit = 50) {

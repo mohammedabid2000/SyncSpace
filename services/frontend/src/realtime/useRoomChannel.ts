@@ -42,7 +42,6 @@ export interface RoomChannel {
   notice: string | null;
   clearNotice: () => void;
   grantRole: (name: string, role: RoomRole) => void;
-  setBrowserStarted: (started: boolean) => void;
 }
 
 export function useRoomChannel(
@@ -219,10 +218,7 @@ export function useRoomChannel(
     dispatch({ type: "clearNotice" });
   }, []);
 
-  const setBrowserStarted = useCallback((started: boolean) => {
-    dispatch({ type: "event", event: { kind: "browser", started } });
-    transportRef.current?.send({ kind: "browser", started });
-  }, []);
+
 
   const role = myRole(state, me.name);
 
@@ -240,8 +236,7 @@ export function useRoomChannel(
       notice: state.notice,
       clearNotice,
       grantRole,
-      setBrowserStarted,
     }),
-    [state, role, me.name, sendChat, retryChat, sendCursor, notifyTyping, clearNotice, grantRole, setBrowserStarted],
+    [state, role, me.name, sendChat, retryChat, sendCursor, notifyTyping, clearNotice, grantRole],
   );
 }
