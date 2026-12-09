@@ -38,18 +38,18 @@ async function request<T>(path: string, init: RequestInit, token: string | null 
 
 const signedOutKey = "syncspace-signed-out";
 let knownSignedOut = false;
-try { knownSignedOut = localStorage.getItem(signedOutKey) === "1"; } catch { /* Storage is optional. */ }
+try { knownSignedOut = localStorage.getItem(signedOutKey) === "1"; } catch { knownSignedOut = false; }
 
 export function allowSessionRestore() {
   knownSignedOut = false;
-  try { localStorage.removeItem(signedOutKey); } catch { /* Continue in memory. */ }
+  try { localStorage.removeItem(signedOutKey); } catch { return; }
 }
 
 function markSignedOut() {
   knownSignedOut = true;
   writeAccessToken(null);
   accessExpiresAt = 0;
-  try { localStorage.setItem(signedOutKey, "1"); } catch { /* Continue in memory. */ }
+  try { localStorage.setItem(signedOutKey, "1"); } catch { return; }
 }
 
 let accessExpiresAt = 0;
@@ -96,7 +96,6 @@ export async function ensureAccessToken() {
 export async function endSession() {
   signingOut = true;
   try {
-    // Finish any pending rotation so logout revokes the cookie the browser actually holds.
     await refreshing?.catch(() => null);
     await authRequest("logout");
     markSignedOut();

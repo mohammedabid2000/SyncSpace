@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { WifiOff } from "lucide-react";
 
-// Thin bar at the top of every page when the connection is lost.
-// The app still opens offline (service worker), but live features need the network.
 function OfflineBanner() {
   const [online, setOnline] = useState(navigator.onLine);
 

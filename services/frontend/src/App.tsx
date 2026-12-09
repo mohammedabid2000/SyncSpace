@@ -51,7 +51,6 @@ interface Feature {
   text: string;
 }
 
-// A row of features: a hairline, icon, title and text for each item (3 columns on desktop, stacked on phones)
 function FeatureGrid({ items }: { items: Feature[] }) {
   return (
     <section className="px-6 py-20">
@@ -118,7 +117,6 @@ function App() {
           </div>
         </section>
 
-        {/* FEATURES — 3 columns on desktop, stacked on phones */}
         <FeatureGrid items={features} />
 
         <section className="curve-navy px-6 py-20 md:py-24">
@@ -144,7 +142,6 @@ function App() {
 
         <FeatureGrid items={features2} />
 
-        {/* INVITATION — ticket image on the left, joined to the text by a curved line */}
         <section className="curve-surface px-6 py-20 md:py-24">
           <div className="section-layout">
             <div className="section-media invitation-art">

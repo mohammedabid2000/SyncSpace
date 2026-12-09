@@ -4,23 +4,17 @@ import type { HTMLAttributes } from "react";
 export interface TabDescriptor {
   id: string;
   label: string;
-  /** Shown as quiet text after the label. */
   count?: number;
 }
 
 interface TabsProps {
   tabs: TabDescriptor[];
-  /** Id of the selected tab. */
   value: string;
   onChange: (id: string) => void;
-  /** Unique name used to build the aria ids. */
   idPrefix: string;
   className?: string;
 }
 
-// Accessible tabs (WAI-ARIA "tabs" pattern):
-// - click a tab, or use ← → (and Home / End) to move between tabs
-// - only the selected tab is reachable with Tab (tabIndex 0), the others are -1
 export function Tabs({ tabs, value, onChange, idPrefix, className = "" }: TabsProps) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -74,7 +68,6 @@ interface TabPanelProps extends HTMLAttributes<HTMLDivElement> {
   id: string;
 }
 
-// The content of one tab. Linked to its tab button for screen readers.
 export function TabPanel({ idPrefix, id, className = "", ...props }: TabPanelProps) {
   return (
     <div
