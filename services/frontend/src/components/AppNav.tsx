@@ -8,9 +8,11 @@ import { useAuth } from "../auth/authContext";
 
 function AppNav() {
   const navigate = useNavigate();
-  const { signOut } = useAuth();
+  const { account, signOut } = useAuth();
+  const isAdmin = account?.globalRole === "ADMIN";
   const [unreadInvitations, setUnreadInvitations] = useState(false);
   useEffect(() => {
+    if (isAdmin) return;
     let request: AbortController | undefined;
     const refresh = () => {
       request?.abort();
@@ -30,7 +32,7 @@ function AppNav() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener(roomInvitationsRead, refresh);
     };
-  }, []);
+  }, [isAdmin]);
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState("");
   async function handleSignOut() {
@@ -53,23 +55,29 @@ function AppNav() {
   return (
     <header className="border-b border-border bg-card">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 md:gap-4 md:px-6">
-        <Logo to="/home" compact />
+        <Logo to={isAdmin ? "/admin" : "/home"} compact />
 
         <nav aria-label="Main navigation" className="flex items-center gap-3 sm:gap-6">
-          <NavLink to="/home" end className={linkClass}>Home</NavLink>
-          <NavLink to="/rooms" className={linkClass}>
-            <span className="relative">
-              Rooms
-              {unreadInvitations && (
-                <>
-                  <span className="absolute -end-2 -top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
-                  <span className="sr-only">, unread invitations</span>
-                </>
-              )}
-            </span>
-          </NavLink>
-          <NavLink to="/friends" className={linkClass}>Friends</NavLink>
-          <NavLink to="/messages" className={linkClass}>Messages</NavLink>
+          {isAdmin ? (
+            <NavLink to="/admin" end className={linkClass}>Dashboard</NavLink>
+          ) : (
+            <>
+              <NavLink to="/home" end className={linkClass}>Home</NavLink>
+              <NavLink to="/rooms" className={linkClass}>
+                <span className="relative">
+                  Rooms
+                  {unreadInvitations && (
+                    <>
+                      <span className="absolute -end-2 -top-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                      <span className="sr-only">, unread invitations</span>
+                    </>
+                  )}
+                </span>
+              </NavLink>
+              <NavLink to="/friends" className={linkClass}>Friends</NavLink>
+              <NavLink to="/messages" className={linkClass}>Messages</NavLink>
+            </>
+          )}
           <button
             type="button"
             aria-label="Sign out"

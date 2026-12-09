@@ -17,6 +17,7 @@ export interface Account {
   email: string;
   photo?: string;
   cover?: string;
+  globalRole?: "USER" | "ADMIN";
 }
 
 /** Friendship direction, from the signed-in user's point of view. */
@@ -39,6 +40,7 @@ export const ROOM_ROLE_LABEL: Record<RoomRole, string> = {
 /** Someone inside a room. */
 export interface Participant extends Person {
   role: RoomRole;
+  userId?: string;
 }
 
 export type RoomVisibility = "public" | "private";
@@ -54,6 +56,8 @@ export interface Room {
   peopleLimit?: number;
   participantCount: number;
   maxMembers?: number | null;
+  browserStarted?: boolean;
+  members?: { userId: string; name: string; username?: string; role: "OWNER" | "MODERATOR" | "MEMBER" }[];
   /** Epoch ms — rooms are listed newest first. */
   createdAt: number;
   /** What the virtual browser is showing, when it is running. */

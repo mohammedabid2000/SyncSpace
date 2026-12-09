@@ -1,4 +1,4 @@
-import { Globe, Cast, Link, MessagesCircle, RefreshCw, ListPlus, TvMinimalPlay, Plus, LogIn, UserPlus, UserRound } from "lucide-react";
+import { Globe, Settings, Link, MessagesCircle, RefreshCw, TvMinimalPlay, Plus, LogIn, UserPlus, UserRound } from "lucide-react";
 import imghero from "./assets/hero.webp";
 import image from "./assets/image.webp";
 import startnow from "./assets/gsnow.webp";
@@ -34,14 +34,14 @@ const features2: Feature[] = [
     text: "Chat with others in your room, and share your thoughts in real time.",
   },
   {
-    icon: Cast,
-    title: "Screen sharing",
-    text: "Share a browser tab or your desktop. Your friends can watch along in sync.",
+    icon: UserPlus,
+    title: "Friend invitations",
+    text: "Invite friends from your room. They can join from their Rooms page.",
   },
   {
-    icon: ListPlus,
-    title: "Playlists",
-    text: "Create and share playlists with your friends. Add videos to the queue and watch them together.",
+    icon: Settings,
+    title: "Room settings",
+    text: "Set a member limit and choose whether your room is public or private when you create it.",
   },
 ];
 
