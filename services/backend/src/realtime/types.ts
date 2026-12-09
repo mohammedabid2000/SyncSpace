@@ -19,6 +19,8 @@ export interface ChatMessage {
 }
 
 export type RoomEvent =
+  | { kind: "member-kicked"; userId: string }
+  | { kind: "browser-controller"; userId: string }
   | { kind: "room-closed" }
   | { kind: "host-changed"; userId: string }
   /** Someone said something in the room chat. */

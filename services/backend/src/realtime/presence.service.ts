@@ -170,7 +170,7 @@ export class PresenceService implements OnModuleDestroy {
    */
   broadcast(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
     this.deliverLocally(roomId, event, excludeSocket);
-    if (event.kind === "room-closed") this.closeSockets(roomId);
+    this.closeForEvent(roomId, event);
     this.bus?.publish(roomId, event);
   }
 
@@ -180,11 +180,19 @@ export class PresenceService implements OnModuleDestroy {
       this.updateRole(roomId, event.name, event.role);
     }
     this.deliverLocally(roomId, event);
-    if (event.kind === 'room-closed') this.closeSockets(roomId);
+    this.closeForEvent(roomId, event);
   }
 
-  private closeSockets(roomId: string): void {
-    for (const socket of this.getSockets(roomId)) socket.close(4004, 'Room closed');
+  private closeForEvent(roomId: string, event: RoomEvent): void {
+    if (event.kind === 'room-closed') {
+      for (const socket of this.getSockets(roomId)) socket.close(4004, 'Room closed');
+    } else if (event.kind === 'member-kicked') {
+      for (const [socket, member] of this.rooms.get(roomId) ?? []) {
+        if (member.userId === event.userId && socket.readyState === WebSocket.OPEN) {
+          socket.close(4003, 'Removed from room');
+        }
+      }
+    }
   }
 
   private deliverLocally(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
