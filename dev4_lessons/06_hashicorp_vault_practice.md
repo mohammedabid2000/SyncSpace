@@ -677,15 +677,32 @@ docker compose exec vault vault status
 1. **Why `:-` vs no `:-`:** In `services/vault/init.sh`, why does `DATABASE_URL="$DATABASE_URL"` have NO `:-`, while `ADMIN_BOOTSTRAP_EMAIL="${ADMIN_BOOTSTRAP_EMAIL:-}"` HAS `:-`?
 
 answer:
+`:-` is to pass a default to the variable of no value provided we put it in variables we do not care if they are not provided, without it we explicitly want the variable to be sat. all for `set -u` which crashes the sh script if a variable is not sat.
 
 2. **Sealed vs Unsealed:** In **Lab 7**, why did `docker compose restart vault` automatically flip Vault to `Sealed: true` even though `vault_data` was still on disk?
 
 answer:
+that is how vault works, if you restart it it seale itself, you must unseale it using the unseale key (the job of init.sh)
+that is how vault protects itself
 
 3. **Your `minishell` Double Proof:** In **Lab 3**, why did BOTH `docker inspect syncspace-auth` AND `docker compose exec auth env` show **ZERO** `JWT_SECRET`, yet `node src/server.js` still booted and signed JWTs?
 
 answer:
+we spawned `node src/server.js` inside the .mjs , we passed the env variables from the .mjs RAM to it. docker did never intervine. so no env variables will ever apear in inspect! also `docker compose exec auth env` shows the env variables of pid 1. we did not put our secrets in its env, we just used its RAM. there is no way to find the env variables now.
 
 4. **Least Privilege & `/data/`:** In **Lab 5**, what **2 things** did Vault do when `backend` called `GET http://vault:8200/v1/secret/data/auth`, and why does the URL contain **`/data/`**?
 
 answer:
+it responsed with 403 pirmission denied. and put the action in the logs. it has /data/ because thats the URL vault expects! though the drawer is /secret/auth
+
+---
+
+## Task 6 Quiz Grading (`3.5 / 4.0` — TASK 6 COMPLETE!)
+
+- **Q1 (`1.0 / 1.0`):** Spot on! You nailed both `${VAR:-}` providing an empty default for optional variables AND omitting `:-` on mandatory variables (`DATABASE_URL`) specifically because `set -u` aborts if an unset variable is used!
+- **Q2 (`0.8 / 1.0`):** Good! Add one key sentence for a 10/10 defense answer: Vault seals itself on restart **because the Master Encryption Key lives ONLY in RAM** — restarting wipes RAM to zero, so Vault can't decrypt `/vault/file` until `UNSEAL_KEY` unlocks `/vault/file/core/keyring` back into RAM!
+- **Q3 (`0.9 / 1.0`):** Awesome! You nailed `spawn()` passing secrets from `.mjs` RAM into child `node src/server.js`, AND why both `docker inspect` and `docker compose exec auth env` see zero secrets! *(One tiny honesty note so an evaluator can't catch you on "there is no way to find them": an attacker who already owns a shell as UID 1000 inside `syncspace-auth` could still read `/proc/<child_pid>/environ` — what we defeated is leaking secrets to Docker metadata, logs, `.env`, disk, and sibling containers!)*
+- **Q4 (`0.8 / 1.0`):** Nailed BOTH Vault reactions (`403 permission denied` + logged in `/vault/logs/audit.log`)! For the `/data/` reason: in **KV v2**, Vault splits every drawer into **`secret/data/<svc>`** (actual secret values) and **`secret/metadata/<svc>`** (version history & delete controls), so policies and HTTP API calls must include `/data/`!
+
+**All 3 files in `services/vault/` (`config.hcl`, `init.sh`, `load-secrets.mjs`) passed syntax checks with zero bugs!**  
+**Next & Final Step:** Open [`dev4_lessons/07_https_nginx_and_defense_drill.md`](./07_https_nginx_and_defense_drill.md) for **Task 7: HTTPS Nginx Integration, End-to-End Smoke Tests & Your 42 Defense Drill!**
