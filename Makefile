@@ -8,6 +8,10 @@ NEKO_IMAGE ?= ghcr.io/m1k1o/neko/firefox:latest
 # Socket of the active Docker context (rootless Docker uses /run/user/<uid>/docker.sock).
 DOCKER_SOCKET ?= $(patsubst unix://%,%,$(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null))
 export DOCKER_SOCKET
+# Address browsers use for Neko WebRTC media: the value in the env file, or
+# this machine's LAN address when that value is empty.
+NEKO_WEBRTC_NAT1TO1 ?= $(shell bash scripts/neko-host-ip.sh $(ENV_FILE))
+export NEKO_WEBRTC_NAT1TO1
 HTTP_URL ?= http://localhost:8080
 HTTPS_URL ?= https://localhost:8443
 
@@ -55,6 +59,10 @@ test:
 	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" localhost:9200/_slm/policy/syncspace-daily-snapshots'
 	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" http://kibana:5601/api/saved_objects/dashboard/syncspace-gateway'
 	$(COMPOSE) exec -T prometheus wget -q -O - http://postgres-exporter:9187/metrics | grep -q '^pg_up 1'
+	curl -kfsS -o /dev/null https://localhost:3001/api/health
+	curl -kfsS -o /dev/null https://localhost:9090/-/ready
+	curl -ks -o /dev/null -w "%{http_code}" https://localhost:5601/api/status | grep -qE '^(200|401)$$'
+	curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/ | grep -q 301
 
 db-up:
 	$(COMPOSE) up -d --wait postgres
