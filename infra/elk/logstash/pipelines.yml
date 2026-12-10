@@ -1,0 +1,8 @@
+# Two independent pipelines, each with its own input, filters and output:
+# a parsing error or a backlog in one never holds up the other.
+- pipeline.id: gateway
+  # Nginx access log and ModSecurity audit log, shipped by Filebeat.
+  path.config: "/usr/share/logstash/pipeline/nginx.conf"
+- pipeline.id: app
+  # Service container logs, sent by Docker's gelf logging driver.
+  path.config: "/usr/share/logstash/pipeline/app.conf"

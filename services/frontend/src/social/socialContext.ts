@@ -1,19 +1,14 @@
 import { createContext, useContext } from "react";
-import type { DirectMessage, FriendshipStatus, Person } from "../data/types";
+import type { FriendshipStatus, Person } from "../data/types";
 
 export interface SocialValue {
   relationships: Map<string, FriendshipStatus>;
-  /** Friends, resolved to people. */
   friends: Person[];
-  /** Incoming requests waiting for an answer. */
   requests: Person[];
-  threads: Record<string, DirectMessage[]>;
-  /** Sets a status, or removes the relationship entirely with null. */
-  setRelationship: (name: string, status: FriendshipStatus | null) => void;
-  sendMessage: (name: string, text: string) => void;
-  /** Incoming messages in this thread since it was last opened. */
-  unreadCount: (name: string) => number;
-  markRead: (name: string) => void;
+  loading: boolean;
+  error: string;
+  reload: () => void;
+  setRelationship: (name: string, status: FriendshipStatus | null) => Promise<void>;
 }
 
 export const SocialContext = createContext<SocialValue | null>(null);

@@ -18,4 +18,6 @@ USER node
 
 EXPOSE 4000
 
-CMD [ "node", "src/server.js" ]
+ENTRYPOINT [ "node" ]
+
+CMD [ "src/server.js" ]

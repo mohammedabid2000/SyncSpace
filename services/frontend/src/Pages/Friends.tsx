@@ -1,56 +1,84 @@
-import { useState } from "react";
-import { Search, UserPlus, UserMinus, Check, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { Search, UserPlus, UserMinus, Check, X, RotateCw, MessageCircle } from "lucide-react";
 import AppNav from "../components/AppNav";
 import PopUp from "../components/PopUp";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
+import { buttonClasses } from "../components/buttonStyles";
 import IconButton from "../components/IconButton";
 import Card from "../components/Card";
 import StatusDot from "../components/StatusDot";
 import Toast from "../components/Toast";
-import { listPeople } from "../data/people";
+import { errorMessage } from "../api/client";
+import { searchFriends } from "../social/friendsApi";
 import type { FriendshipStatus, Person } from "../data/types";
 import { useSocial } from "../social/socialContext";
 
 function Friends() {
-  const { relationships, friends, requests, setRelationship } = useSocial();
+  const { relationships, friends, requests, setRelationship, loading, error, reload } = useSocial();
   const [query, setQuery] = useState("");
 
-  const [profile, setProfile] = useState<Person | null>(null);  // friend whose profile popup is open
-  const [toRemove, setToRemove] = useState<string | null>(null); // friend waiting for "remove" confirmation
-  const [toast, setToast] = useState("");                        // confirmation message ("Request sent to…")
+  const [profile, setProfile] = useState<Person | null>(null);
+  const [toRemove, setToRemove] = useState<string | null>(null);
+  const [toast, setToast] = useState("");
+
+  const [searchResult, setSearchResult] = useState<{ query: string; people: Person[]; error?: string } | null>(null);
+  const [working, setWorking] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   const onlineCount = friends.filter((friend) => friend.online).length;
-  const search = query.trim().toLowerCase();
-  const results = search ? listPeople().filter((user) => user.name.toLowerCase().includes(search)) : [];
+  const search = query.trim();
+  const result = searchResult?.query === search ? searchResult : null;
+  const results = result?.people ?? [];
 
-  function updateRelationship(name: string, status: FriendshipStatus | null) {
-    setRelationship(name, status);
+  useEffect(() => {
+    if (!search) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchFriends(search, controller.signal).then((people) => {
+        if (!controller.signal.aborted) setSearchResult({ query: search, people });
+      }).catch((error) => {
+        if (!controller.signal.aborted) setSearchResult({ query: search, people: [], error: errorMessage(error, "Could not search for users.") });
+      });
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [search]);
+
+  async function updateRelationship(name: string, status: FriendshipStatus | null, message?: string) {
+    setWorking(true);
+    setActionError("");
+    try {
+      await setRelationship(name, status);
+      if (message) setToast(message);
+      return true;
+    } catch (error) {
+      setActionError(errorMessage(error, "Could not update the friendship. Try again."));
+      return false;
+    } finally {
+      setWorking(false);
+    }
   }
 
   function sendRequest(name: string) {
-    updateRelationship(name, "outgoing");
-    setToast(`Request sent to ${name}`);
+    return updateRelationship(name, "outgoing", `Request sent to ${name}`);
   }
 
   function acceptRequest(name: string) {
-    updateRelationship(name, "friend");
-    setToast(`You and ${name} are now friends`);
+    return updateRelationship(name, "friend", `You and ${name} are now friends`);
   }
 
   function declineRequest(name: string) {
-    updateRelationship(name, null);
+    return updateRelationship(name, null);
   }
 
-  function confirmRemove() {
-    if (!toRemove) return;
-    updateRelationship(toRemove, null);
-    setToast(`${toRemove} was removed from your friends`);
-    setToRemove(null);
-    setProfile(null);
+  async function confirmRemove() {
+    if (toRemove && await updateRelationship(toRemove, null, `${toRemove} was removed from your friends`)) {
+      setToRemove(null);
+      setProfile(null);
+    }
   }
 
-  // The right button for a search result, depending on the relationship
   function searchAction(name: string) {
     if (relationships.get(name) === "friend") {
       return <span className="text-sm text-muted-foreground">Friends</span>;
@@ -59,10 +87,10 @@ function Friends() {
       return <span className="text-sm text-muted-foreground">Requested</span>;
     }
     if (relationships.get(name) === "incoming") {
-      return <Button size="sm" onClick={() => acceptRequest(name)}>Accept</Button>;
+      return <Button size="sm" disabled={working || loading} onClick={() => acceptRequest(name)}>Accept</Button>;
     }
     return (
-      <Button variant="outline" size="sm" onClick={() => sendRequest(name)}>
+      <Button variant="outline" size="sm" disabled={working || loading || Boolean(error)} onClick={() => sendRequest(name)}>
         <UserPlus className="size-4" aria-hidden="true" />
         Add
       </Button>
@@ -74,13 +102,19 @@ function Friends() {
       <AppNav />
 
       <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">
-        <h1 className="text-[32px] font-medium leading-tight tracking-[-0.01em] text-secondary">Friends</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-[32px] font-medium leading-tight tracking-[-0.01em] text-secondary">Friends</h1>
+          <IconButton label="Refresh friends and requests" onClick={reload} disabled={loading || working}>
+            <RotateCw className="size-4" aria-hidden="true" />
+          </IconButton>
+        </div>
         <p className="mt-1 text-muted-foreground">Find people, answer requests and see who&apos;s online</p>
 
-        {/* 2 columns on big screens: friends list | add friends + requests */}
+        {error && <p role="alert" className="mt-4 text-destructive">{error} <Button variant="subtle" onClick={reload}>Try again</Button></p>}
+        {actionError && !toRemove && <p role="alert" className="mt-4 text-destructive">{actionError}</p>}
+
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
 
-          {/* ===== YOUR FRIENDS ===== */}
           <Card as="section" aria-labelledby="friends-title" className="p-6">
             <div className="flex items-baseline justify-between gap-4">
               <h2 id="friends-title" className="text-lg font-medium text-secondary">
@@ -89,7 +123,7 @@ function Friends() {
               <span className="text-sm tabular-nums text-muted-foreground">{onlineCount} online</span>
             </div>
 
-            {friends.length === 0 ? (
+            {loading ? <p role="status" className="mt-6 text-muted-foreground">Loading friends…</p> : friends.length === 0 ? (
               <p className="mt-6 text-muted-foreground">No friends yet. Search for people to add them.</p>
             ) : (
               <ul className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -97,7 +131,6 @@ function Friends() {
                   const { name } = friend;
                   return (
                     <li key={name} className="flex items-center gap-3 rounded-xl border border-border p-3 transition-colors duration-150 hover:bg-background/60">
-                      {/* Click the photo/name to view the profile */}
                       <button
                         type="button"
                         onClick={() => setProfile(friend)}
@@ -120,7 +153,6 @@ function Friends() {
           </Card>
 
           <div className="flex flex-col gap-6">
-            {/* ===== ADD FRIENDS (search) ===== */}
             <Card as="section" aria-labelledby="add-title" className="p-6">
               <h2 id="add-title" className="text-lg font-medium text-secondary">Add friends</h2>
               <label htmlFor="friend-search" className="sr-only">Search by username</label>
@@ -136,7 +168,9 @@ function Friends() {
                 />
               </div>
 
-              {query.trim() !== "" && (
+              {search && (
+                !result ? <p role="status" className="mt-4 text-sm text-muted-foreground">Searching…</p> :
+                result.error ? <p role="alert" className="mt-4 text-sm text-destructive">{result.error}</p> :
                 results.length === 0 ? (
                   <p className="mt-4 text-sm text-muted-foreground">No one named &quot;{query.trim()}&quot;</p>
                 ) : (
@@ -153,12 +187,11 @@ function Friends() {
               )}
             </Card>
 
-            {/* ===== FRIEND REQUESTS ===== */}
             <Card as="section" aria-labelledby="requests-title" className="p-6">
               <h2 id="requests-title" className="text-lg font-medium text-secondary">
                 Requests <span className="ms-1 tabular-nums text-muted-foreground">{requests.length}</span>
               </h2>
-              {requests.length === 0 ? (
+              {loading ? <p role="status" className="mt-4 text-muted-foreground">Loading requests…</p> : requests.length === 0 ? (
                 <p className="mt-4 text-sm text-muted-foreground">No pending requests</p>
               ) : (
                 <ul className="mt-4 space-y-3">
@@ -166,10 +199,10 @@ function Friends() {
                     <li key={name} className="flex items-center gap-3">
                       <Avatar src={photo} name={name} className="size-9 text-sm" />
                       <span className="flex-1 truncate font-medium text-secondary">{name}</span>
-                      <IconButton variant="solid" size="sm" label={`Accept ${name}'s request`} onClick={() => acceptRequest(name)}>
+                      <IconButton variant="solid" size="sm" label={`Accept ${name}'s request`} disabled={working || loading} onClick={() => acceptRequest(name)}>
                         <Check className="size-4" aria-hidden="true" />
                       </IconButton>
-                      <IconButton variant="danger" size="sm" label={`Decline ${name}'s request`} onClick={() => declineRequest(name)}>
+                      <IconButton variant="danger" size="sm" label={`Decline ${name}'s request`} disabled={working || loading} onClick={() => declineRequest(name)}>
                         <X className="size-4" aria-hidden="true" />
                       </IconButton>
                     </li>
@@ -181,29 +214,34 @@ function Friends() {
         </div>
       </main>
 
-      {/* ===== FRIEND PROFILE POPUP ===== */}
       <PopUp showPopUp={profile !== null && toRemove === null} closePopUp={() => setProfile(null)} title="Profile">
         {profile && (
           <div className="mt-5 flex flex-col items-center gap-2 text-center">
             <Avatar src={profile.photo} name={profile.name} className="size-24 text-3xl" />
             <p className="mt-2 text-xl font-medium text-secondary">{profile.name}</p>
             <StatusDot online={profile.online} />
-            <Button variant="dangerOutline" onClick={() => setToRemove(profile.name)} className="mt-6">
-              <UserMinus className="size-4" aria-hidden="true" />
-              Remove friend
-            </Button>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link to={`/messages?with=${encodeURIComponent(profile.name)}`} className={buttonClasses({})}>
+                <MessageCircle className="size-4" aria-hidden="true" />
+                Message
+              </Link>
+              <Button variant="dangerOutline" onClick={() => setToRemove(profile.name)}>
+                <UserMinus className="size-4" aria-hidden="true" />
+                Remove friend
+              </Button>
+            </div>
           </div>
         )}
       </PopUp>
 
-      {/* ===== REMOVE CONFIRMATION POPUP ===== */}
       <PopUp showPopUp={toRemove !== null} closePopUp={() => setToRemove(null)} title="Remove friend?">
         <p className="mt-2 text-muted-foreground">
           {toRemove} will be removed from your friends. You can add them again later.
         </p>
+        {actionError && <p role="alert" className="mt-3 text-destructive">{actionError}</p>}
         <div className="mt-6 flex justify-end gap-3">
           <Button variant="subtle" onClick={() => setToRemove(null)}>Cancel</Button>
-          <Button variant="danger" onClick={confirmRemove}>Remove</Button>
+          <Button variant="danger" onClick={confirmRemove} disabled={working}>Remove</Button>
         </div>
       </PopUp>
 

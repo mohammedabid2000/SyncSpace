@@ -91,7 +91,6 @@ describe("participants", () => {
   it("will not let a peer claim a role by re-announcing itself", () => {
     let state = roomReducer(start(), { type: "event", event: { kind: "join", participant: lina } });
     state = roomReducer(state, { type: "event", event: { kind: "role", name: "Lina", role: "controller" } });
-    // Lina's client re-announces, this time claiming to be the host
     state = roomReducer(state, {
       type: "event",
       event: { kind: "join", participant: { ...lina, role: "host" } },
