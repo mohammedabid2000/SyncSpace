@@ -15,7 +15,6 @@ import { Tabs, TabPanel } from "../components/Tabs";
 import { TextField, PasswordField } from "../components/TextField";
 import linaPhoto from "../assets/avatars/lina.svg";
 
-// The theme colors (defined once in src/index.css → @theme)
 const COLORS = [
   { name: "background", use: "page background" },
   { name: "card", use: "cards, popups" },
@@ -32,7 +31,6 @@ const COLORS = [
 
 const ICONS = { Plus, LogIn, Share, Settings, Trash2, UserRound, LogOut, Globe, MessagesCircle, Check, X };
 
-// One block of the page: a title and a card with the examples
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
@@ -42,7 +40,6 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// Living documentation of the design system: every reusable component, shown with its variants
 function DesignSystem() {
   const [palette] = useState(() => {
     const theme = getComputedStyle(document.documentElement);

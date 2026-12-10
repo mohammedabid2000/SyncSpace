@@ -151,6 +151,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (event.kind === 'join') {
       // Identity and role come from the server, not from the client's payload.
       const participant: Participant = {
+        userId: session.user.sub,
         name: session.name,
         photo: session.photo,
         online: true,
@@ -204,16 +205,13 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (me.role !== 'host') return;
         if (event.role !== 'controller' && event.role !== 'spectator') return;
         if (event.name === me.name) return;
+        // The target may be connected to another instance, where the
+        // broadcast updates its role; only a single instance can tell that
+        // nobody by that name is in the room.
         const updated = this.presence.updateRole(roomId, event.name, event.role);
-        if (updated) {
+        if (updated || this.presence.isDistributed) {
           this.presence.broadcast(roomId, { kind: 'role', name: event.name, role: event.role });
         }
-        break;
-      }
-
-      case 'browser': {
-        if (me.role !== 'host') return;
-        this.presence.broadcast(roomId, { kind: 'browser', started: Boolean(event.started) });
         break;
       }
 

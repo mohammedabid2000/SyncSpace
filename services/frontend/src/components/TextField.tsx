@@ -11,16 +11,12 @@ export interface TextFieldProps
   id: string;
   label: string;
   value: string;
-  /** Receives the new value, not the event. */
   onChange: (value: string) => void;
   error?: string;
   hint?: string;
-  /** Rendered inside the field, at its end — e.g. the password eye button. */
   endAdornment?: ReactNode;
 }
 
-// Label + input + error message under it.
-// Any extra prop (type, placeholder, autoComplete, maxLength, autoFocus…) goes to the <input>.
 export function TextField({ id, label, value, onChange, error, hint, endAdornment, ...inputProps }: TextFieldProps) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   const input = (
@@ -46,7 +42,6 @@ export function TextField({ id, label, value, onChange, error, hint, endAdornmen
   );
 }
 
-// Same as TextField, for passwords: adds the eye button to show / hide the password
 export function PasswordField(props: Omit<TextFieldProps, "endAdornment">) {
   const [show, setShow] = useState(false);
   return (

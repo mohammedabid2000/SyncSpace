@@ -2,8 +2,11 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Header,
+  HttpCode,
+  ParseBoolPipe,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -39,9 +42,37 @@ export class RoomsController {
     return this.roomsService.findAll(user.sub);
   }
 
+  @Get('admin/overview')
+  @Header('Cache-Control', 'no-store')
+  adminOverview(@CurrentUser() user: AuthenticatedUser) {
+    if (user.globalRole !== 'ADMIN') {
+      throw new ForbiddenException('Admin role required');
+    }
+    return this.roomsService.adminOverview();
+  }
+
+  @Delete('admin/:targetRoomId')
+  @HttpCode(204)
+  async adminRemove(
+    @Param('targetRoomId', new ParseUUIDPipe()) roomId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (user.globalRole !== 'ADMIN') {
+      throw new ForbiddenException('Admin role required');
+    }
+    await this.roomsService.remove(roomId);
+  }
+
   @Get(':id')
   async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.roomsService.findOne(id);
+  }
+
+  @Post(':id/browser')
+  @Roles(RoomRole.OWNER)
+  @HttpCode(204)
+  startBrowser(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.roomsService.startBrowser(id, user.sub);
   }
 
   @Get(':id/neko-connection')
@@ -51,6 +82,18 @@ export class RoomsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.roomsService.getNekoConnection(id, user.sub);
+  }
+
+  @Post(':id/browser-control/:userId')
+  @Roles(RoomRole.OWNER)
+  @HttpCode(204)
+  giveBrowserControl(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body('onlyIfVacant', new ParseBoolPipe({ optional: true })) onlyIfVacant?: boolean,
+  ) {
+    return this.roomsService.giveBrowserControl(id, user.sub, userId, onlyIfVacant ?? false);
   }
 
   @Get(':id/messages')
@@ -81,12 +124,19 @@ export class RoomsController {
     return this.roomsService.joinRoom(id, user);
   }
 
+  @Get(':id/viewers')
+  @Roles(RoomRole.OWNER)
+  viewers(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.roomsService.viewers(id, user.sub);
+  }
+
   @Post(':id/leave')
   async leave(
     @Param('id', new ParseUUIDPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Body('successorUserId', new ParseUUIDPipe({ optional: true })) successorUserId?: string,
   ) {
-    return this.roomsService.leaveRoom(id, user.sub);
+    return this.roomsService.leaveRoom(id, user.sub, successorUserId);
   }
 
   @Patch(':id/members/:userId/role')

@@ -8,23 +8,16 @@ import Card from "../components/Card";
 import { MAX_ROOM_NAME, roomNameLength, validRoomName } from "./roomName";
 import { createRoom, roomIdFromInvite } from "../data/rooms";
 import type { RoomVisibility } from "../data/types";
-import { useAccount } from "../auth/authContext";
+import { errorMessage } from "../api/client";
 
-// Create a room, or join one from an invite link or code.
-//
-// Both paths end at /room/:roomId — the room's identity lives in the URL, so the
-// invite link a host copies opens the same room for whoever follows it.
-
-const DEFAULT_PEOPLE_LIMIT = 10;
 
 export default function RoomActions() {
   const navigate = useNavigate();
-  const account = useAccount();
 
   const [dialog, setDialog] = useState<"create" | "join" | null>(null);
   const [roomCode, setRoomCode] = useState("");
   const [roomName, setRoomName] = useState("");
-  const [visibility, setVisibility] = useState<RoomVisibility>("private");
+  const [visibility, setVisibility] = useState<RoomVisibility>("public");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -56,12 +49,10 @@ export default function RoomActions() {
       const room = await createRoom({
         name,
         visibility,
-        peopleLimit: DEFAULT_PEOPLE_LIMIT,
-        hostName: account.name,
       });
       navigate(`/room/${room.id}`);
-    } catch {
-      setError("Could not create the room. Try again.");
+    } catch (error) {
+      setError(errorMessage(error, "Could not create the room. Try again."));
     } finally {
       setBusy(false);
     }
@@ -134,12 +125,11 @@ export default function RoomActions() {
             error={error}
           />
 
-          {/* Public rooms are listed on /rooms; private ones need the invite link */}
           <fieldset>
             <legend className="text-sm font-medium text-secondary">Who can find it</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {([
-                { value: "private", icon: Lock, title: "Invite only", hint: "Only people with the link" },
+                { value: "private", icon: Lock, title: "Private", hint: "Only existing members can enter" },
                 { value: "public", icon: Globe, title: "Public", hint: "Listed in Browse rooms" },
               ] as const).map((option) => (
                 <label

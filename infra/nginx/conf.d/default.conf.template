@@ -7,10 +7,34 @@ server_tokens ${SERVER_TOKENS};
 # SERVER_HEADER removes the header altogether.
 more_set_headers 'Server: ${SERVER_HEADER}';
 
+# One JSON line per request, shipped to Elasticsearch by Filebeat. $uri has no
+# query string, so tokens passed in a URL never reach the logs.
 log_format syncspace_json escape=json
     '{"timestamp":"$time_iso8601","request_id":"$request_id",'
-    '"method":"$request_method","path":"$uri",'
-    '"status":$status,"duration_seconds":$request_time}';
+    '"client_ip":"$remote_addr","method":"$request_method","path":"$uri",'
+    '"status":$status,"bytes_sent":$body_bytes_sent,'
+    '"duration_seconds":$request_time,"user_agent":"$http_user_agent"}';
+
+# The services nginx forwards to, looked up again through Docker's DNS while
+# nginx runs. A restarted container (a crash, `docker compose restart`) can get
+# a new IP address; a name resolved only once at startup would keep pointing at
+# the old one, and every request would fail with 502 until nginx restarted.
+# Looked up every 2 s, so a restart costs at most about 2 s of errors.
+upstream syncspace_frontend {
+    zone syncspace_frontend 64k;
+    resolver 127.0.0.11 valid=2s ipv6=off;
+    server frontend:3000 resolve;
+}
+upstream syncspace_backend {
+    zone syncspace_backend 64k;
+    resolver 127.0.0.11 valid=2s ipv6=off;
+    server backend:3000 resolve;
+}
+upstream syncspace_auth {
+    zone syncspace_auth 64k;
+    resolver 127.0.0.11 valid=2s ipv6=off;
+    server auth:4000 resolve;
+}
 
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -100,7 +124,9 @@ server {
         limit_req zone=auth_attempts burst=10 nodelay;
         limit_req_status 429;
 
-        proxy_pass http://auth:4000/auth/;
+        proxy_pass http://syncspace_auth/auth/;
+        # Inside Docker a connection is instant; fail fast while a service restarts.
+        proxy_connect_timeout 5s;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -114,7 +140,9 @@ server {
     location /api/rbac/ {
         client_max_body_size 1m;
 
-        proxy_pass http://auth:4000/rbac/;
+        proxy_pass http://syncspace_auth/rbac/;
+        # Inside Docker a connection is instant; fail fast while a service restarts.
+        proxy_connect_timeout 5s;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -128,7 +156,9 @@ server {
     location /api/ {
         client_max_body_size 10m;
 
-        proxy_pass http://backend:3000/;
+        proxy_pass http://syncspace_backend/;
+        # Inside Docker a connection is instant; fail fast while a service restarts.
+        proxy_connect_timeout 5s;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -146,7 +176,9 @@ server {
             deny all;
         }
 
-        proxy_pass http://backend:3000/;
+        proxy_pass http://syncspace_backend/;
+        # Inside Docker a connection is instant; fail fast while a service restarts.
+        proxy_connect_timeout 5s;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
@@ -166,6 +198,10 @@ server {
     # syncspace-neko-<sessionId>:8080, path kept as is (each Neko container
     # runs with NEKO_SERVER_PATH_PREFIX=/neko/<sessionId>). Containers come
     # and go, so the name is resolved per request through Docker's DNS.
+    location ~ "^/neko/[0-9]{1,10}/api/(profile|room/control/(give|take|reset))(/|$)" {
+        return 403;
+    }
+
     location ~ "^/neko/(?<neko_id>[0-9]{1,10})/" {
         resolver 127.0.0.11 valid=10s ipv6=off;
         proxy_pass http://syncspace-neko-$neko_id:8080;
@@ -184,4 +220,100 @@ server {
     }
 
     include includes/location_common.conf;
+}
+
+# ---------- Admin consoles over HTTPS ----------
+# Grafana, Kibana and Prometheus speak only plain HTTP. They are no longer
+# published themselves: each gets an HTTPS port here instead, published on
+# 127.0.0.1 only (docker-compose.yml), so a browser never reaches them without
+# TLS. Grafana and Kibana keep their own logins. A plain-HTTP request to one of
+# these ports (error 497) is redirected to HTTPS on the same port.
+# The names are resolved per request, so nginx starts before these services.
+#
+# ModSecurity is off on these three ports only: the CRS rules read query
+# languages as attacks (PromQL like `{name=~".+"}` or `count(...) by (cpu)`
+# matches the SQL injection rules, and Grafana and Kibana send such queries on
+# every dashboard refresh), so the panels would fail with 403. These consoles
+# are reachable from this machine only and sit behind their own logins; the
+# public application on 8443 keeps the full WAF.
+server {
+    listen 3001 ssl;
+    server_name ${SERVER_NAME};
+    modsecurity off;
+
+    ssl_certificate ${SSL_CERT_FILE};
+    ssl_certificate_key ${SSL_CERT_KEY_FILE};
+    ssl_protocols ${SSL_PROTOCOLS};
+    ssl_ciphers ${SSL_CIPHERS};
+    ssl_session_cache shared:MozSSL:10m;
+    ssl_session_tickets off;
+    error_page 497 =301 https://$host:$server_port$request_uri;
+
+    location / {
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $grafana_upstream http://grafana:3000;
+        proxy_pass $grafana_upstream;
+        proxy_http_version 1.1;
+        # Grafana Live uses a WebSocket.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        # Host with the port: Grafana compares it with the Origin header.
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 5601 ssl;
+    server_name ${SERVER_NAME};
+    modsecurity off;
+
+    ssl_certificate ${SSL_CERT_FILE};
+    ssl_certificate_key ${SSL_CERT_KEY_FILE};
+    ssl_protocols ${SSL_PROTOCOLS};
+    ssl_ciphers ${SSL_CIPHERS};
+    ssl_session_cache shared:MozSSL:10m;
+    ssl_session_tickets off;
+    error_page 497 =301 https://$host:$server_port$request_uri;
+
+    location / {
+        # Saved-object imports can be a few megabytes.
+        client_max_body_size 10m;
+
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $kibana_upstream http://kibana:5601;
+        proxy_pass $kibana_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 9090 ssl;
+    server_name ${SERVER_NAME};
+    modsecurity off;
+
+    ssl_certificate ${SSL_CERT_FILE};
+    ssl_certificate_key ${SSL_CERT_KEY_FILE};
+    ssl_protocols ${SSL_PROTOCOLS};
+    ssl_ciphers ${SSL_CIPHERS};
+    ssl_session_cache shared:MozSSL:10m;
+    ssl_session_tickets off;
+    error_page 497 =301 https://$host:$server_port$request_uri;
+
+    location / {
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $prometheus_upstream http://prometheus:9090;
+        proxy_pass $prometheus_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 }

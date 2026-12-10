@@ -169,12 +169,12 @@ describe('RoomGateway', () => {
 
     const presenceForBob = sentEvents(bob).find((e) => e.kind === 'presence');
     expect(presenceForBob.participants).toEqual([
-      { name: 'Alice', online: true, role: 'host' },
-      { name: 'Bob', online: true, role: 'spectator' },
+      { userId: ALICE.sub, name: 'Alice', online: true, role: 'host' },
+      { userId: BOB.sub, name: 'Bob', online: true, role: 'spectator' },
     ]);
     expect(sentEvents(alice)).toContainEqual({
       kind: 'join',
-      participant: { name: 'Bob', online: true, role: 'spectator' },
+      participant: { userId: BOB.sub, name: 'Bob', online: true, role: 'spectator' },
     });
   });
 

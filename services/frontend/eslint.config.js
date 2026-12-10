@@ -20,8 +20,6 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
     rules: {
-      // Unused function arguments are how a handler documents the signature it
-      // will need; a leading underscore marks the ones not used yet.
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },

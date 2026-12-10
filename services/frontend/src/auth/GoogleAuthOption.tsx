@@ -1,7 +1,7 @@
 import Button from "../components/Button";
 import GoogleIcon from "./GoogleIcon";
 
-const API_URL = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
+import { API_URL, allowSessionRestore } from "../api/client";
 const GOOGLE_AUTH_URL = import.meta.env.VITE_GOOGLE_AUTH_URL || `${API_URL}/auth/google`;
 
 interface GoogleAuthOptionProps {
@@ -11,6 +11,7 @@ interface GoogleAuthOptionProps {
 
 function GoogleAuthOption({ label = "Continue with Google", dividerText }: GoogleAuthOptionProps) {
   function handleGoogleAuth() {
+    allowSessionRestore();
     window.location.assign(GOOGLE_AUTH_URL);
   }
 

@@ -6,27 +6,40 @@ import Badge from "../components/Badge";
 import IconButton from "../components/IconButton";
 import StatusDot from "../components/StatusDot";
 import { Tabs, TabPanel } from "../components/Tabs";
-import { findPerson } from "../data/people";
+import RoomPermissions from "./RoomPermissions";
+import { getRoom } from "../data/rooms";
+import type { Room } from "../data/types";
 import { ROOM_ROLE_LABEL, formatTime } from "../data/types";
-import type { Participant, RoomRole } from "../data/types";
 import type { RoomChannel } from "../realtime/useRoomChannel";
 
-// Chat and people for a room. Both read from the live channel, so a message or a
-// role change made in one tab appears here without a reload.
 
 const EMOJIS = ["😂", "😍", "😮", "😢", "😡", "👍", "👏", "🔥", "🎉", "❤️", "🍿", "🎬"];
 
 interface RoomSidebarProps {
   channel: RoomChannel;
-  /** The local user's name, to mark their own messages and hide self-actions. */
-  me: string;
+  roomId: string;
+  accountId?: string;
+  isOwner: boolean;
 }
 
-export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
-  const { state, canGrant, typing } = channel;
+export default function RoomSidebar({ channel, roomId, accountId, isOwner }: RoomSidebarProps) {
+  const { state, typing } = channel;
   const [tab, setTab] = useState("chat");
   const [newMessage, setNewMessage] = useState("");
   const [profile, setProfile] = useState<string | null>(null);
+  const [profileRoom, setProfileRoom] = useState<Room | null>(null);
+  const [profileError, setProfileError] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+    const controller = new AbortController();
+    void getRoom(roomId, controller.signal).then((room) => {
+      if (!controller.signal.aborted) setProfileRoom(room);
+    }).catch(() => {
+      if (!controller.signal.aborted) setProfileError(true);
+    });
+    return () => controller.abort();
+  }, [profile, roomId]);
 
   const chatEndRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -67,12 +80,18 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
   }, [showEmojis]);
 
   const participants = state.participants;
-  const profilePerson = profile ? participants.find((person) => person.name === profile) : null;
+  const profilePerson = profile ? participants.find((person) => (person.userId ?? person.name) === profile) : null;
+  const profileMember = profileRoom?.members?.find((member) => member.userId === profilePerson?.userId);
+  const canManage = isOwner && !!accountId && profileRoom?.hostId === accountId &&
+    profileMember && profileMember.userId !== accountId && profileMember.role !== "OWNER";
 
-  /** Host and controllers hold control; the next role is the opposite of that. */
-  function nextRole(person: Participant): RoomRole {
-    return person.role === "controller" ? "spectator" : "controller";
+  function openProfile(id: string) {
+    setProfileRoom(null);
+    setProfileError(false);
+    setProfile(id);
   }
+
+
 
   return (
     <>
@@ -93,7 +112,7 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
             <ul className="flex-1 space-y-4 overflow-y-auto p-4">
               {state.messages.map((message) => {
                 const author = participants.find((person) => person.name === message.author);
-                const photo = author?.photo ?? findPerson(message.author)?.photo;
+                const photo = author?.photo;
                 const failed = message.status === "failed";
                 return (
                   <li key={message.id} className="flex gap-3">
@@ -115,7 +134,6 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
                       >
                         {message.text}
                       </p>
-                      {/* A send that never got through is recoverable, not lost */}
                       {failed && (
                         <button
                           type="button"
@@ -133,7 +151,6 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
               <li ref={chatEndRef} aria-hidden="true" />
             </ul>
 
-            {/* Who is typing, announced politely rather than on every keystroke */}
             <p aria-live="polite" className="h-5 px-4 text-xs text-muted-foreground">
               {typing.length === 1 && `${typing[0]} is typing…`}
               {typing.length === 2 && `${typing[0]} and ${typing[1]} are typing…`}
@@ -199,10 +216,10 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
           <TabPanel idPrefix="room" id="people" className="min-h-0 flex-1 overflow-y-auto p-4">
             <ul className="space-y-0.5">
               {participants.map((person) => (
-                <li key={person.name} className="flex items-center gap-1">
+                <li key={person.userId ?? person.name} className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setProfile(person.name)}
+                    onClick={() => openProfile(person.userId ?? person.name)}
                     aria-label={`View ${person.name}'s profile`}
                     className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 text-left transition-colors duration-150 hover:bg-background focus-visible:outline-2 focus-visible:outline-ring"
                   >
@@ -218,16 +235,6 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
                     </span>
                   </button>
 
-                  {/* The host grants and revokes control — nobody else sees this */}
-                  {canGrant && person.name !== me && person.role !== "host" && (
-                    <button
-                      type="button"
-                      onClick={() => channel.grantRole(person.name, nextRole(person))}
-                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-secondary underline-offset-4 transition-colors hover:bg-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      {person.role === "controller" ? "Revoke" : "Give control"}
-                    </button>
-                  )}
                 </li>
               ))}
             </ul>
@@ -245,21 +252,25 @@ export default function RoomSidebar({ channel, me }: RoomSidebarProps) {
                 {ROOM_ROLE_LABEL[profilePerson.role]}
               </Badge>
             </p>
+            {profileMember?.username && <p className="text-sm text-muted-foreground">@{profileMember.username}</p>}
+            {profileMember?.role === "MODERATOR" && <Badge>Moderator</Badge>}
             <StatusDot online={profilePerson.online} />
-
-            {canGrant && profilePerson.name !== me && profilePerson.role !== "host" && (
-              <button
-                type="button"
-                onClick={() => {
-                  channel.grantRole(profilePerson.name, nextRole(profilePerson));
-                  setProfile(null);
-                }}
-                className="mt-4 rounded-lg border border-border px-3 py-2 text-sm font-medium text-secondary transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {profilePerson.role === "controller" ? "Revoke control" : "Give control of the browser"}
-              </button>
-            )}
           </div>
+        )}
+        {profilePerson && profileError && <p role="alert" className="mt-4 text-sm text-destructive">Could not load this member’s room details.</p>}
+        {canManage && profileMember && accountId && (
+          <RoomPermissions
+            key={profileMember.userId}
+            roomId={roomId}
+            hostId={accountId}
+            member={profileMember}
+            controlling={profilePerson?.role === "controller"}
+            onRoleChange={(role) => setProfileRoom((room) => room ? {
+              ...room,
+              members: room.members?.map((member) => member.userId === profileMember.userId ? { ...member, role } : member),
+            } : null)}
+            onKick={() => setProfile(null)}
+          />
         )}
       </PopUp>
     </>
