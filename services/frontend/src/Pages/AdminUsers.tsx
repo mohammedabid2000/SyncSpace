@@ -194,6 +194,7 @@ function UserManagement({ accountId }: { accountId?: string }) {
     setActionError("");
     try {
       await api(`${usersPath}/${deleting.id}`, { method: "DELETE" });
+      await api(`/users/${deleting.id}`, { method: "DELETE" }).catch(() => null);
       setUsers((previous) => previous?.filter((entry) => entry.id !== deleting.id) ?? null);
       setDeleting(null);
     } catch (error) {
