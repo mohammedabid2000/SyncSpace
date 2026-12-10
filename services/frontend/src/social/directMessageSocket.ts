@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ensureAccessToken } from "../api/client";
+import { closeSocket, onPageLeave } from "../realtime/closeSocket";
 import { mergeMessages } from "./directMessagesApi";
 import type { Conversation, DirectMessage, DmUser } from "./directMessagesApi";
 
@@ -82,14 +83,20 @@ export function useDirectMessageSocket(
       };
     };
 
-    connect();
-    return () => {
+    const stop = (immediately: boolean) => {
       cancelled = true;
       clearTimeout(timer);
       if (socket) {
-        socket.onclose = null;
-        socket.close();
+        closeSocket(socket, immediately);
+        socket = null;
       }
+    };
+    const removePageLeave = onPageLeave(() => stop(true));
+
+    connect();
+    return () => {
+      removePageLeave();
+      stop(false);
     };
   }, [base]);
 

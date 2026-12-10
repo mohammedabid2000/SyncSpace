@@ -128,8 +128,11 @@ export function giveBrowserControl(roomId: string, userId: string, onlyIfVacant 
   });
 }
 
+/** "starting": the room's browser container is still booting; ask again shortly. */
+export type NekoConnection =
+  | { status: "starting" }
+  | { status?: undefined; path: string; role: "owner" | "viewer"; password?: string; token?: string };
+
 export function getNekoConnection(roomId: string, signal: AbortSignal) {
-  return api<{ path: string; role: "owner" | "viewer"; password?: string; token?: string }>(
-    `/rooms/${encodeURIComponent(roomId)}/neko-connection`, { signal },
-  );
+  return api<NekoConnection>(`/rooms/${encodeURIComponent(roomId)}/neko-connection`, { signal });
 }
