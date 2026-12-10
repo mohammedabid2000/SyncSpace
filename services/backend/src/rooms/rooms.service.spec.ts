@@ -3,7 +3,7 @@ import { RoomsService } from './rooms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RoomRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { vi, describe, beforeEach, it, expect } from 'vitest';
 import { PresenceService } from '../realtime/presence.service.js';
 import { OrchestratorClient } from './orchestrator.client.js';
@@ -233,6 +233,15 @@ describe('RoomsService', () => {
         role: 'viewer',
         password: 'viewer-secret',
       });
+    });
+
+    it('answers "starting" while the browser does not respond yet', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(session);
+      const neko = { login: vi.fn().mockRejectedValue(new ServiceUnavailableException('still starting')) };
+      Object.assign(service, { neko });
+
+      await expect(service.getNekoConnection('room-1', 'viewer-1')).resolves.toEqual({ status: 'starting' });
     });
 
     it('rejects a non-member before reading session credentials', async () => {

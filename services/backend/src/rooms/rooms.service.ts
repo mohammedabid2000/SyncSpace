@@ -172,7 +172,16 @@ export class RoomsService {
 
     const isOwner = member.role === RoomRole.OWNER;
     const password = isOwner ? session.ownerPassword : session.viewerPassword;
-    const token = await this.neko?.login(session.sessionId, userId, password);
+    let token: string | null | undefined;
+    try {
+      token = await this.neko?.login(session.sessionId, userId, password);
+    } catch (error) {
+      // The container exists but Neko does not answer yet: expected while the
+      // browser boots, so this is a normal answer the client waits on. A 503
+      // here would show up as an error in the browser console on every retry.
+      if (error instanceof ServiceUnavailableException) return { status: 'starting' as const };
+      throw error;
+    }
     return {
       path: `/neko/${session.sessionId}/`,
       role: isOwner ? 'owner' : 'viewer',
