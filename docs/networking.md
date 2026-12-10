@@ -63,10 +63,10 @@ Two rules decide who can talk to whom:
 | redis | 6379 | none | Internal `redis` network only. |
 | elasticsearch | 9200 | none | |
 | logstash | 5044 (Beats), 12201/udp (GELF), 9600 (API) | `127.0.0.1:12201/udp` | The Docker daemon, not a container, sends the services' logs, so GELF needs a (loopback) host port. |
-| kibana | 5601 | `127.0.0.1:5601` | |
+| kibana | 5601 | none | Through nginx only: `https://localhost:5601` (nginx's admin HTTPS port, bound to `127.0.0.1`). |
 | vault | 8200 | none | Reachable only on the internal `vault` network. |
-| prometheus | 9090 | `127.0.0.1:9090` | |
-| grafana | 3000 | `127.0.0.1:3001` | |
+| prometheus | 9090 | none | Through nginx only: `https://localhost:9090`. |
+| grafana | 3000 | none | Through nginx only: `https://localhost:3001`. |
 | postgres-exporter, node-exporter, cadvisor | 9187, 9100, 8080 | none | Scraped by Prometheus on the `backend` network. |
 | syncspace-neko-* | 8080/tcp, plus one media port per session (55000–55099) | that media port, UDP and TCP, on **all** interfaces | The page and its WebSocket go through Nginx (`/neko/<id>/`); WebRTC media does not. TCP is the fallback when UDP is blocked. |
 

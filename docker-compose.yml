@@ -65,6 +65,11 @@ services:
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
+      # Grafana, Kibana and Prometheus over HTTPS (they publish no port of
+      # their own; see the admin servers in default.conf.template).
+      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:5601:5601"
+      - "127.0.0.1:9090:9090"
     environment:
       # Where "location /" sends the React app: the syncspace_frontend upstream
       # in infra/nginx/conf.d/default.conf.template (re-resolved on restarts).
@@ -190,7 +195,7 @@ services:
       retries: 10
 
   # ---------- VAULT ----------
-  # Server mode (infra/vault/config.hcl): secrets encrypted on disk. Starts
+  # Server mode (services/vault/config.hcl): secrets encrypted on disk. Starts
   # sealed after every restart; vault-init (on `make up`) and vault-unseal
   # (after any other restart) unseal it. Healthy once unsealed.
   vault:
@@ -204,7 +209,7 @@ services:
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     volumes:
-      - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
+      - ./services/vault/config.hcl:/vault/config/config.hcl:ro
       - vault_data:/vault/file
       - vault_logs:/vault/logs
     networks:
@@ -217,7 +222,7 @@ services:
       start_period: 30s
 
   # One-shot job on every `make up`: initialize (first run), unseal, write the
-  # secrets and one read-only token per service (infra/vault/init.sh).
+  # secrets and one read-only token per service (services/vault/init.sh).
   vault-init:
     image: hashicorp/vault:1.21
     restart: "no"
@@ -231,7 +236,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://localhost:${HTTPS_PORT:-8443}/api/auth/google/callback}
     volumes:
-      - ./infra/vault/init.sh:/vault/init.sh:ro
+      - ./services/vault/init.sh:/vault/init.sh:ro
       - vault_init:/vault/init
       - vault_token_auth:/vault/tokens/auth
       - vault_token_backend:/vault/tokens/backend
@@ -244,7 +249,7 @@ services:
 
   # Vault seals itself whenever its container restarts (crash, docker restart,
   # host reboot), but vault-init only runs on `make up`. This loop unseals it
-  # again within 5 s so the services recover on their own (infra/vault/unseal.sh).
+  # again within 5 s so the services recover on their own (services/vault/unseal.sh).
   vault-unseal:
     image: hashicorp/vault:1.21
     container_name: syncspace-vault-unseal
@@ -252,7 +257,7 @@ services:
     logging: *gelf-logging
     entrypoint: ["/bin/sh", "/vault/unseal.sh"]
     volumes:
-      - ./infra/vault/unseal.sh:/vault/unseal.sh:ro
+      - ./services/vault/unseal.sh:/vault/unseal.sh:ro
       - vault_init:/vault/init:ro
     depends_on:
       vault-init:
@@ -374,8 +379,8 @@ services:
       # No usage data sent to Elastic, and no banner asking about it.
       - TELEMETRY_OPTIN=false
       - TELEMETRY_ALLOWCHANGINGOPTINSTATUS=false
-    ports:
-      - "127.0.0.1:5601:5601"
+      # Reached through nginx only: https://localhost:5601
+      - SERVER_PUBLICBASEURL=https://localhost:5601
     depends_on:
       kibana-init:
         condition: service_completed_successfully
@@ -412,10 +417,10 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.retention.time=15d'
+      # Reached through nginx only: https://localhost:9090
+      - '--web.external-url=https://localhost:9090/'
     networks:
       - backend
-    ports:
-      - "127.0.0.1:9090:9090"
 
   # ---------- GRAFANA ----------
   grafana:
@@ -426,6 +431,8 @@ services:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-changeme_grafana_password}
       - GF_USERS_ALLOW_SIGN_UP=false
+      # Reached through nginx only: https://localhost:3001
+      - GF_SERVER_ROOT_URL=https://localhost:3001/
     volumes:
       - grafana_data:/var/lib/grafana
       # Data source and dashboard loader, read by Grafana at startup.
@@ -434,8 +441,6 @@ services:
       - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
     networks:
       - backend
-    ports:
-      - "127.0.0.1:3001:3000"
     depends_on:
       - prometheus
 
@@ -483,7 +488,7 @@ services:
       VAULT_SECRET_PATH: secret/data/backend
       VAULT_TOKEN_FILE: /run/vault/token
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
@@ -501,7 +506,7 @@ services:
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "dist/main.js"]
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_backend:/run/vault:ro
     depends_on:
       postgres:
@@ -548,7 +553,7 @@ services:
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "src/server.js"]
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_auth:/run/vault:ro
     depends_on:
       postgres:
@@ -628,7 +633,7 @@ services:
     entrypoint: ["node", "/vault/load-secrets.mjs"]
     command: ["node", "dist/main.js"]
     volumes:
-      - ./infra/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
+      - ./services/vault/load-secrets.mjs:/vault/load-secrets.mjs:ro
       - vault_token_orchestrator:/run/vault:ro
     environment:
       PORT: 3100

@@ -61,7 +61,7 @@ docker exec syncspace-orchestrator wget -qS -O /dev/null http://docker-socket-pr
 
 ### Vault
 
-The application secrets live in **HashiCorp Vault**, in server mode (`infra/vault/config.hcl`): encrypted on disk in the `vault_data` volume, on the internal `vault` network, with no host port.
+The application secrets live in **HashiCorp Vault**, in server mode (`services/vault/config.hcl`): encrypted on disk in the `vault_data` volume, on the internal `vault` network, with no host port.
 
 | Secret | Read by | Origin |
 |---|---|---|
@@ -73,10 +73,10 @@ The application secrets live in **HashiCorp Vault**, in server mode (`infra/vaul
 
 How it works:
 
-1. **`vault-init`** (`infra/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
+1. **`vault-init`** (`services/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
 2. It writes **one policy per service**, which can only *read* that service's path, and creates **one token per service** in its own volume (`vault_token_auth`…). Each service mounts only its own volume, read-only. The previous token is revoked on each run.
-3. **`vault-unseal`** (`infra/vault/unseal.sh`) runs all the time. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot), and `vault-init` only runs on `make up`, so this loop checks every 5 s and unseals Vault again with the same key. The services recover on their own; no `make up` is needed.
-4. Each service starts through **`infra/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
+3. **`vault-unseal`** (`services/vault/unseal.sh`) runs all the time. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot), and `vault-init` only runs on `make up`, so this loop checks every 5 s and unseals Vault again with the same key. The services recover on their own; no `make up` is needed.
+4. Each service starts through **`services/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
 5. An **audit log** (`/vault/logs/audit.log`) records every request, with secret values hashed.
 
 What this gives you:
@@ -89,7 +89,7 @@ What this gives you:
 
 - With a single unseal key stored next to Vault (read by `vault-init` and `vault-unseal`), anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5).
 - Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
-- `disable_mlock = true` (`infra/vault/config.hcl`): Vault normally locks its memory so secrets never reach swap, but rootless Docker caps how much memory a user can lock, and Vault then refuses to start ("Failed to lock memory: cannot allocate memory"). Unsealed secrets in Vault's memory can therefore be swapped to disk; the stored data stays encrypted either way. On a server with normal Docker, set it back to `false` and add `ulimits: memlock: -1` to the vault service.
+- `disable_mlock = true` (`services/vault/config.hcl`): Vault normally locks its memory so secrets never reach swap, but rootless Docker caps how much memory a user can lock, and Vault then refuses to start ("Failed to lock memory: cannot allocate memory"). Unsealed secrets in Vault's memory can therefore be swapped to disk; the stored data stays encrypted either way. On a server with normal Docker, set it back to `false` and add `ulimits: memlock: -1` to the vault service.
 
 ### Other credentials
 
