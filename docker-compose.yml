@@ -204,8 +204,8 @@ services:
     restart: unless-stopped
     logging: *gelf-logging
     command: ["server"]
-    cap_add:
-      - IPC_LOCK
+    # cap_add:
+    #   - IPC_LOCK
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     volumes:
@@ -244,24 +244,6 @@ services:
     depends_on:
       vault:
         condition: service_started
-    networks:
-      - vault
-
-  # Vault seals itself whenever its container restarts (crash, docker restart,
-  # host reboot), but vault-init only runs on `make up`. This loop unseals it
-  # again within 5 s so the services recover on their own (services/vault/unseal.sh).
-  vault-unseal:
-    image: hashicorp/vault:1.21
-    container_name: syncspace-vault-unseal
-    restart: unless-stopped
-    logging: *gelf-logging
-    entrypoint: ["/bin/sh", "/vault/unseal.sh"]
-    volumes:
-      - ./services/vault/unseal.sh:/vault/unseal.sh:ro
-      - vault_init:/vault/init:ro
-    depends_on:
-      vault-init:
-        condition: service_completed_successfully
     networks:
       - vault
 
