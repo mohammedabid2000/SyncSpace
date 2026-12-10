@@ -1,4 +1,5 @@
 import { readAccessToken } from "../auth/session";
+import { closeSocket, onPageLeave } from "./closeSocket";
 import type { CreateTransport, RoomEvent, TransportOptions } from "./types";
 
 
@@ -57,19 +58,21 @@ export function createSocketTransport(
       else handlers.onStatus("closed");
     };
 
+    const shutdown = (immediately: boolean) => {
+      removePageLeave();
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ kind: "leave", name: me.name }));
+      }
+      closeSocket(socket, immediately);
+    };
+    const removePageLeave = onPageLeave(() => shutdown(true));
+
     return {
       send: (event) => {
         if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
         else if (socket.readyState === WebSocket.CONNECTING) queue.push(event);
       },
-      close: () => {
-        socket.onclose = null;
-        socket.onerror = null;
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ kind: "leave", name: me.name }));
-        }
-        socket.close();
-      },
+      close: () => shutdown(false),
     };
   };
 }

@@ -29,6 +29,11 @@ async function connectBrowser(roomId: string, name: string, signal: AbortSignal)
     signal.throwIfAborted();
     try {
       const connection = await getNekoConnection(roomId, signal);
+      if (connection.status === "starting") {
+        if (performance.now() >= startupDeadline) throw new Error("The browser did not start in time");
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        continue;
+      }
       if (!/^\/neko\/\d{1,10}\/$/.test(connection.path)) throw new Error("Invalid browser path");
       const client = new NekoClient({ autoplay: true });
       client.setUrl(new URL(connection.path, window.location.origin).href);
