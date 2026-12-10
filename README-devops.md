@@ -62,8 +62,8 @@ Room lifecycle :
 
    writes access.json ──►[volume nginx_access_logs]──► filebeat ──:5044──► logstash ──:9200──► elasticsearch
    services' stdout/stderr ──► Docker gelf driver ──udp 127.0.0.1:12201──┘                         ▲
-                                                               Browser ──127.0.0.1:5601──► kibana ┘
-   vault:8200 (internal network) · prometheus 127.0.0.1:9090 · grafana 127.0.0.1:3001 · exporters
+                                          Browser ──https 127.0.0.1:5601──► nginx ──► kibana ┘
+   vault:8200 (internal network) · nginx (HTTPS) 127.0.0.1:9090 ──► prometheus · 127.0.0.1:3001 ──► grafana · exporters
 ```
 
 **Seven Docker networks** (`docker-compose.yml`, details in `docs/networking.md`):
@@ -79,7 +79,7 @@ Inside a network, containers find each other by service name: `http://backend:30
 
 | Service | Inside port | Host binding | Purpose |
 |---|---|---|---|
-| nginx | 8080 / 8443 | `127.0.0.1:8080`, `127.0.0.1:8443` | 8080 only sends a 301 redirect to HTTPS. 8443 decrypts TLS, runs the WAF, then routes. |
+| nginx | 8080 / 8443, 3001 / 5601 / 9090 | `127.0.0.1` on each | 8080 only sends a 301 redirect to HTTPS. 8443 decrypts TLS, runs the WAF, then routes. 3001, 5601 and 9090 are HTTPS-only fronts for Grafana, Kibana and Prometheus. |
 | frontend | 3000 | none (through nginx only) | Built React files served by a small nginx. |
 | backend | 3000 |  none (through nginx only) | NestJS API and WebSocket gateway |
 | auth | 4000 | none (through nginx only) | Accounts, passwords, tokens, Google login (Fastify) |
@@ -88,9 +88,9 @@ Inside a network, containers find each other by service name: `http://backend:30
 | redis | 6379 | none (internal network) | Relays room events between backend instances |
 | elasticsearch | 9200 | none | Stores and searches logs |
 | logstash | 5044, 12201/udp | `127.0.0.1:12201/udp` | Receives events from Filebeat, and the services' logs from the Docker daemon (GELF) |
-| kibana | 5601 | `127.0.0.1:5601` | Log UI |
+| kibana | 5601 | none (`https://localhost:5601` through nginx) | Log UI |
 | vault | 8200 | none (internal `vault` network) | Secrets store, server mode |
-| prometheus / grafana | 9090 / 3000 | `127.0.0.1:9090`, `127.0.0.1:3001` | Metrics, dashboards provisioned from `infra/grafana/` |
+| prometheus / grafana | 9090 / 3000 | none (`https://localhost:9090`, `https://localhost:3001` through nginx) | Metrics, dashboards provisioned from `infra/grafana/` |
 | syncspace-neko-<id> | 8080, plus one media port | the media port (55000–55099, UDP and TCP), all interfaces | One Firefox per room; the page goes through nginx, the video does not |
 
 **Start order** uses `depends_on` with healthchecks:
@@ -189,7 +189,7 @@ Details: [networking](docs/networking.md) · [security](docs/security.md) · [de
 - Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
 - Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
 - Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
-- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed again by `vault-unseal` after any restart, one read-only token per service, loaded at startup by `infra/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
+- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed again by `vault-unseal` after any restart, one read-only token per service, loaded at startup by `services/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
 - ELK: Nginx access log and WAF audit log → Filebeat → Logstash; every service's stdout/stderr → Docker GELF → Logstash; Elasticsearch → three provisioned Kibana dashboards. Least-privilege accounts, no secrets in the logs, 30-day retention, nightly snapshots kept 90 days.
 - Gateway routes for every service: `/api/auth/` and `/api/rbac/` → auth, `/neko/<id>/` → that room's Neko container.
 - Google login settings through Vault (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`): it works as soon as the team registers a Google OAuth client.
