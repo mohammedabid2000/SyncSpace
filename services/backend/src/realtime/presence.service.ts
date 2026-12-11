@@ -170,7 +170,7 @@ export class PresenceService implements OnModuleDestroy {
    */
   broadcast(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
     this.deliverLocally(roomId, event, excludeSocket);
-    if (event.kind === "room-closed") this.closeSockets(roomId);
+    this.closeForEvent(roomId, event);
     this.bus?.publish(roomId, event);
   }
 
@@ -180,11 +180,19 @@ export class PresenceService implements OnModuleDestroy {
       this.updateRole(roomId, event.name, event.role);
     }
     this.deliverLocally(roomId, event);
-    if (event.kind === 'room-closed') this.closeSockets(roomId);
+    this.closeForEvent(roomId, event);
   }
 
-  private closeSockets(roomId: string): void {
-    for (const socket of this.getSockets(roomId)) socket.close(4004, 'Room closed');
+  private closeForEvent(roomId: string, event: RoomEvent): void {
+    if (event.kind === 'room-closed') {
+      for (const socket of this.getSockets(roomId)) socket.close(4004, 'Room closed');
+    } else if (event.kind === 'member-kicked') {
+      for (const [socket, member] of this.rooms.get(roomId) ?? []) {
+        if (member.userId === event.userId && socket.readyState === WebSocket.OPEN) {
+          socket.close(4003, 'Removed from room');
+        }
+      }
+    }
   }
 
   private deliverLocally(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
@@ -199,6 +207,34 @@ export class PresenceService implements OnModuleDestroy {
         this.logger.warn(`Failed to send event to socket: ${String(err)}`);
       }
     }
+  }
+
+  /** userId -> that user's open app-wide sockets (the direct-message socket every signed-in page keeps). */
+  private readonly onlineUsers = new Map<string, Set<WebSocket>>();
+
+  markUserConnected(userId: string, socket: WebSocket): void {
+    let set = this.onlineUsers.get(userId);
+    if (!set) this.onlineUsers.set(userId, (set = new Set()));
+    set.add(socket);
+  }
+
+  markUserDisconnected(userId: string, socket: WebSocket): void {
+    const set = this.onlineUsers.get(userId);
+    set?.delete(socket);
+    if (set?.size === 0) this.onlineUsers.delete(userId);
+  }
+
+  /** True when the user has the app open anywhere, in a room or not. */
+  isUserIdOnline(userId: string): boolean {
+    for (const socket of this.onlineUsers.get(userId) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) return true;
+    }
+    for (const room of this.rooms.values()) {
+      for (const [socket, participant] of room) {
+        if (participant.userId === userId && socket.readyState === WebSocket.OPEN) return true;
+      }
+    }
+    return false;
   }
 
   getOnlineUsernames(): Set<string> {

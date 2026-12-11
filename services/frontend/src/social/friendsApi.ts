@@ -8,6 +8,10 @@ interface FriendUser {
   avatar: string | null;
 }
 
+type PendingRequest = { id: string; user: FriendUser };
+
+export const friendRequestsChanged = "friend-requests-changed";
+
 export interface Relationship {
   id: string;
   person: Person;
@@ -22,11 +26,14 @@ export function listFriends(signal?: AbortSignal) {
   return api<{ friendshipId: string; user: FriendUser; online: boolean }[]>("/friends", { signal });
 }
 
+export function listFriendRequests(signal?: AbortSignal) {
+  return api<{ incoming: PendingRequest[]; outgoing: PendingRequest[] }>("/friends/requests", { signal, cache: "no-store" });
+}
+
 export async function listRelationships(): Promise<Relationship[]> {
-  type Pending = { id: string; user: FriendUser };
   const [friends, requests] = await Promise.all([
     listFriends(),
-    api<{ incoming: Pending[]; outgoing: Pending[] }>("/friends/requests"),
+    listFriendRequests(),
   ]);
   return [
     ...friends.map(({ friendshipId, user, online }) => ({
@@ -50,6 +57,7 @@ export async function sendFriendRequest(username: string): Promise<Relationship>
   return { id, person: toPerson(addressee), status: "outgoing" };
 }
 
-export function changeRelationship(id: string, accept: boolean) {
-  return api(`/friends/${encodeURIComponent(id)}${accept ? "/accept" : ""}`, { method: accept ? "PATCH" : "DELETE" });
+export async function changeRelationship(id: string, accept: boolean) {
+  await api(`/friends/${encodeURIComponent(id)}${accept ? "/accept" : ""}`, { method: accept ? "PATCH" : "DELETE" });
+  window.dispatchEvent(new Event(friendRequestsChanged));
 }

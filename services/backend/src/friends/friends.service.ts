@@ -115,6 +115,7 @@ export class FriendsService {
     return friendships.map((f) => {
       const friend = f.requesterId === userId ? f.addressee : f.requester;
       const isOnline =
+        this.presence.isUserIdOnline(friend.id) ||
         onlineUsernames.has(friend.username.toLowerCase()) ||
         (friend.displayName
           ? onlineUsernames.has(friend.displayName.toLowerCase())

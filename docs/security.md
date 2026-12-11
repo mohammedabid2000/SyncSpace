@@ -61,7 +61,7 @@ docker exec syncspace-orchestrator wget -qS -O /dev/null http://docker-socket-pr
 
 ### Vault
 
-The application secrets live in **HashiCorp Vault**, in server mode (`infra/vault/config.hcl`): encrypted on disk in the `vault_data` volume, on the internal `vault` network, with no host port.
+The application secrets live in **HashiCorp Vault**, in server mode (`services/vault/config.hcl`): encrypted on disk in the `vault_data` volume, on the internal `vault` network, with no host port.
 
 | Secret | Read by | Origin |
 |---|---|---|
@@ -69,13 +69,14 @@ The application secrets live in **HashiCorp Vault**, in server mode (`infra/vaul
 | `ORCHESTRATOR_API_TOKEN` | backend, orchestrator | Generated in Vault on the first start, kept afterwards. |
 | `DATABASE_URL` | auth, backend, backend-migrate | Copied from `.env` on each `make up` (Postgres itself still needs the password from `.env` to create its data directory). |
 | `ADMIN_BOOTSTRAP_EMAIL` | auth | Copied from `.env` on each `make up`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | auth | Copied from `.env` on each `make up`. Empty means Google login is off (the button answers 503). The redirect URI defaults to `https://localhost:<HTTPS_PORT>/api/auth/google/callback`. |
 
 How it works:
 
-1. **`vault-init`** (`infra/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
+1. **`vault-init`** (`services/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
 2. It writes **one policy per service**, which can only *read* that service's path, and creates **one token per service** in its own volume (`vault_token_auth`…). Each service mounts only its own volume, read-only. The previous token is revoked on each run.
-3. **`vault-unseal`** (`infra/vault/unseal.sh`) runs all the time. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot), and `vault-init` only runs on `make up`, so this loop checks every 5 s and unseals Vault again with the same key. The services recover on their own; no `make up` is needed.
-4. Each service starts through **`infra/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
+3. **`vault-unseal`** (`services/vault/unseal.sh`) runs all the time. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot), and `vault-init` only runs on `make up`, so this loop checks every 5 s and unseals Vault again with the same key. The services recover on their own; no `make up` is needed.
+4. Each service starts through **`services/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
 5. An **audit log** (`/vault/logs/audit.log`) records every request, with secret values hashed.
 
 What this gives you:
@@ -84,11 +85,16 @@ What this gives you:
 - The auth token reads `secret/auth` (200) but gets **403** on `secret/backend`, on `secret/orchestrator`, and when writing.
 - Nothing outside the `vault` network can reach Vault: not the host, not nginx.
 
-**Limits:** with a single unseal key stored next to Vault (read by `vault-init` and `vault-unseal`), anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5). Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
+**Limits:**
+
+- With a single unseal key stored next to Vault (read by `vault-init` and `vault-unseal`), anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5).
+- Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
+- `disable_mlock = true` (`services/vault/config.hcl`): Vault normally locks its memory so secrets never reach swap, but rootless Docker caps how much memory a user can lock, and Vault then refuses to start ("Failed to lock memory: cannot allocate memory"). Unsealed secrets in Vault's memory can therefore be swapped to disk; the stored data stays encrypted either way. On a server with normal Docker, set it back to `false` and add `ulimits: memlock: -1` to the vault service.
 
 ### Other credentials
 
-- `.env` (ignored by Git) keeps only what cannot come from Vault: the Postgres, Elasticsearch, Kibana and Grafana bootstrap passwords. `.env.example` holds placeholders only.
+- `.env` (ignored by Git) keeps only what cannot come from Vault: the Postgres, Elasticsearch, Kibana and Grafana bootstrap passwords, and the password of the monitoring role below. `.env.example` holds placeholders only.
+- `postgres-exporter` logs in as `syncspace_monitor`, a role created by the one-shot `postgres-monitor-init` job (`infra/postgres/create-monitor-role.sh`) with only `pg_monitor`: it reads the statistics views, but gets "permission denied" on every application table. Its password is `POSTGRES_MONITOR_PASSWORD`, applied again on every `make up`.
 - Each ELK component has its own least-privilege account:
   - Logstash writes as `syncspace_log_writer`, which can only create documents in `syncspace-nginx-access-*`, `syncspace-waf-audit-*` and `syncspace-app-*`;
   - Kibana connects as `kibana_system`;
@@ -107,8 +113,8 @@ A nightly snapshot of the log indices is kept 90 days on the `elasticsearch_snap
 |---|---|
 | Vault unseal key is stored on the same host (see the limits above). Auto-unseal or Shamir key holders on a real server. | DevOps, at deployment |
 | cAdvisor mounts `/var/run` read-only, which includes the Docker socket, so the socket proxy is not the only container that can reach it. | DevOps |
-| `postgres-exporter` uses the application's database user. Give it a read-only `pg_monitor` role. | DevOps |
-| The backend's `/users` routes and the room WebSocket have no authentication. | Dev 3 |
+| An access token stays valid for up to 15 minutes after its account is deleted or demoted: `/internal/verify` checks the signature and expiry, not whether the account still exists or its current role. | Dev 4 |
+| Deleting a user in the auth service leaves the backend's copy (search, friends, rooms, messages). | Dev 3 + Dev 4 |
 | Production TLS certificate (Let's Encrypt) and firewall rules for 443 and the Neko UDP range. | DevOps, at deployment |
 | TURN server for WebRTC users behind strict NAT. | DevOps + Dev 2 |
 | Neko containers publish their ports on the host and have no CPU or memory limits yet. | Dev 2 |

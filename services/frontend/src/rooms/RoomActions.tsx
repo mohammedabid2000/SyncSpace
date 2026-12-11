@@ -10,10 +10,6 @@ import { createRoom, roomIdFromInvite } from "../data/rooms";
 import type { RoomVisibility } from "../data/types";
 import { errorMessage } from "../api/client";
 
-// Create a room, or join one from an invite link or code.
-//
-// Both paths end at /room/:roomId — the room's identity lives in the URL, so the
-// invite link a host copies opens the same room for whoever follows it.
 
 export default function RoomActions() {
   const navigate = useNavigate();

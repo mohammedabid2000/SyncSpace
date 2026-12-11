@@ -1,4 +1,4 @@
-import { Globe, Cast, Link, MessagesCircle, RefreshCw, ListPlus, TvMinimalPlay, Plus, LogIn, UserPlus, UserRound } from "lucide-react";
+import { Globe, Settings, Link, MessagesCircle, RefreshCw, TvMinimalPlay, Plus, LogIn, UserPlus, UserRound } from "lucide-react";
 import imghero from "./assets/hero.webp";
 import image from "./assets/image.webp";
 import startnow from "./assets/gsnow.webp";
@@ -34,14 +34,14 @@ const features2: Feature[] = [
     text: "Chat with others in your room, and share your thoughts in real time.",
   },
   {
-    icon: Cast,
-    title: "Screen sharing",
-    text: "Share a browser tab or your desktop. Your friends can watch along in sync.",
+    icon: UserPlus,
+    title: "Friend invitations",
+    text: "Invite friends from your room. They can join from their Rooms page.",
   },
   {
-    icon: ListPlus,
-    title: "Playlists",
-    text: "Create and share playlists with your friends. Add videos to the queue and watch them together.",
+    icon: Settings,
+    title: "Room settings",
+    text: "Set a member limit and choose whether your room is public or private when you create it.",
   },
 ];
 
@@ -51,7 +51,6 @@ interface Feature {
   text: string;
 }
 
-// A row of features: a hairline, icon, title and text for each item (3 columns on desktop, stacked on phones)
 function FeatureGrid({ items }: { items: Feature[] }) {
   return (
     <section className="px-6 py-20">
@@ -118,7 +117,6 @@ function App() {
           </div>
         </section>
 
-        {/* FEATURES — 3 columns on desktop, stacked on phones */}
         <FeatureGrid items={features} />
 
         <section className="curve-navy px-6 py-20 md:py-24">
@@ -144,7 +142,6 @@ function App() {
 
         <FeatureGrid items={features2} />
 
-        {/* INVITATION — ticket image on the left, joined to the text by a curved line */}
         <section className="curve-surface px-6 py-20 md:py-24">
           <div className="section-layout">
             <div className="section-media invitation-art">

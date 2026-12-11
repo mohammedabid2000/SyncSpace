@@ -2,8 +2,6 @@ import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { buttonClasses } from "../components/buttonStyles";
 
-// Last line of defence: a render error anywhere below this shows a page the user
-// can act on instead of a blank white screen.
 
 interface Props {
   children: ReactNode;
@@ -21,7 +19,6 @@ class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // TODO(devops): forward this to the ELK stack once the frontend ships logs
     console.error("Unhandled render error", error, info.componentStack);
   }
 

@@ -1,6 +1,6 @@
 # Kibana and the SyncSpace log pipeline
 
-`make up` sets up everything below: the indices, the retention and archive policies, the data views and three dashboards. Open [Kibana](http://127.0.0.1:5601) and sign in as `elastic` with the `ELASTIC_PASSWORD` from `.env`.
+`make up` sets up everything below: the indices, the retention and archive policies, the data views and three dashboards. Open [Kibana](https://localhost:5601) and sign in as `elastic` with the `ELASTIC_PASSWORD` from `.env`.
 
 ## What is collected
 

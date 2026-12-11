@@ -7,6 +7,7 @@ interface ApiRoom {
   description: string | null;
   isPrivate: boolean;
   maxMembers: number | null;
+  browserStarted?: boolean;
   createdAt: string;
   members?: {
     userId: string;
@@ -27,6 +28,13 @@ function toRoom(room: ApiRoom): Room {
     hostName: owner?.user?.displayName || owner?.user?.username || "",
     participantCount: room._count?.members ?? 0,
     maxMembers: room.maxMembers,
+    browserStarted: room.browserStarted ?? false,
+    members: room.members?.map((member) => ({
+      userId: member.userId,
+      username: member.user?.username,
+      name: member.user?.displayName || member.user?.username || "",
+      role: member.role,
+    })),
     createdAt: Date.parse(room.createdAt),
   };
 }
@@ -47,6 +55,10 @@ export async function listPublicRooms(): Promise<Room[]> {
   return rooms.filter((room) => !room.isPrivate)
     .map(toRoom)
     .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function getRoom(roomId: string, signal?: AbortSignal) {
+  return toRoom(await api<ApiRoom>(`/rooms/${encodeURIComponent(roomId)}`, { signal }));
 }
 
 export async function openRoom(roomId: string, userId: string) {
@@ -96,8 +108,31 @@ export function leaveRoom(roomId: string, successorUserId?: string) {
   });
 }
 
+export function setRoomMemberRole(roomId: string, userId: string, role: "MODERATOR" | "MEMBER") {
+  return api(`/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}/role`, {
+    method: "PATCH", body: JSON.stringify({ role }),
+  });
+}
+
+export function kickRoomMember(roomId: string, userId: string) {
+  return api(`/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export function startRoomBrowser(roomId: string) {
+  return api<void>(`/rooms/${encodeURIComponent(roomId)}/browser`, { method: "POST" });
+}
+
+export function giveBrowserControl(roomId: string, userId: string, onlyIfVacant = false) {
+  return api<void>(`/rooms/${encodeURIComponent(roomId)}/browser-control/${encodeURIComponent(userId)}`, {
+    method: "POST", body: JSON.stringify({ onlyIfVacant }),
+  });
+}
+
+/** "starting": the room's browser container is still booting; ask again shortly. */
+export type NekoConnection =
+  | { status: "starting" }
+  | { status?: undefined; path: string; role: "owner" | "viewer"; password?: string; token?: string };
+
 export function getNekoConnection(roomId: string, signal: AbortSignal) {
-  return api<{ path: string; role: "owner" | "viewer"; password: string }>(
-    `/rooms/${encodeURIComponent(roomId)}/neko-connection`, { signal },
-  );
+  return api<NekoConnection>(`/rooms/${encodeURIComponent(roomId)}/neko-connection`, { signal });
 }

@@ -13,10 +13,7 @@ import { listPublicRooms } from "../data/rooms";
 import { formatAge } from "../data/types";
 import type { Room } from "../data/types";
 
-// Browse the public rooms — "users can view active public rooms" from the subject.
-// Private rooms never appear here; they are reachable only through their invite link.
 
-/** The outcome of one load, tagged with the attempt that asked for it. */
 type Result =
   | { attempt: number; status: "ready"; rooms: Room[] }
   | { attempt: number; status: "failed" };
@@ -63,7 +60,6 @@ export default function Rooms() {
       setJoining(null);
     }
   }
-  /** Bumped to re-run the load when the user retries. */
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
 
@@ -81,8 +77,6 @@ export default function Rooms() {
     };
   }, [attempt]);
 
-  // Anything older than the current attempt is still in flight, so it reads as
-  // loading — no extra state to reset, and no setState during the effect body.
   const current = result?.attempt === attempt ? result : null;
   const load = current?.status ?? "loading";
   const rooms = current?.status === "ready" ? current.rooms : [];
