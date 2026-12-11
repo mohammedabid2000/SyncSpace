@@ -9,6 +9,7 @@ import type { IncomingMessage } from 'http';
 import { bearerToken, verifyAccessToken } from '../common/auth/verify-token.js';
 import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import { RoomEventBus, type UserEvent } from '../realtime/room-event-bus.js';
+import { PresenceService } from '../realtime/presence.service.js';
 
 /** Path of the socket, behind nginx: wss://host/ws/direct-messages?token=... */
 export const DIRECT_MESSAGES_WS_PATH = '/direct-messages';
@@ -31,6 +32,7 @@ export class DirectMessagesGateway
   constructor(
     private readonly profiles: UserProfileSyncService,
     @Optional() private readonly bus?: RoomEventBus,
+    @Optional() private readonly presence?: PresenceService,
   ) {}
 
   onModuleInit(): void {
@@ -53,6 +55,7 @@ export class DirectMessagesGateway
         let set = this.sockets.get(user.sub);
         if (!set) this.sockets.set(user.sub, (set = new Set()));
         set.add(client);
+        this.presence?.markUserConnected(user.sub, client);
         client.send(JSON.stringify({ kind: 'ready' }));
       })
       .catch((err: unknown) => {
@@ -68,6 +71,7 @@ export class DirectMessagesGateway
     const set = this.sockets.get(userId);
     set?.delete(client);
     if (set?.size === 0) this.sockets.delete(userId);
+    this.presence?.markUserDisconnected(userId, client);
   }
 
   /** Sends an event to every open tab of `userId`, on every instance. */

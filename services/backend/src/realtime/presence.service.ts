@@ -209,6 +209,34 @@ export class PresenceService implements OnModuleDestroy {
     }
   }
 
+  /** userId -> that user's open app-wide sockets (the direct-message socket every signed-in page keeps). */
+  private readonly onlineUsers = new Map<string, Set<WebSocket>>();
+
+  markUserConnected(userId: string, socket: WebSocket): void {
+    let set = this.onlineUsers.get(userId);
+    if (!set) this.onlineUsers.set(userId, (set = new Set()));
+    set.add(socket);
+  }
+
+  markUserDisconnected(userId: string, socket: WebSocket): void {
+    const set = this.onlineUsers.get(userId);
+    set?.delete(socket);
+    if (set?.size === 0) this.onlineUsers.delete(userId);
+  }
+
+  /** True when the user has the app open anywhere, in a room or not. */
+  isUserIdOnline(userId: string): boolean {
+    for (const socket of this.onlineUsers.get(userId) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) return true;
+    }
+    for (const room of this.rooms.values()) {
+      for (const [socket, participant] of room) {
+        if (participant.userId === userId && socket.readyState === WebSocket.OPEN) return true;
+      }
+    }
+    return false;
+  }
+
   getOnlineUsernames(): Set<string> {
     const online = new Set<string>();
     for (const room of this.rooms.values()) {
