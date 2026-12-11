@@ -77,4 +77,23 @@ describe('PresenceService', () => {
     expect(ws2.send).toHaveBeenCalledWith(JSON.stringify(event));
     expect(ws3.send).not.toHaveBeenCalled();
   });
+  it('tracks app-wide connections by user id, outside any room', () => {
+    const tab1 = createMockSocket();
+    const tab2 = createMockSocket();
+    expect(service.isUserIdOnline('u1')).toBe(false);
+
+    service.markUserConnected('u1', tab1);
+    service.markUserConnected('u1', tab2);
+    expect(service.isUserIdOnline('u1')).toBe(true);
+
+    service.markUserDisconnected('u1', tab1);
+    expect(service.isUserIdOnline('u1')).toBe(true);
+    service.markUserDisconnected('u1', tab2);
+    expect(service.isUserIdOnline('u1')).toBe(false);
+  });
+
+  it('counts a room participant as online by user id', () => {
+    service.addParticipant('room-1', createMockSocket(), { ...participant1, userId: 'u9' });
+    expect(service.isUserIdOnline('u9')).toBe(true);
+  });
 });
