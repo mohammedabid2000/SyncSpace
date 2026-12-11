@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { Search, UserPlus, UserMinus, Check, X, RotateCw } from "lucide-react";
+import { Link } from "react-router";
+import { Search, UserPlus, UserMinus, Check, X, RotateCw, MessageCircle } from "lucide-react";
 import AppNav from "../components/AppNav";
 import PopUp from "../components/PopUp";
 import Avatar from "../components/Avatar";
 import Button from "../components/Button";
+import { buttonClasses } from "../components/buttonStyles";
 import IconButton from "../components/IconButton";
 import Card from "../components/Card";
 import StatusDot from "../components/StatusDot";
@@ -17,9 +19,9 @@ function Friends() {
   const { relationships, friends, requests, setRelationship, loading, error, reload } = useSocial();
   const [query, setQuery] = useState("");
 
-  const [profile, setProfile] = useState<Person | null>(null);  // friend whose profile popup is open
-  const [toRemove, setToRemove] = useState<string | null>(null); // friend waiting for "remove" confirmation
-  const [toast, setToast] = useState("");                        // confirmation message ("Request sent to…")
+  const [profile, setProfile] = useState<Person | null>(null);
+  const [toRemove, setToRemove] = useState<string | null>(null);
+  const [toast, setToast] = useState("");
 
   const [searchResult, setSearchResult] = useState<{ query: string; people: Person[]; error?: string } | null>(null);
   const [working, setWorking] = useState(false);
@@ -77,7 +79,6 @@ function Friends() {
     }
   }
 
-  // The right button for a search result, depending on the relationship
   function searchAction(name: string) {
     if (relationships.get(name) === "friend") {
       return <span className="text-sm text-muted-foreground">Friends</span>;
@@ -112,10 +113,8 @@ function Friends() {
         {error && <p role="alert" className="mt-4 text-destructive">{error} <Button variant="subtle" onClick={reload}>Try again</Button></p>}
         {actionError && !toRemove && <p role="alert" className="mt-4 text-destructive">{actionError}</p>}
 
-        {/* 2 columns on big screens: friends list | add friends + requests */}
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
 
-          {/* ===== YOUR FRIENDS ===== */}
           <Card as="section" aria-labelledby="friends-title" className="p-6">
             <div className="flex items-baseline justify-between gap-4">
               <h2 id="friends-title" className="text-lg font-medium text-secondary">
@@ -132,7 +131,6 @@ function Friends() {
                   const { name } = friend;
                   return (
                     <li key={name} className="flex items-center gap-3 rounded-xl border border-border p-3 transition-colors duration-150 hover:bg-background/60">
-                      {/* Click the photo/name to view the profile */}
                       <button
                         type="button"
                         onClick={() => setProfile(friend)}
@@ -155,7 +153,6 @@ function Friends() {
           </Card>
 
           <div className="flex flex-col gap-6">
-            {/* ===== ADD FRIENDS (search) ===== */}
             <Card as="section" aria-labelledby="add-title" className="p-6">
               <h2 id="add-title" className="text-lg font-medium text-secondary">Add friends</h2>
               <label htmlFor="friend-search" className="sr-only">Search by username</label>
@@ -190,7 +187,6 @@ function Friends() {
               )}
             </Card>
 
-            {/* ===== FRIEND REQUESTS ===== */}
             <Card as="section" aria-labelledby="requests-title" className="p-6">
               <h2 id="requests-title" className="text-lg font-medium text-secondary">
                 Requests <span className="ms-1 tabular-nums text-muted-foreground">{requests.length}</span>
@@ -218,22 +214,26 @@ function Friends() {
         </div>
       </main>
 
-      {/* ===== FRIEND PROFILE POPUP ===== */}
       <PopUp showPopUp={profile !== null && toRemove === null} closePopUp={() => setProfile(null)} title="Profile">
         {profile && (
           <div className="mt-5 flex flex-col items-center gap-2 text-center">
             <Avatar src={profile.photo} name={profile.name} className="size-24 text-3xl" />
             <p className="mt-2 text-xl font-medium text-secondary">{profile.name}</p>
             <StatusDot online={profile.online} />
-            <Button variant="dangerOutline" onClick={() => setToRemove(profile.name)} className="mt-6">
-              <UserMinus className="size-4" aria-hidden="true" />
-              Remove friend
-            </Button>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link to={`/messages?with=${encodeURIComponent(profile.name)}`} className={buttonClasses({})}>
+                <MessageCircle className="size-4" aria-hidden="true" />
+                Message
+              </Link>
+              <Button variant="dangerOutline" onClick={() => setToRemove(profile.name)}>
+                <UserMinus className="size-4" aria-hidden="true" />
+                Remove friend
+              </Button>
+            </div>
           </div>
         )}
       </PopUp>
 
-      {/* ===== REMOVE CONFIRMATION POPUP ===== */}
       <PopUp showPopUp={toRemove !== null} closePopUp={() => setToRemove(null)} title="Remove friend?">
         <p className="mt-2 text-muted-foreground">
           {toRemove} will be removed from your friends. You can add them again later.

@@ -1,11 +1,8 @@
 interface StatusDotProps {
   online: boolean;
-  /** False hides the text visually but keeps it for screen readers. */
   showText?: boolean;
 }
 
-// Green dot + "Online" or grey dot + "Offline".
-// The text is always there: color alone is not enough for color-blind users.
 function StatusDot({ online, showText = true }: StatusDotProps) {
   const label = online ? "Online" : "Offline";
   return (

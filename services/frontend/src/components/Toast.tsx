@@ -2,22 +2,17 @@ import { useEffect, useEffectEvent } from "react";
 import { Check } from "lucide-react";
 
 interface ToastProps {
-  /** Empty string shows nothing. */
   message: string;
-  /** Called once the message has been on screen long enough. */
   onDone: () => void;
 }
 
-// Small confirmation message at the bottom of the screen ("Profile saved").
-// It disappears by itself after 3 seconds. role="status": screen readers read it out.
-// Usage: const [toast, setToast] = useState("");  →  <Toast message={toast} onDone={() => setToast("")} />
 function Toast({ message, onDone }: ToastProps) {
   const dismiss = useEffectEvent(onDone);
 
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => dismiss(), 3000);
-    return () => clearTimeout(timer); // a new message restarts the 3 seconds
+    return () => clearTimeout(timer);
   }, [message]);
 
   return (

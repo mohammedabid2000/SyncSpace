@@ -12,6 +12,7 @@ describe('RoomsController', () => {
   let service: {
     create: ReturnType<typeof vi.fn>;
     findAll: ReturnType<typeof vi.fn>;
+    adminOverview: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
     remove: ReturnType<typeof vi.fn>;
@@ -33,6 +34,7 @@ describe('RoomsController', () => {
     service = {
       create: vi.fn(),
       findAll: vi.fn(),
+      adminOverview: vi.fn(),
       findOne: vi.fn(),
       update: vi.fn(),
       remove: vi.fn(),
@@ -92,6 +94,15 @@ describe('RoomsController', () => {
     expect(res).toEqual({ id: 'r1' });
   });
 
+  it('only allows global admins to see the room overview', async () => {
+    expect(() => controller.adminOverview(mockUser)).toThrow('Admin role required');
+    expect(service.adminOverview).not.toHaveBeenCalled();
+
+    const rooms = [{ id: 'r1', name: 'Test Room', isPrivate: true, onlineCount: 2 }];
+    service.adminOverview.mockResolvedValue(rooms);
+    await expect(controller.adminOverview({ ...mockUser, globalRole: 'ADMIN' })).resolves.toEqual(rooms);
+  });
+
   it('update delegates to service.update', async () => {
     const dto = { name: 'Updated' };
     service.update.mockResolvedValue({ id: 'r1', name: 'Updated' });
@@ -105,6 +116,14 @@ describe('RoomsController', () => {
     const res = await controller.remove('r1');
     expect(service.remove).toHaveBeenCalledWith('r1');
     expect(res.id).toBe('r1');
+  });
+
+  it('allows global admins to delete a room without membership', async () => {
+    await expect(controller.adminRemove('r1', mockUser)).rejects.toThrow('Admin role required');
+    expect(service.remove).not.toHaveBeenCalled();
+
+    await controller.adminRemove('r1', { ...mockUser, globalRole: 'ADMIN' });
+    expect(service.remove).toHaveBeenCalledWith('r1');
   });
 
   it('join delegates to service.joinRoom', async () => {

@@ -3,7 +3,7 @@ import { RoomsService } from './rooms.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RoomRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { vi, describe, beforeEach, it, expect } from 'vitest';
 import { PresenceService } from '../realtime/presence.service.js';
 import { OrchestratorClient } from './orchestrator.client.js';
@@ -32,6 +32,7 @@ describe('RoomsService', () => {
     roomInvitation: { deleteMany: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn> };
     friendship: { findFirst: ReturnType<typeof vi.fn> };
     roomNekoSession: {
+      create: ReturnType<typeof vi.fn>;
       findUnique: ReturnType<typeof vi.fn>;
     };
     roomMember: {
@@ -47,6 +48,7 @@ describe('RoomsService', () => {
     message: {
       findMany: ReturnType<typeof vi.fn>;
     };
+    $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   };
 
@@ -65,6 +67,7 @@ describe('RoomsService', () => {
       roomInvitation: { deleteMany: vi.fn(), upsert: vi.fn() },
       friendship: { findFirst: vi.fn() },
       roomNekoSession: {
+        create: vi.fn(),
         findUnique: vi.fn(),
       },
       roomMember: {
@@ -80,6 +83,7 @@ describe('RoomsService', () => {
       message: {
         findMany: vi.fn(),
       },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'room-1' }]),
       $transaction: vi.fn(async (cb) => {
         if (typeof cb === 'function') {
           return cb(prisma);
@@ -144,28 +148,12 @@ describe('RoomsService', () => {
                 role: RoomRole.OWNER,
               },
             },
-            nekoSession: {
-              create: {
-                sessionId: 7,
-                httpPort: 8180,
-                udpPort: 55000,
-                ownerPassword: 'owner-test',
-                viewerPassword: 'viewer-test',
-              },
-            },
+
           }),
         }),
       );
       expect(result.id).toBe('room-1');
-    });
-
-    it('stops the Neko session when saving the room fails', async () => {
-      const userId = 'user-123';
-      const databaseError = new Error('database unavailable');
-      prisma.room.create.mockRejectedValue(databaseError);
-
-      await expect(service.create(caller(userId), { name: 'Failed Room' })).rejects.toBe(databaseError);
-      expect(fakeOrchestrator.deleteSession).toHaveBeenCalledWith(7);
+      expect(fakeOrchestrator.createSession).not.toHaveBeenCalled();
     });
 
     it('leaves profile syncing to the auth layer', async () => {
@@ -174,6 +162,43 @@ describe('RoomsService', () => {
       await service.create(caller('user-123'), { name: 'Room' });
 
       expect(prisma.user.upsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('startBrowser', () => {
+    it('starts Neko on the host’s request and announces the stream', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.OWNER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(null);
+
+      await service.startBrowser('room-1', 'owner');
+
+      expect(fakeOrchestrator.createSession).toHaveBeenCalledTimes(1);
+      expect(prisma.roomNekoSession.create).toHaveBeenCalledWith({
+        data: { roomId: 'room-1', sessionId: 7, httpPort: 8180, udpPort: 55000, ownerPassword: 'owner-test', viewerPassword: 'viewer-test' },
+      });
+      expect(presence.broadcast).toHaveBeenCalledWith('room-1', { kind: 'browser', started: true });
+    });
+
+    it('reuses an existing session', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.OWNER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue({ roomId: 'room-1' });
+      await service.startBrowser('room-1', 'owner');
+      expect(fakeOrchestrator.createSession).not.toHaveBeenCalled();
+    });
+
+    it('keeps viewers from starting a session', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER });
+      await expect(service.startBrowser('room-1', 'viewer')).rejects.toThrow(ForbiddenException);
+      expect(fakeOrchestrator.createSession).not.toHaveBeenCalled();
+    });
+
+    it('stops the new container if saving the session fails', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.OWNER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(null);
+      const failure = new Error('save failed');
+      prisma.roomNekoSession.create.mockRejectedValue(failure);
+      await expect(service.startBrowser('room-1', 'owner')).rejects.toBe(failure);
+      expect(fakeOrchestrator.deleteSession).toHaveBeenCalledWith(7);
     });
   });
 
@@ -208,6 +233,15 @@ describe('RoomsService', () => {
         role: 'viewer',
         password: 'viewer-secret',
       });
+    });
+
+    it('answers "starting" while the browser does not respond yet', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(session);
+      const neko = { login: vi.fn().mockRejectedValue(new ServiceUnavailableException('still starting')) };
+      Object.assign(service, { neko });
+
+      await expect(service.getNekoConnection('room-1', 'viewer-1')).resolves.toEqual({ status: 'starting' });
     });
 
     it('rejects a non-member before reading session credentials', async () => {
@@ -257,7 +291,7 @@ describe('RoomsService', () => {
       const room = { id: 'room-1', name: 'Room 1' };
       prisma.room.findUnique.mockResolvedValue(room);
       const res = await service.findOne('room-1');
-      expect(res).toEqual(room);
+      expect(res).toEqual({ ...room, browserStarted: false });
     });
   });
 

@@ -1,15 +1,20 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   ForbiddenException,
   Get,
   Param,
+  ParseFilePipeBuilder,
   ParseUUIDPipe,
   Patch,
   Post,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create_user.dto.js';
 import { UpdateUserDto } from './dto/update_user.dto.js';
@@ -71,6 +76,25 @@ export class UsersController {
   ) {
     assertSelfOrAdmin(user, id);
     return this.usersService.updateUser(id, updateUserDto);
+  }
+
+  @Patch(':id/avatar')
+  @UseInterceptors(FileInterceptor('avatar', { limits: { files: 1, fields: 1, fileSize: 256 * 1024 } }))
+  async uploadAvatar(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body('displayName') displayName: unknown,
+    @UploadedFile(new ParseFilePipeBuilder().addFileTypeValidator({ fileType: 'image/jpeg' }).build())
+    file: { buffer: Buffer },
+  ) {
+    assertSelfOrAdmin(user, id);
+    if (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100) {
+      throw new BadRequestException('Enter a display name of up to 100 characters.');
+    }
+    return this.usersService.updateUser(id, {
+      displayName: displayName.trim(),
+      avatar: `data:image/jpeg;base64,${file.buffer.toString('base64')}`,
+    });
   }
 
   @Delete(':id')
