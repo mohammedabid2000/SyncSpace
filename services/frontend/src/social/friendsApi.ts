@@ -23,7 +23,7 @@ function toPerson(user: FriendUser, online = false): Person {
 }
 
 export function listFriends(signal?: AbortSignal) {
-  return api<{ friendshipId: string; user: FriendUser; online: boolean }[]>("/friends", { signal });
+  return api<{ friendshipId: string; user: FriendUser; online: boolean }[]>("/friends", { signal, cache: "no-store" });
 }
 
 export function listFriendRequests(signal?: AbortSignal) {

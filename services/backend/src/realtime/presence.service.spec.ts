@@ -77,4 +77,38 @@ describe('PresenceService', () => {
     expect(ws2.send).toHaveBeenCalledWith(JSON.stringify(event));
     expect(ws3.send).not.toHaveBeenCalled();
   });
+
+  it('reports a hosting user online by id until their last socket leaves', async () => {
+    const host: Participant = { userId: 'u-host', name: 'Renamed Host', online: true, role: 'host' };
+    const tab1 = createMockSocket();
+    const tab2 = createMockSocket();
+    service.addParticipant('room-1', tab1, host);
+    service.addParticipant('room-1', tab2, { ...host });
+
+    expect(await service.onlineUserIds()).toEqual(new Set(['u-host']));
+    service.removeParticipant(tab1);
+    expect(await service.onlineUserIds()).toEqual(new Set(['u-host']));
+    service.removeParticipant(tab2);
+    expect(await service.onlineUserIds()).toEqual(new Set());
+  });
+
+  it('includes users connected on other instances and shares its own', async () => {
+    const bus = {
+      onRemoteEvent: vi.fn(),
+      recordViewers: vi.fn().mockResolvedValue(undefined),
+      removeViewer: vi.fn().mockResolvedValue(undefined),
+      recordOnlineUsers: vi.fn().mockResolvedValue(undefined),
+      removeOnlineUser: vi.fn().mockResolvedValue(undefined),
+      readOnlineUsers: vi.fn().mockResolvedValue(['u-remote']),
+    };
+    const shared = new PresenceService(bus as never);
+    const ws = createMockSocket();
+    shared.addParticipant('room-1', ws, { userId: 'u-local', name: 'Local', online: true, role: 'host' });
+
+    expect(bus.recordOnlineUsers).toHaveBeenCalledWith(['u-local']);
+    expect(await shared.onlineUserIds()).toEqual(new Set(['u-local', 'u-remote']));
+    shared.removeParticipant(ws);
+    expect(bus.removeOnlineUser).toHaveBeenCalledWith('u-local');
+    shared.onModuleDestroy();
+  });
 });

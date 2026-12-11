@@ -12,6 +12,7 @@ import { RoomEvent } from './types.js';
 export const ROOM_EVENTS_CHANNEL = 'syncspace:room-events';
 /** Events addressed to one user (e.g. a direct message), on any instance. */
 export const USER_EVENTS_CHANNEL = 'syncspace:user-events';
+const ONLINE_USERS_KEY = 'syncspace:online-users';
 
 interface Envelope {
   /** Instance that published it; that instance has already delivered it. */
@@ -162,6 +163,25 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
 
   async readViewers(roomId: string): Promise<string[]> {
     return await this.publisher?.zrangebyscore(`syncspace:room-viewers:${roomId}`, Date.now() + 1, '+inf') ?? [];
+  }
+
+  /** Marks users as connected to a room on some instance, for the next 30 s. */
+  async recordOnlineUsers(userIds: string[]): Promise<void> {
+    if (!this.publisher || userIds.length === 0) return;
+    const now = Date.now();
+    const pipe = this.publisher.pipeline();
+    pipe.zremrangebyscore(ONLINE_USERS_KEY, '-inf', now);
+    for (const userId of userIds) pipe.zadd(ONLINE_USERS_KEY, now + 30_000, userId);
+    pipe.expire(ONLINE_USERS_KEY, 60);
+    await pipe.exec();
+  }
+
+  async removeOnlineUser(userId: string): Promise<void> {
+    await this.publisher?.zrem(ONLINE_USERS_KEY, userId);
+  }
+
+  async readOnlineUsers(): Promise<string[]> {
+    return await this.publisher?.zrangebyscore(ONLINE_USERS_KEY, Date.now() + 1, '+inf') ?? [];
   }
 
   /** Parses an incoming message and hands it to the handlers. Public for tests. */

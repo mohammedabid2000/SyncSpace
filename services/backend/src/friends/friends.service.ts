@@ -110,20 +110,15 @@ export class FriendsService {
       orderBy: { updatedAt: 'desc' },
     });
 
-    const onlineUsernames = this.presence.getOnlineUsernames();
+    const onlineUserIds = await this.presence.onlineUserIds();
 
     return friendships.map((f) => {
       const friend = f.requesterId === userId ? f.addressee : f.requester;
-      const isOnline =
-        onlineUsernames.has(friend.username.toLowerCase()) ||
-        (friend.displayName
-          ? onlineUsernames.has(friend.displayName.toLowerCase())
-          : false);
 
       return {
         friendshipId: f.id,
         user: friend,
-        online: isOnline,
+        online: onlineUserIds.has(friend.id),
         since: f.updatedAt,
       };
     });

@@ -32,4 +32,27 @@ describe("SocialProvider", () => {
     expect(await screen.findByText("Friends lina,nadia")).toBeInTheDocument();
     expect(fetchStub).toHaveBeenLastCalledWith("/api/friends/request-1/accept", expect.objectContaining({ method: "PATCH" }));
   });
+
+  it("refreshes online status in the background so a friend who starts hosting shows online", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let online = false;
+      vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(url.endsWith("/friends/requests")
+        ? Response.json({ incoming: [], outgoing: [] })
+        : Response.json([{ friendshipId: "friend-1", user: { username: "lina" }, online }]))));
+      render(<SocialProvider><OnlineProbe /></SocialProvider>);
+
+      expect(await screen.findByText("lina offline")).toBeInTheDocument();
+      online = true;
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await screen.findByText("lina online")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+
+function OnlineProbe() {
+  const { friends } = useSocial();
+  return <p>{friends.map((friend) => `${friend.name} ${friend.online ? "online" : "offline"}`).join(",")}</p>;
+}

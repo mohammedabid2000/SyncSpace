@@ -15,6 +15,7 @@ export class PresenceService implements OnModuleDestroy {
       });
       this.saveViewers(roomId, entries);
     }
+    this.saveOnlineUsers([...this.localOnlineUserIds()]);
   }, 10_000).unref();
 
   onModuleDestroy(): void {
@@ -24,6 +25,12 @@ export class PresenceService implements OnModuleDestroy {
   private saveViewers(roomId: string, entries: string[]): void {
     void this.bus?.recordViewers(roomId, entries).catch(() => {
       this.logger.warn('Could not refresh shared room presence');
+    });
+  }
+
+  private saveOnlineUsers(userIds: string[]): void {
+    void this.bus?.recordOnlineUsers(userIds).catch(() => {
+      this.logger.warn('Could not refresh shared online users');
     });
   }
 
@@ -74,6 +81,7 @@ export class PresenceService implements OnModuleDestroy {
       const entry = JSON.stringify({ socketId: randomUUID(), userId: participant.userId, name: participant.name });
       this.viewerEntries.set(socket, entry);
       this.saveViewers(roomId, [entry]);
+      this.saveOnlineUsers([participant.userId]);
     }
     room.set(socket, participant);
     this.socketToRoom.set(socket, roomId);
@@ -112,6 +120,12 @@ export class PresenceService implements OnModuleDestroy {
 
     if (room.size === 0) {
       this.rooms.delete(roomId);
+    }
+
+    if (participant?.userId && !this.localOnlineUserIds().has(participant.userId)) {
+      void this.bus?.removeOnlineUser(participant.userId).catch(() => {
+        this.logger.warn('Could not remove shared online user');
+      });
     }
 
     if (participant) {
@@ -209,33 +223,27 @@ export class PresenceService implements OnModuleDestroy {
     }
   }
 
-  getOnlineUsernames(): Set<string> {
+  /** Users with an open socket in any room on this instance. */
+  private localOnlineUserIds(): Set<string> {
     const online = new Set<string>();
     for (const room of this.rooms.values()) {
-      for (const [socket, participant] of room.entries()) {
-        if (socket.readyState === WebSocket.OPEN && participant.name) {
-          online.add(participant.name.toLowerCase());
+      for (const [socket, participant] of room) {
+        if (participant.userId && socket.readyState === WebSocket.OPEN) {
+          online.add(participant.userId);
         }
       }
     }
     return online;
   }
 
-  isUserOnline(username: string): boolean {
-    if (!username) return false;
-    const lower = username.toLowerCase();
-    for (const room of this.rooms.values()) {
-      for (const [socket, participant] of room.entries()) {
-        if (
-          socket.readyState === WebSocket.OPEN &&
-          participant.name &&
-          participant.name.toLowerCase() === lower
-        ) {
-          return true;
-        }
-      }
-    }
-    return false;
+  /**
+   * Ids of users connected to any room, on this or any other instance.
+   * Matched by id, not name, so a display name change can't hide a user.
+   */
+  async onlineUserIds(): Promise<Set<string>> {
+    const online = this.localOnlineUserIds();
+    const remote = await this.bus?.readOnlineUsers().catch(() => []) ?? [];
+    for (const userId of remote) online.add(userId);
+    return online;
   }
 }
-

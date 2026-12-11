@@ -6,6 +6,8 @@ import type { Relationship } from "./friendsApi";
 import { SocialContext } from "./socialContext";
 import type { SocialValue } from "./socialContext";
 
+const PRESENCE_REFRESH_MS = 15_000;
+
 export function SocialProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<Relationship[]>([]);
   const [attempt, setAttempt] = useState(0);
@@ -23,6 +25,23 @@ export function SocialProvider({ children }: { children: ReactNode }) {
     });
     return () => { active = false; };
   }, [attempt]);
+
+  // Online status changes while the page is open (a friend starts hosting a
+  // room), so refresh it quietly in the background and when the tab regains focus.
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      listRelationships().then((list) => { if (active) setEntries(list); }).catch(() => {});
+    };
+    const timer = setInterval(refresh, PRESENCE_REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
 
   const setRelationship = useCallback<SocialValue["setRelationship"]>(async (name, status) => {
     const existing = entries.find((entry) => entry.person.name === name);
