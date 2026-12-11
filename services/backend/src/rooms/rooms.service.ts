@@ -152,7 +152,7 @@ export class RoomsService {
   async getNekoConnection(roomId: string, userId: string) {
     const member = await this.prisma.roomMember.findUnique({
       where: { roomId_userId: { roomId, userId } },
-      select: { role: true },
+      select: { role: true, user: { select: { username: true } } },
     });
     if (!member) {
       throw new ForbiddenException('Join the room before connecting to Neko');
@@ -174,7 +174,9 @@ export class RoomsService {
     const password = isOwner ? session.ownerPassword : session.viewerPassword;
     let token: string | null | undefined;
     try {
-      token = await this.neko?.login(session.sessionId, userId, password);
+      // Neko labels each cursor with the login username, so sign in with the
+      // (unique) username rather than the user's id.
+      token = await this.neko?.login(session.sessionId, member.user.username, password);
     } catch (error) {
       // The container exists but Neko does not answer yet: expected while the
       // browser boots, so this is a normal answer the client waits on. A 503
@@ -192,12 +194,15 @@ export class RoomsService {
   async giveBrowserControl(roomId: string, ownerId: string, targetId: string, onlyIfVacant: boolean) {
     const [owner, target, session] = await Promise.all([
       this.prisma.roomMember.findUnique({ where: { roomId_userId: { roomId, userId: ownerId } } }),
-      this.prisma.roomMember.findUnique({ where: { roomId_userId: { roomId, userId: targetId } } }),
+      this.prisma.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId: targetId } },
+        include: { user: { select: { username: true } } },
+      }),
       this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } }),
     ]);
     if (owner?.role !== RoomRole.OWNER) throw new ForbiddenException('Only the host can assign browser control.');
     if (!target || !session || !this.neko) throw new NotFoundException('Room member or browser session not found.');
-    if (await this.neko.give(session.sessionId, targetId, onlyIfVacant)) {
+    if (await this.neko.give(session.sessionId, target.user.username, onlyIfVacant)) {
       this.presence?.broadcast(roomId, { kind: 'browser-controller', userId: targetId });
     }
   }
@@ -475,6 +480,7 @@ export class RoomsService {
           userId: targetUserId,
         },
       },
+      include: { user: { select: { username: true } } },
     });
 
     if (!target) {
@@ -487,7 +493,7 @@ export class RoomsService {
 
     if (this.neko) {
       const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
-      if (session) await this.neko.disconnect(session.sessionId, targetUserId);
+      if (session) await this.neko.disconnect(session.sessionId, target.user.username);
     }
     const removed = await this.prisma.roomMember.delete({ where: { id: target.id } });
     this.presence?.broadcast(roomId, { kind: 'member-kicked', userId: targetUserId });
