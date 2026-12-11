@@ -210,7 +210,7 @@ describe('RoomsService', () => {
     };
 
     it('returns only owner access to the room owner', async () => {
-      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.OWNER });
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.OWNER, user: { username: 'owner' } });
       prisma.roomNekoSession.findUnique.mockResolvedValue(session);
 
       await expect(service.getNekoConnection('room-1', 'owner-1')).resolves.toEqual({
@@ -220,7 +220,7 @@ describe('RoomsService', () => {
       });
       expect(prisma.roomMember.findUnique).toHaveBeenCalledWith({
         where: { roomId_userId: { roomId: 'room-1', userId: 'owner-1' } },
-        select: { role: true },
+        select: { role: true, user: { select: { username: true } } },
       });
     });
 
@@ -236,12 +236,22 @@ describe('RoomsService', () => {
     });
 
     it('answers "starting" while the browser does not respond yet', async () => {
-      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER });
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER, user: { username: 'viewer' } });
       prisma.roomNekoSession.findUnique.mockResolvedValue(session);
       const neko = { login: vi.fn().mockRejectedValue(new ServiceUnavailableException('still starting')) };
       Object.assign(service, { neko });
 
       await expect(service.getNekoConnection('room-1', 'viewer-1')).resolves.toEqual({ status: 'starting' });
+    });
+
+    it('signs in to Neko with the username so cursors show it instead of the id', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({ role: RoomRole.MEMBER, user: { username: 'lina' } });
+      prisma.roomNekoSession.findUnique.mockResolvedValue(session);
+      const neko = { login: vi.fn().mockResolvedValue('tok') };
+      Object.assign(service, { neko });
+
+      await expect(service.getNekoConnection('room-1', 'viewer-1')).resolves.toMatchObject({ token: 'tok' });
+      expect(neko.login).toHaveBeenCalledWith(7, 'lina', 'viewer-secret');
     });
 
     it('rejects a non-member before reading session credentials', async () => {
