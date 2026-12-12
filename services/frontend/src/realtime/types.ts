@@ -6,6 +6,7 @@ export type RoomEvent =
   | { kind: "browser-controller"; userId: string }
   | { kind: "room-closed" }
   | { kind: "host-changed"; userId: string }
+  | { kind: "profile-updated"; userId: string; name: string; photo?: string | null }
   | { kind: "chat"; message: ChatMessage }
   | { kind: "cursor"; name: string; x: number; y: number }
   | { kind: "presence"; participants: Participant[] }

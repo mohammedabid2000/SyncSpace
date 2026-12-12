@@ -112,6 +112,20 @@ export default function Messages() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [selected]);
 
+  useEffect(() => {
+    const onFriendUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ oldUsername?: string; username?: string }>).detail;
+      setListAttempt((attempt) => attempt + 1);
+      if (detail?.oldUsername && detail?.username && selected === detail.oldUsername) {
+        setParams({ with: detail.username }, { replace: true });
+      } else if (selected && detail?.username === selected) {
+        setThreadAttempt((attempt) => attempt + 1);
+      }
+    };
+    window.addEventListener("friend-updated", onFriendUpdated);
+    return () => window.removeEventListener("friend-updated", onFriendUpdated);
+  }, [selected, setParams]);
+
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   async function loadEarlier() {
     if (!current || current.messages.length === 0) return;

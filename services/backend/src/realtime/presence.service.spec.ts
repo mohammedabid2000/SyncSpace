@@ -96,4 +96,29 @@ describe('PresenceService', () => {
     service.addParticipant('room-1', createMockSocket(), { ...participant1, userId: 'u9' });
     expect(service.isUserIdOnline('u9')).toBe(true);
   });
+
+  it('updates participant profile and broadcasts profile-updated to the room', () => {
+    const ws1 = createMockSocket(WebSocket.OPEN);
+    const ws2 = createMockSocket(WebSocket.OPEN);
+    service.addParticipant('room-1', ws1, { ...participant1, userId: 'u1' });
+    service.addParticipant('room-1', ws2, { ...participant2, userId: 'u2' });
+
+    service.updateParticipantProfile('u2', 'bobby', 'data:image/jpeg;base64,abc');
+
+    expect(service.getParticipants('room-1').find((p) => p.userId === 'u2')).toEqual({
+      userId: 'u2',
+      name: 'bobby',
+      photo: 'data:image/jpeg;base64,abc',
+      online: true,
+      role: 'spectator',
+    });
+    const expected = JSON.stringify({
+      kind: 'profile-updated',
+      userId: 'u2',
+      name: 'bobby',
+      photo: 'data:image/jpeg;base64,abc',
+    });
+    expect(ws1.send).toHaveBeenCalledWith(expected);
+    expect(ws2.send).toHaveBeenCalledWith(expected);
+  });
 });

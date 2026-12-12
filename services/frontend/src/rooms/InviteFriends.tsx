@@ -52,21 +52,17 @@ export default function InviteFriends({ roomId }: { roomId: string }) {
         {friends?.length === 0 && <p className="mt-4 text-muted-foreground">You don’t have any friends to invite yet.</p>}
         {!!friends?.length && (
           <ul className="mt-4 divide-y divide-border">
-            {friends.map((friend) => {
-              const name = friend.displayName || friend.username;
-              return (
-                <li key={friend.id} className="flex items-center gap-3 py-2">
-                  <Avatar src={friend.avatar ?? undefined} name={name} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate">{name}</p>
-                    <p className="truncate text-sm text-muted-foreground">@{friend.username}</p>
-                  </div>
-                  <Button size="sm" disabled={sending !== null || sent.includes(friend.id)} onClick={() => send(friend)}>
-                    {sent.includes(friend.id) ? "Sent" : sending === friend.id ? "Sending…" : "Invite"}
-                  </Button>
-                </li>
-              );
-            })}
+            {friends.map((friend) => (
+              <li key={friend.id} className="flex items-center gap-3 py-2">
+                <Avatar src={friend.avatar ?? undefined} name={friend.username} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{friend.username}</p>
+                </div>
+                <Button size="sm" disabled={sending !== null || sent.includes(friend.id)} onClick={() => send(friend)}>
+                  {sent.includes(friend.id) ? "Sent" : sending === friend.id ? "Sending…" : "Invite"}
+                </Button>
+              </li>
+            ))}
           </ul>
         )}
       </PopUp>

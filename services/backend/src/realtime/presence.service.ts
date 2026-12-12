@@ -52,6 +52,17 @@ export class PresenceService implements OnModuleDestroy {
    */
   constructor(@Optional() private readonly bus?: RoomEventBus) {
     bus?.onRemoteEvent((roomId, event) => this.applyRemoteEvent(roomId, event));
+    bus?.onRemoteUserEvent((userId, event) => {
+      if (event.kind === 'profile-updated' && typeof event.username === 'string') {
+        const photo =
+          event.avatar === null
+            ? null
+            : typeof event.avatar === 'string'
+              ? event.avatar
+              : undefined;
+        this.updateParticipantProfile(userId, event.username, photo);
+      }
+    });
   }
 
   /** True when other backend instances may hold participants of a room. */
@@ -164,6 +175,46 @@ export class PresenceService implements OnModuleDestroy {
     return null;
   }
 
+  updateParticipantProfile(userId: string, name: string, photo?: string | null): void {
+    for (const [roomId, room] of this.rooms.entries()) {
+      let changed = false;
+      const updatedEntries: string[] = [];
+      for (const [socket, participant] of room.entries()) {
+        if (participant.userId !== userId) continue;
+        participant.name = name;
+        if (photo !== undefined) {
+          participant.photo = photo ?? undefined;
+        }
+        room.set(socket, participant);
+        changed = true;
+
+        const oldEntry = this.viewerEntries.get(socket);
+        if (oldEntry) {
+          const parsed = JSON.parse(oldEntry) as { socketId: string };
+          const newEntry = JSON.stringify({ socketId: parsed.socketId, userId, name });
+          this.viewerEntries.set(socket, newEntry);
+          void this.bus?.removeViewer(roomId, oldEntry).catch(() => {
+            this.logger.warn('Could not update shared room presence');
+          });
+          if (socket.readyState === WebSocket.OPEN) {
+            updatedEntries.push(newEntry);
+          }
+        }
+      }
+      if (updatedEntries.length > 0) {
+        this.saveViewers(roomId, updatedEntries);
+      }
+      if (changed) {
+        this.broadcast(roomId, {
+          kind: 'profile-updated',
+          userId,
+          name,
+          ...(photo !== undefined ? { photo } : {}),
+        });
+      }
+    }
+  }
+
   /**
    * Sends an event to every socket in the room on every instance, except
    * excludeSocket (which is always local to this instance).
@@ -178,6 +229,19 @@ export class PresenceService implements OnModuleDestroy {
   private applyRemoteEvent(roomId: string, event: RoomEvent): void {
     if (event.kind === 'role') {
       this.updateRole(roomId, event.name, event.role);
+    } else if (event.kind === 'profile-updated') {
+      const room = this.rooms.get(roomId);
+      if (room) {
+        for (const [socket, participant] of room.entries()) {
+          if (participant.userId === event.userId) {
+            participant.name = event.name;
+            if (event.photo !== undefined) {
+              participant.photo = event.photo ?? undefined;
+            }
+            room.set(socket, participant);
+          }
+        }
+      }
     }
     this.deliverLocally(roomId, event);
     this.closeForEvent(roomId, event);
