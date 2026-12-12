@@ -50,12 +50,10 @@ export class RoomRoleGuard implements CanActivate {
 
     const membership = room.members[0];
 
-    // If room is private, user must be a member (or global ADMIN) to access it
     if (room.isPrivate && !membership && user.globalRole !== 'ADMIN') {
       throw new ForbiddenException('Access denied to private room');
     }
 
-    // If specific roles are required (e.g. OWNER, MODERATOR)
     if (requiredRoles && requiredRoles.length > 0) {
       if (!membership) {
         throw new ForbiddenException('You must be a member of this room to perform this action');

@@ -30,13 +30,8 @@ export interface DirectMessageView {
   mine: boolean;
 }
 
-/**
- * Pushed over the direct-message socket. `with` is always the other person
- * in the conversation, from the receiving user's point of view.
- */
 export type DirectMessageEvent =
   | { kind: 'dm'; with: UserSummary; message: DirectMessageView }
-  /** Messages were read: by the receiving user in another tab (`byMe`), or by `with`. */
   | { kind: 'dm-read'; with: string; ids: string[]; readAt: number; byMe: boolean };
 
 export interface ConversationView {
@@ -52,7 +47,6 @@ export class DirectMessagesService {
     @Optional() private readonly gateway?: DirectMessagesGateway,
   ) {}
 
-  /** Send a direct message. Only accepted friends can message each other. */
   async send(senderId: string, recipientUsername: string, content: string) {
     const text = content.trim();
     if (!text) {
@@ -88,16 +82,11 @@ export class DirectMessagesService {
       if (sender) {
         this.emit(recipient.id, { kind: 'dm', with: sender, message: toView(message, recipient.id) });
       }
-      // The sender's other tabs show it too.
       this.emit(senderId, { kind: 'dm', with: recipient, message: toView(message, senderId) });
     }
     return toView(message, senderId);
   }
 
-  /**
-   * Read the conversation with another user, oldest first, and mark the
-   * messages they sent as read. `before` pages back through older history.
-   */
   async read(
     userId: string,
     otherUsername: string,
@@ -128,8 +117,6 @@ export class DirectMessagesService {
     }
 
     const limit = options.limit ?? DEFAULT_PAGE_SIZE;
-    // Newest first so `take` keeps the latest page; one extra row tells us
-    // whether older messages remain.
     const rows = await this.prisma.directMessage.findMany({
       where: { AND: [between, olderThan] },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -153,7 +140,6 @@ export class DirectMessagesService {
           select: { username: true },
         });
         const receipt = { kind: 'dm-read' as const, ids: unreadIds, readAt: now.getTime() };
-        // Their "Seen" updates, and the reader's other tabs clear the unread count.
         if (reader) this.emit(other.id, { ...receipt, with: reader.username, byMe: false });
         this.emit(userId, { ...receipt, with: other.username, byMe: true });
       }
@@ -168,7 +154,6 @@ export class DirectMessagesService {
     };
   }
 
-  /** One entry per person the user has messaged with, most recent first. */
   async conversations(userId: string): Promise<ConversationView[]> {
     const latest = await this.prisma.$queryRaw<DirectMessage[]>`
       SELECT DISTINCT ON (partner_id)

@@ -49,7 +49,6 @@ describe('PresenceService', () => {
     expect(removed).toEqual({ roomId: 'room-1', participant: participant1 });
     expect(service.getParticipants('room-1')).toHaveLength(0);
 
-    // Subsequent removal returns null
     expect(service.removeParticipant(ws1)).toBeNull();
   });
 

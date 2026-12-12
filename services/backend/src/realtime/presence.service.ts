@@ -46,10 +46,6 @@ export class PresenceService implements OnModuleDestroy {
   private readonly rooms = new Map<string, Map<WebSocket, Participant>>();
   private readonly socketToRoom = new Map<WebSocket, string>();
 
-  /**
-   * The roster here holds only this instance's sockets; the bus copies
-   * broadcasts to the other instances so their sockets get them too.
-   */
   constructor(@Optional() private readonly bus?: RoomEventBus) {
     bus?.onRemoteEvent((roomId, event) => this.applyRemoteEvent(roomId, event));
     bus?.onRemoteUserEvent((userId, event) => {
@@ -65,7 +61,6 @@ export class PresenceService implements OnModuleDestroy {
     });
   }
 
-  /** True when other backend instances may hold participants of a room. */
   get isDistributed(): boolean {
     return this.bus?.enabled ?? false;
   }
@@ -215,17 +210,12 @@ export class PresenceService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * Sends an event to every socket in the room on every instance, except
-   * excludeSocket (which is always local to this instance).
-   */
   broadcast(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
     this.deliverLocally(roomId, event, excludeSocket);
     this.closeForEvent(roomId, event);
     this.bus?.publish(roomId, event);
   }
 
-  /** An event broadcast by another instance: mirror its state change, then deliver. */
   private applyRemoteEvent(roomId: string, event: RoomEvent): void {
     if (event.kind === 'role') {
       this.updateRole(roomId, event.name, event.role);
@@ -273,7 +263,6 @@ export class PresenceService implements OnModuleDestroy {
     }
   }
 
-  /** userId -> that user's open app-wide sockets (the direct-message socket every signed-in page keeps). */
   private readonly onlineUsers = new Map<string, Set<WebSocket>>();
 
   markUserConnected(userId: string, socket: WebSocket): void {
@@ -288,7 +277,6 @@ export class PresenceService implements OnModuleDestroy {
     if (set?.size === 0) this.onlineUsers.delete(userId);
   }
 
-  /** True when the user has the app open anywhere, in a room or not. */
   isUserIdOnline(userId: string): boolean {
     for (const socket of this.onlineUsers.get(userId) ?? []) {
       if (socket.readyState === WebSocket.OPEN) return true;

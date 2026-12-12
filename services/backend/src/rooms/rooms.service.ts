@@ -174,13 +174,8 @@ export class RoomsService {
     const password = isOwner ? session.ownerPassword : session.viewerPassword;
     let token: string | null | undefined;
     try {
-      // Neko labels each cursor with the login username, so sign in with the
-      // (unique) username rather than the user's id.
       token = await this.neko?.login(session.sessionId, member.user.username, password);
     } catch (error) {
-      // The container exists but Neko does not answer yet: expected while the
-      // browser boots, so this is a normal answer the client waits on. A 503
-      // here would show up as an error in the browser console on every retry.
       if (error instanceof ServiceUnavailableException) return { status: 'starting' as const };
       throw error;
     }
@@ -440,10 +435,8 @@ export class RoomsService {
       throw new NotFoundException('Target member not found in this room');
     }
 
-    // Ownership transfer
     if (newRole === RoomRole.OWNER) {
       return this.prisma.$transaction(async (tx) => {
-        // Demote previous owner to MODERATOR
         await tx.roomMember.update({
           where: {
             roomId_userId: {
@@ -454,7 +447,6 @@ export class RoomsService {
           data: { role: RoomRole.MODERATOR },
         });
 
-        // Promote target to OWNER
         return tx.roomMember.update({
           where: { id: target.id },
           data: { role: RoomRole.OWNER },
@@ -526,8 +518,6 @@ export class RoomsService {
           },
         },
       },
-      // Newest first so `take` keeps the latest messages, then flip them back
-      // to chronological order for the chat UI.
       orderBy: { createdAt: 'desc' },
       take: limit,
     });

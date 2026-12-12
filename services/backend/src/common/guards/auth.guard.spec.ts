@@ -48,7 +48,6 @@ describe('AuthGuard', () => {
       globalRole: 'USER',
     };
 
-    // Same shape as the auth service's /internal/verify response.
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ valid: true, userId: verifiedUser.sub, ...verifiedUser }),

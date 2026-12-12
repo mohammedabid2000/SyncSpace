@@ -29,7 +29,6 @@ describe('RoomGateway', () => {
     globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const token = String((init.headers as Record<string, string>).Authorization).slice(7);
       const user = TOKENS[token];
-      // Same shape as the auth service's /internal/verify response.
       const body = user && { valid: true, userId: user.sub, ...user };
       return { ok: Boolean(user), json: async () => body } as Response;
     }) as unknown as typeof fetch;
@@ -46,7 +45,6 @@ describe('RoomGateway', () => {
         create: vi.fn(),
       },
       room: {
-        // room-101 is public and owned by Alice; room-secret is private, Alice only.
         findUnique: vi.fn(async ({ where, include }: any) => {
           const userId = include.members.where.userId;
           if (where.id === 'room-101') {
@@ -164,7 +162,6 @@ describe('RoomGateway', () => {
     const bob = connect('/rooms/room-101?token=tok-bob');
 
     await alice.emitMessage({ kind: 'join', participant: { name: 'Alice', online: true, role: 'host' } });
-    // Bob claims to be the host under another name.
     await bob.emitMessage({ kind: 'join', participant: { name: 'Mallory', online: true, role: 'host' } });
 
     const presenceForBob = sentEvents(bob).find((e) => e.kind === 'presence');
@@ -226,15 +223,12 @@ describe('RoomGateway', () => {
     await alice.emitMessage({ kind: 'join', participant: {} });
     await bob.emitMessage({ kind: 'join', participant: {} });
 
-    // Bob tries to promote himself.
     await bob.emitMessage({ kind: 'role', name: 'bob', role: 'controller' });
     expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('spectator');
 
-    // Alice (host) grants control.
     await alice.emitMessage({ kind: 'role', name: 'bob', role: 'controller' });
     expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('controller');
 
-    // Nobody can be made host over the socket.
     await alice.emitMessage({ kind: 'role', name: 'bob', role: 'host' });
     expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('controller');
   });

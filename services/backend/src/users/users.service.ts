@@ -13,10 +13,6 @@ import { DirectMessagesGateway } from '../direct-messages/direct-messages.gatewa
 import { CreateUserDto } from './dto/create_user.dto.js';
 import { UpdateUserDto } from './dto/update_user.dto.js';
 
-/**
- * Fields any signed-in user may see about another user. Email is left out on
- * purpose: only the user themself and admins get it (see UsersController).
- */
 export const PUBLIC_USER_SELECT = {
   id: true,
   username: true,
@@ -83,7 +79,6 @@ export class UsersService implements OnModuleInit {
     });
   }
 
-  /** Every user, without private fields such as email. */
   async findAllPublicUsers() {
     return this.prisma.user.findMany({
       select: PUBLIC_USER_SELECT,
@@ -101,7 +96,6 @@ export class UsersService implements OnModuleInit {
     return user;
   }
 
-  /** One user, without private fields such as email. */
   async findPublicUserById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },

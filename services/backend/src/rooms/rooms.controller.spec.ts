@@ -45,7 +45,6 @@ describe('RoomsController', () => {
       getRoomMessages: vi.fn(),
     };
 
-
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RoomsController],
       providers: [
@@ -53,7 +52,6 @@ describe('RoomsController', () => {
           provide: RoomsService,
           useValue: service,
         },
-        // AuthGuard's dependency; the guard itself is not exercised here.
         { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
         {
           provide: PrismaService,

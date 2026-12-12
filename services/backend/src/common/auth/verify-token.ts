@@ -10,10 +10,6 @@ import type {
 
 const logger = new Logger('verifyAccessToken');
 
-/**
- * Resolves the caller from a bearer token by asking the auth service.
- * Fails closed: a missing/invalid token is 401, an unreachable auth service is 503.
- */
 export async function verifyAccessToken(
   token: string | null | undefined,
 ): Promise<AuthenticatedUser> {
@@ -57,11 +53,6 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-/**
- * Maps the auth service's /internal/verify body to the backend's user. The
- * profile is synced from these values, so a body without a real username and
- * email is rejected rather than filled in with defaults.
- */
 export function toAuthenticatedUser(
   body: InternalVerifyResponse | null | undefined,
 ): AuthenticatedUser | null {

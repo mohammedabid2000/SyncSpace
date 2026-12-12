@@ -114,7 +114,7 @@ describe('FriendsService', () => {
       const res = await service.getFriends('u1');
       expect(res).toHaveLength(1);
       expect(res[0].user.username).toBe('bob');
-      expect(res[0].online).toBe(true); // bob is in presence mock
+      expect(res[0].online).toBe(true);
     });
 
     it('marks a friend online who has the app open outside any room', async () => {
