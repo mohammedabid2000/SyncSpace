@@ -128,7 +128,6 @@ export function giveBrowserControl(roomId: string, userId: string, onlyIfVacant 
   });
 }
 
-/** "starting": the room's browser container is still booting; ask again shortly. */
 export type NekoConnection =
   | { status: "starting" }
   | { status?: undefined; path: string; role: "owner" | "viewer"; password?: string; token?: string };
