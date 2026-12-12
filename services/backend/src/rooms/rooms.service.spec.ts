@@ -8,8 +8,6 @@ import { vi, describe, beforeEach, it, expect } from 'vitest';
 import { PresenceService } from '../realtime/presence.service.js';
 import { OrchestratorClient } from './orchestrator.client.js';
 
-
-/** Caller as the auth service's verified token describes them. */
 function caller(sub: string): AuthenticatedUser {
   return { sub, username: `real_${sub}`, email: `${sub}@mail.test`, globalRole: 'USER' };
 }
@@ -51,7 +49,6 @@ describe('RoomsService', () => {
     $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   };
-
 
   beforeEach(async () => {
     presence.viewers.mockReset();
@@ -502,7 +499,6 @@ describe('RoomsService', () => {
     });
 
     it('fetches the 50 newest messages and returns them oldest first', async () => {
-      // The database answers newest first because of orderBy desc.
       prisma.message.findMany.mockResolvedValue([
         { id: 'm3', content: 'third', createdAt: new Date(3000), sender: { username: 'a', displayName: null } },
         { id: 'm2', content: 'second', createdAt: new Date(2000), sender: { username: 'a', displayName: null } },

@@ -49,7 +49,6 @@ export class UsersController {
     return this.usersService.createUser(createUserDto);
   }
 
-  /** Admins see full profiles; everyone else gets them without email. */
   @Get()
   async findAll(@CurrentUser() user: AuthenticatedUser) {
     return isAdmin(user)
@@ -57,7 +56,6 @@ export class UsersController {
       : this.usersService.findAllPublicUsers();
   }
 
-  /** Your own profile and admins include email; other profiles do not. */
   @Get(':id')
   async findOne(
     @CurrentUser() user: AuthenticatedUser,
