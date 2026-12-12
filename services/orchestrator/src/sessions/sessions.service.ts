@@ -113,7 +113,6 @@ export class SessionsService implements OnModuleInit {
     }
   }
 
-  // Restore running neko sessions and reserve their ports after Nest restarts
   async onModuleInit(): Promise<void> {
     const containers = await this.nekoService.listLocal();
 
@@ -145,7 +144,6 @@ export class SessionsService implements OnModuleInit {
     }
   }
 
-  // remove sessions whose containers stopped; loop backward so splice does not skip entries
   private async removeStoppedSessions(): Promise<void> {
     const existingIds = new Set(this.sessions.map((session) => session.id));
     const containers = await this.nekoService.listLocal();

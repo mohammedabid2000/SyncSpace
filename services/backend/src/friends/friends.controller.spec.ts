@@ -42,7 +42,6 @@ describe('FriendsController', () => {
           provide: FriendsService,
           useValue: service,
         },
-        // AuthGuard's dependency; the guard itself is not exercised here.
         { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
       ],
     }).compile();

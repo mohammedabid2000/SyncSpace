@@ -8,13 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { RoomEvent } from './types.js';
 
-/** One channel carries every room's events; the room id is in the envelope. */
 export const ROOM_EVENTS_CHANNEL = 'syncspace:room-events';
-/** Events addressed to one user (e.g. a direct message), on any instance. */
 export const USER_EVENTS_CHANNEL = 'syncspace:user-events';
 
 interface Envelope {
-  /** Instance that published it; that instance has already delivered it. */
   origin: string;
   roomId: string;
   event: RoomEvent;
@@ -22,7 +19,6 @@ interface Envelope {
 
 export type RemoteRoomEventHandler = (roomId: string, event: RoomEvent) => void;
 
-/** Any JSON event with a `kind`, sent to the sockets of one user. */
 export interface UserEvent {
   kind: string;
   [key: string]: unknown;
@@ -36,13 +32,6 @@ interface UserEnvelope {
 
 export type RemoteUserEventHandler = (userId: string, event: UserEvent) => void;
 
-/**
- * Copies room events between backend instances over Redis pub/sub, so a
- * broadcast reaches sockets connected to any instance.
- *
- * With REDIS_URL unset it does nothing and every instance stays on its own,
- * which is all a single instance (or a unit test) needs.
- */
 @Injectable()
 export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RoomEventBus.name);
@@ -56,12 +45,10 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
     return this.publisher !== null;
   }
 
-  /** Called for every event published by another instance. */
   onRemoteEvent(handler: RemoteRoomEventHandler): void {
     this.handlers.push(handler);
   }
 
-  /** Called for every user event published by another instance. */
   onRemoteUserEvent(handler: RemoteUserEventHandler): void {
     this.userHandlers.push(handler);
   }
@@ -73,11 +60,7 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    // A connection in subscriber mode can't publish, so there are two. Both
-    // connect in the background and ioredis keeps retrying, so the backend
-    // starts (single-instance) even while Redis is down.
     this.publisher = new Redis(redisUrl, {
-      // While disconnected, fail a publish at once instead of queueing it.
       enableOfflineQueue: false,
     });
     this.subscriber = new Redis(redisUrl);
@@ -99,8 +82,6 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Relaying room events through Redis (instance ${this.instanceId})`),
     );
 
-    // Queued until the first connection; ioredis subscribes again by itself
-    // after every reconnect.
     this.subscriber.subscribe(ROOM_EVENTS_CHANNEL, USER_EVENTS_CHANNEL).catch((err: unknown) =>
       this.logger.error(`Failed to subscribe to the event channels: ${String(err)}`),
     );
@@ -117,10 +98,6 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
     this.subscriber = null;
   }
 
-  /**
-   * Sends an event to the other instances. Local sockets are not served from
-   * here: the caller has already delivered it to them.
-   */
   publish(roomId: string, event: RoomEvent): void {
     if (!this.publisher) return;
     const envelope: Envelope = { origin: this.instanceId, roomId, event };
@@ -131,10 +108,6 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
       );
   }
 
-  /**
-   * Sends a user event to the other instances. As with publish(), the caller
-   * delivers it to this instance's sockets itself.
-   */
   publishUserEvent(userId: string, event: UserEvent): void {
     if (!this.publisher) return;
     const envelope: UserEnvelope = { origin: this.instanceId, userId, event };
@@ -164,7 +137,6 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
     return await this.publisher?.zrangebyscore(`syncspace:room-viewers:${roomId}`, Date.now() + 1, '+inf') ?? [];
   }
 
-  /** Parses an incoming message and hands it to the handlers. Public for tests. */
   receive(raw: string): void {
     let envelope: Envelope;
     try {
@@ -191,7 +163,6 @@ export class RoomEventBus implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Parses an incoming user event and hands it to the handlers. Public for tests. */
   receiveUserEvent(raw: string): void {
     let envelope: UserEnvelope;
     try {

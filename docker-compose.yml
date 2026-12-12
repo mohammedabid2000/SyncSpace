@@ -75,7 +75,7 @@ services:
       # in infra/nginx/conf.d/default.conf.template (re-resolved on restarts).
       BACKEND: http://syncspace_frontend
       HTTPS_PORT: ${HTTPS_PORT:-8443}
-      SERVER_NAME: localhost
+      SERVER_NAME: ${SERVER_NAME:-localhost}
       NGINX_ALWAYS_TLS_REDIRECT: "on"
       MODSEC_RULE_ENGINE: "On"
       # The CRS default has no PATCH or DELETE, which the REST API needs.
@@ -549,7 +549,8 @@ services:
       PORT: 4000
       VAULT_SECRET_PATH: secret/data/auth
       VAULT_TOKEN_FILE: /run/vault/token
-      CORS_ORIGIN: https://localhost:${HTTPS_PORT:-8443}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://localhost:${HTTPS_PORT:-8443}}
+      FRONTEND_URL: ${FRONTEND_URL:-}
       # Send the refresh cookie only to the auth routes. NODE_ENV=production
       # already marks it Secure, which works because the site is HTTPS-only.
       COOKIE_PATH: /api/auth

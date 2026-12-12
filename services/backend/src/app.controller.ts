@@ -8,7 +8,7 @@ export class AppController {
     private readonly appService: AppService,
     private readonly prisma: PrismaService,
   ) {}
-    
+
   @Get('test')
   getbackendhealth() :string {
         return "The Back end Already healthy";

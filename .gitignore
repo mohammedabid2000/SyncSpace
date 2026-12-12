@@ -3,6 +3,8 @@ node_modules
 
 .claude
 
+READ.md
+
 # Generate TLS material locally; never commit private keys.
 /infra/nginx/certs/*.key
 /infra/nginx/certs/*.crt
