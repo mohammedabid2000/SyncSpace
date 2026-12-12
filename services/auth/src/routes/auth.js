@@ -24,7 +24,7 @@ function toPublicUser(row) {
     id: row.id,
     username: row.username,
     email: row.email,
-    displayName: row.username,
+    displayName: row.display_name,
     globalRole: row.global_role,
     createdAt: row.created_at,
   };
@@ -89,7 +89,7 @@ export async function authRoutes(fastify) {
     async (request, reply) => {
       const username = request.body.username.trim();
       const email = request.body.email.trim().toLowerCase();
-      const displayName = username;
+      const displayName = request.body.displayName?.trim() || username;
 
       const globalRole =
         fastify.config.adminBootstrapEmail && email === fastify.config.adminBootstrapEmail
@@ -333,76 +333,6 @@ export async function authRoutes(fastify) {
       }
 
       return reply.code(200).send({ user: toPublicUser(user) });
-    },
-  );
-
-  fastify.patch(
-    '/auth/me',
-    {
-      preHandler: [fastify.authenticate],
-      schema: {
-        tags: ['Auth'],
-        summary: 'Update the authenticated user username and refresh access token',
-        security: [{ bearerAuth: [] }],
-        body: {
-          type: 'object',
-          required: ['username'],
-          additionalProperties: false,
-          properties: {
-            username: { type: 'string', minLength: 3, maxLength: 32, pattern: '^[a-zA-Z0-9_]+$' },
-          },
-        },
-        response: {
-          200: {
-            type: 'object',
-            properties: {
-              accessToken: { type: 'string' },
-              tokenType: { type: 'string' },
-              expiresIn: { type: 'number' },
-              user: publicUserSchema,
-            },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const username = request.body.username.trim();
-
-      try {
-        const result = await fastify.db.query(
-          `UPDATE auth.users
-          SET username = $1,
-            display_name = $1,
-            updated_at = NOW()
-          WHERE id = $2
-          RETURNING id, username, email, display_name, global_role, created_at`,
-          [username, request.user.sub],
-        );
-
-        const user = result.rows[0];
-        if (!user) {
-          return reply.code(401).send({ error: 'User account no longer exists' });
-        }
-
-        const accessToken = fastify.jwt.sign({
-          sub: user.id,
-          username: user.username,
-          email: user.email,
-          role: user.global_role,
-        });
-
-        return reply.code(200).send({
-          accessToken,
-          tokenType: 'Bearer',
-          expiresIn: 900,
-          user: toPublicUser(user),
-        });
-      } catch (err) {
-        if (err.code === '23505') {
-          return reply.code(409).send({ error: 'Username already exists' });
-        }
-        throw err;
-      }
     },
   );
 }

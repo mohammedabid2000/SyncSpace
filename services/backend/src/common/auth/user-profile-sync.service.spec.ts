@@ -1,5 +1,5 @@
 import { describe, beforeEach, it, expect, vi } from 'vitest';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { UserProfileSyncService } from './user-profile-sync.service.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -15,6 +15,7 @@ const FLEX: AuthenticatedUser = {
 describe('UserProfileSyncService', () => {
   let prisma: {
     user: { findUnique: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn> };
+    deletedUser: { findUnique: ReturnType<typeof vi.fn> };
   };
   let service: UserProfileSyncService;
 
@@ -24,8 +25,24 @@ describe('UserProfileSyncService', () => {
         findUnique: vi.fn().mockResolvedValue(null),
         upsert: vi.fn().mockResolvedValue({}),
       },
+      deletedUser: { findUnique: vi.fn().mockResolvedValue(null) },
     };
     service = new UserProfileSyncService(prisma as unknown as PrismaService);
+  });
+
+  it('refuses a token of a deleted account instead of creating it again', async () => {
+    prisma.deletedUser.findUnique.mockResolvedValue({ id: FLEX.sub });
+
+    await expect(service.sync(FLEX)).rejects.toThrow(UnauthorizedException);
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('checks deleted accounts only when there is no profile row', async () => {
+    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test' });
+
+    await service.sync(FLEX);
+
+    expect(prisma.deletedUser.findUnique).not.toHaveBeenCalled();
   });
 
   it('creates the profile from the token when there is no row yet', async () => {
@@ -33,11 +50,11 @@ describe('UserProfileSyncService', () => {
 
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: FLEX.sub },
-      select: { username: true, email: true, displayName: true },
+      select: { username: true, email: true },
     });
     expect(prisma.user.upsert).toHaveBeenCalledWith({
       where: { id: FLEX.sub },
-      update: { username: 'flex', email: 'flex@gmail.test', displayName: 'flex' },
+      update: { username: 'flex', email: 'flex@gmail.test' },
       create: { id: FLEX.sub, username: 'flex', email: 'flex@gmail.test', displayName: 'flex' },
     });
     const written = JSON.stringify(prisma.user.upsert.mock.calls);
@@ -46,7 +63,7 @@ describe('UserProfileSyncService', () => {
   });
 
   it('does not write when the stored profile already matches', async () => {
-    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test', displayName: 'flex' });
+    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test' });
 
     await service.sync(FLEX);
 
@@ -57,13 +74,12 @@ describe('UserProfileSyncService', () => {
     prisma.user.findUnique.mockResolvedValue({
       username: 'user_3c3c6263',
       email: '3c3c6263@syncspace.local',
-      displayName: null,
     });
 
     await service.sync(FLEX);
 
     expect(prisma.user.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { username: 'flex', email: 'flex@gmail.test', displayName: 'flex' } }),
+      expect.objectContaining({ update: { username: 'flex', email: 'flex@gmail.test' } }),
     );
   });
 
@@ -80,13 +96,13 @@ describe('UserProfileSyncService', () => {
     const onChanged = vi.fn();
     service.onProfileChanged(onChanged);
     await service.sync(FLEX);
-    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test', displayName: 'flex' });
+    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test' });
 
     await service.sync({ ...FLEX, username: 'flex2' });
 
     expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
     expect(prisma.user.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ update: { username: 'flex2', email: 'flex@gmail.test', displayName: 'flex2' } }),
+      expect.objectContaining({ update: { username: 'flex2', email: 'flex@gmail.test' } }),
     );
     expect(onChanged).toHaveBeenCalledWith({
       userId: FLEX.sub,

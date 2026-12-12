@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../types/authenticated-user.type.js';
@@ -49,14 +49,23 @@ export class UserProfileSyncService {
 
     const existing = await this.prisma.user.findUnique({
       where: { id: user.sub },
-      select: { username: true, email: true, displayName: true },
+      select: { username: true, email: true },
     });
+
+    if (!existing) {
+      const deleted = await this.prisma.deletedUser.findUnique({
+        where: { id: user.sub },
+        select: { id: true },
+      });
+      if (deleted) {
+        throw new UnauthorizedException('This account was deleted');
+      }
+    }
 
     if (
       !existing ||
       existing.username !== user.username ||
-      existing.email !== user.email ||
-      existing.displayName !== user.username
+      existing.email !== user.email
     ) {
       await this.write(user);
       if (existing && existing.username !== user.username) {
@@ -77,7 +86,7 @@ export class UserProfileSyncService {
     try {
       await this.prisma.user.upsert({
         where: { id: user.sub },
-        update: { username: user.username, email: user.email, displayName: user.username },
+        update: { username: user.username, email: user.email },
         create: { id: user.sub, username: user.username, email: user.email, displayName: user.username },
       });
     } catch (error) {

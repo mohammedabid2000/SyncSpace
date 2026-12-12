@@ -9,7 +9,8 @@ import { Tabs, TabPanel } from "../components/Tabs";
 import RoomPermissions from "./RoomPermissions";
 import { getRoom } from "../data/rooms";
 import type { Room } from "../data/types";
-import { ROOM_ROLE_LABEL, formatTime } from "../data/types";
+import { ROOM_CHAT_MAX_LENGTH, ROOM_ROLE_LABEL, formatTime } from "../data/types";
+import { samePerson } from "../realtime/roomReducer";
 import type { RoomChannel } from "../realtime/useRoomChannel";
 
 
@@ -120,7 +121,8 @@ export default function RoomSidebar({ channel, roomId, accountId, isOwner }: Roo
           <TabPanel idPrefix="room" id="chat" className="flex min-h-0 flex-1 flex-col">
             <ul className="flex-1 space-y-4 overflow-y-auto p-4">
               {state.messages.map((message) => {
-                const author = participants.find((person) => person.name === message.author);
+                const author = participants.find((person) =>
+                  samePerson(person, { userId: message.authorId, name: message.author }));
                 const photo = author?.photo;
                 const failed = message.status === "failed";
                 return (
@@ -173,6 +175,7 @@ export default function RoomSidebar({ channel, roomId, accountId, isOwner }: Roo
                   id="chat-message"
                   type="text"
                   placeholder="Message"
+                  maxLength={ROOM_CHAT_MAX_LENGTH}
                   value={newMessage}
                   onChange={(event) => {
                     setNewMessage(event.target.value);

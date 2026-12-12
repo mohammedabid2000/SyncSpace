@@ -246,3 +246,57 @@ describe("profile updates", () => {
     expect(state.participants.find((p) => p.userId === "u1")?.name).toBe("yasser_new");
   });
 });
+
+describe("people who share a display name", () => {
+  const meWithId: Participant = { ...me, userId: "u1" };
+  const bob: Participant = { name: "Bob", userId: "u2", online: true, role: "spectator" };
+  const otherBob: Participant = { name: "Bob", userId: "u3", online: true, role: "spectator" };
+  const withBobs = () => {
+    let state = initialRoomState(meWithId);
+    state = roomReducer(state, { type: "event", event: { kind: "join", participant: bob } });
+    return roomReducer(state, { type: "event", event: { kind: "join", participant: otherBob } });
+  };
+
+  it("keeps both in the room", () => {
+    expect(withBobs().participants.map((person) => person.userId)).toEqual(["u1", "u2", "u3"]);
+  });
+
+  it("removes only the one who leaves", () => {
+    const state = roomReducer(withBobs(), { type: "event", event: { kind: "leave", name: "Bob", userId: "u3" } });
+    expect(state.participants.map((person) => person.userId)).toEqual(["u1", "u2"]);
+  });
+
+  it("gives a role only to the one it names by user ID", () => {
+    const state = roomReducer(withBobs(), {
+      type: "event",
+      event: { kind: "role", name: "Bob", userId: "u3", role: "controller" },
+    });
+    expect(state.participants.find((person) => person.userId === "u2")?.role).toBe("spectator");
+    expect(state.participants.find((person) => person.userId === "u3")?.role).toBe("controller");
+  });
+
+  it("does not treat someone with my name as me", () => {
+    let state = initialRoomState(meWithId);
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "join", participant: { name: "Yasser", userId: "u9", online: true, role: "spectator" } },
+    });
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "role", name: "Yasser", userId: "u9", role: "controller" },
+    });
+    expect(state.participants).toHaveLength(2);
+    expect(state.notice).toBeNull();
+    expect(myRole(state, state.me)).toBe("host");
+  });
+
+  it("renames only the messages of the person whose profile changed", () => {
+    let state = withBobs();
+    state = roomReducer(state, { type: "event", event: { kind: "chat", message: { id: "a", authorId: "u2", author: "Bob", text: "hi", sentAt: 1 } } });
+    state = roomReducer(state, { type: "event", event: { kind: "chat", message: { id: "b", authorId: "u3", author: "Bob", text: "yo", sentAt: 2 } } });
+
+    state = roomReducer(state, { type: "event", event: { kind: "profile-updated", userId: "u3", name: "Robert" } });
+
+    expect(state.messages.map((message) => message.author)).toEqual(["Bob", "Robert"]);
+  });
+});
