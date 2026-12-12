@@ -477,6 +477,7 @@ describe('RoomsService', () => {
       prisma.message.findMany.mockResolvedValue([
         {
           id: 'msg-1',
+          senderId: 'user-alice',
           content: 'Hello world',
           createdAt: now,
           sender: { username: 'alice', displayName: 'Alice' },
@@ -487,7 +488,8 @@ describe('RoomsService', () => {
       expect(res).toEqual([
         {
           id: 'msg-1',
-          author: 'alice',
+          authorId: 'user-alice',
+          author: 'Alice',
           text: 'Hello world',
           sentAt: now.getTime(),
           status: 'sent',
@@ -513,5 +515,86 @@ describe('RoomsService', () => {
       expect(res.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
     });
   });
-});
 
+  describe('kickMember with the virtual browser', () => {
+    const member = {
+      id: 'mem-target',
+      roomId: 'room-1',
+      userId: 'target-id',
+      role: RoomRole.MEMBER,
+      user: { username: 'target' },
+    };
+
+    it('still removes the member when the browser cannot be reached', async () => {
+      const neko = {
+        disconnect: vi.fn().mockRejectedValue(new ServiceUnavailableException('starting')),
+      };
+      const withNeko = new RoomsService(
+        prisma as never,
+        fakeOrchestrator as never,
+        presence as never,
+        neko as never,
+      );
+      prisma.roomMember.findUnique.mockResolvedValue(member);
+      prisma.roomMember.delete.mockResolvedValue({ id: 'mem-target' });
+      prisma.roomNekoSession.findUnique.mockResolvedValue({ sessionId: 7 });
+
+      await expect(withNeko.kickMember('room-1', 'target-id', 'owner-id')).resolves.toEqual({ id: 'mem-target' });
+
+      expect(prisma.roomMember.delete).toHaveBeenCalledWith({ where: { id: 'mem-target' } });
+      expect(presence.broadcast).toHaveBeenCalledWith('room-1', { kind: 'member-kicked', userId: 'target-id' });
+      expect(neko.disconnect).toHaveBeenCalledWith(7, 'target');
+    });
+
+    it('removes the member before revoking the browser session', async () => {
+      const order: string[] = [];
+      const neko = { disconnect: vi.fn(async () => { order.push('neko'); }) };
+      const withNeko = new RoomsService(
+        prisma as never,
+        fakeOrchestrator as never,
+        presence as never,
+        neko as never,
+      );
+      prisma.roomMember.findUnique.mockResolvedValue(member);
+      prisma.roomMember.delete.mockImplementation(async () => { order.push('delete'); return { id: 'mem-target' }; });
+      prisma.roomNekoSession.findUnique.mockResolvedValue({ sessionId: 7 });
+
+      await withNeko.kickMember('room-1', 'target-id', 'owner-id');
+
+      expect(order).toEqual(['delete', 'neko']);
+    });
+  });
+
+  describe('updateMemberRole for the owner', () => {
+    it('refuses to demote the owner without a transfer', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        roomId: 'room-1',
+        userId: 'owner-id',
+        role: RoomRole.OWNER,
+      });
+
+      await expect(
+        service.updateMemberRole('room-1', 'owner-id', RoomRole.MODERATOR, 'owner-id'),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.roomMember.update).not.toHaveBeenCalled();
+    });
+
+    it('still changes the role of other members', async () => {
+      prisma.roomMember.findUnique.mockResolvedValue({
+        id: 'mem-2',
+        roomId: 'room-1',
+        userId: 'member-id',
+        role: RoomRole.MEMBER,
+      });
+      prisma.roomMember.update.mockResolvedValue({ id: 'mem-2', role: RoomRole.MODERATOR });
+
+      await service.updateMemberRole('room-1', 'member-id', RoomRole.MODERATOR, 'owner-id');
+
+      expect(prisma.roomMember.update).toHaveBeenCalledWith({
+        where: { id: 'mem-2' },
+        data: { role: RoomRole.MODERATOR },
+      });
+    });
+  });
+});

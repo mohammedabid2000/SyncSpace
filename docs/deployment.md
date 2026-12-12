@@ -7,7 +7,7 @@ How to run SyncSpace locally with one command, what that command does, and how t
 - Docker Engine with the Compose plugin (`docker compose version`). Rootless Docker works.
 - GNU Make, Bash, OpenSSL and curl.
 - RAM: the stack uses about **3 GB** once started (Elasticsearch ~850 MB, Logstash ~500 MB, Kibana ~450 MB, the rest under 150 MB each), plus about **0.4 GB per open room** (its Neko Firefox). On an 8 GB machine, close other heavy programs before `make up`: measured with a browser already open, the machine swapped hard and video connections timed out.
-- Monitoring (Prometheus, Grafana, cAdvisor, node-exporter, postgres-exporter) is not needed for the app. To save memory, start without it, for example `make up SERVICES="vault vault-init vault-unseal frontend nginx postgres redis auth backend elasticsearch logstash kibana kibana-dashboards filebeat docker-socket-proxy orchestrator"` (`make test` then fails on its last check, the exporter).
+- Monitoring (Prometheus, Grafana, cAdvisor, node-exporter, postgres-exporter) is not needed for the app. To save memory, start without it, for example `make up SERVICES="vault vault-init frontend nginx postgres redis auth backend elasticsearch logstash kibana kibana-dashboards filebeat docker-socket-proxy orchestrator"` (`make test` then fails on its last check, the exporter).
 
 ## First run
 

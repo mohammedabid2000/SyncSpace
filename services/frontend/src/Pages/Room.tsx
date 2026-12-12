@@ -261,7 +261,7 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
             <div className="flex -space-x-2">
               {participants.map((person) => (
                 <Avatar
-                  key={person.name}
+                  key={person.userId ?? person.name}
                   src={person.photo}
                   name={person.name}
                   className="size-8 text-xs ring-2 ring-background"
@@ -314,7 +314,7 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
 
               <RoomBrowser
                 roomId={roomId}
-                displayName={account.name}
+                displayName={account.username ?? account.name}
                 userId={account.id}
                 isOwner={isOwner}
                 browserStarted={Boolean(room.browserStarted || state.browserStarted)}

@@ -116,9 +116,9 @@ export default function Messages() {
     const onFriendUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ oldUsername?: string; username?: string }>).detail;
       setListAttempt((attempt) => attempt + 1);
-      if (detail?.oldUsername && detail?.username && selected === detail.oldUsername) {
+      if (detail?.oldUsername && detail?.username && detail.oldUsername !== detail.username && selected === detail.oldUsername) {
         setParams({ with: detail.username }, { replace: true });
-      } else if (selected && detail?.username === selected) {
+      } else if (selected && (detail?.username === selected || detail?.oldUsername === selected)) {
         setThreadAttempt((attempt) => attempt + 1);
       }
     };
@@ -186,10 +186,15 @@ export default function Messages() {
     setParams(username ? { with: username } : {});
   }
 
-  const friendByName = new Map(friends.map((friend) => [friend.name, friend]));
+  const friendByName = new Map(friends.map((friend) => [friend.username ?? friend.name, friend]));
   const talkedTo = new Set(conversations?.map((entry) => entry.user.username));
-  const newContacts = friends.filter((friend) => !talkedTo.has(friend.name));
+  const newContacts = friends.filter((friend) => !talkedTo.has(friend.username ?? friend.name));
   const activeFriend = selected ? friendByName.get(selected) : undefined;
+  const displayNameOf = (user?: { username: string; displayName?: string | null }, fallback = "") =>
+    user?.displayName?.trim() || user?.username || fallback;
+  const selectedLabel = current?.user
+    ? displayNameOf(current.user, selected ?? "")
+    : (activeFriend?.name ?? selected ?? "");
   const lastMine = current ? [...current.messages].reverse().find((message) => message.mine) : undefined;
 
   return (
@@ -221,63 +226,69 @@ export default function Messages() {
                 </p>
               )}
               <ul className="space-y-1">
-                {conversations?.map(({ user, lastMessage, unread }) => (
-                  <li key={user.id}>
-                    <button
-                      type="button"
-                      onClick={() => open(user.username)}
-                      aria-current={selected === user.username ? "true" : undefined}
-                      className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-ring ${selected === user.username ? "bg-background" : ""}`}
-                    >
-                      <Avatar src={user.avatar ?? friendByName.get(user.username)?.photo} name={user.username} className="size-10 text-sm" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-baseline gap-2">
-                          <span className={`truncate text-secondary ${unread ? "font-semibold" : "font-medium"}`}>{user.username}</span>
-                          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatWhen(lastMessage.sentAt)}</span>
-                        </span>
-                        <span className="flex items-center gap-2">
-                          <span className={`truncate text-sm ${unread ? "text-secondary" : "text-muted-foreground"}`}>
-                            {lastMessage.mine ? "You: " : ""}{lastMessage.text}
+                {conversations?.map(({ user, lastMessage, unread }) => {
+                  const name = displayNameOf(user);
+                  return (
+                    <li key={user.id}>
+                      <button
+                        type="button"
+                        onClick={() => open(user.username)}
+                        aria-current={selected === user.username ? "true" : undefined}
+                        className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-ring ${selected === user.username ? "bg-background" : ""}`}
+                      >
+                        <Avatar src={user.avatar ?? friendByName.get(user.username)?.photo} name={name} className="size-10 text-sm" />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2">
+                            <span className={`truncate text-secondary ${unread ? "font-semibold" : "font-medium"}`}>{name}</span>
+                            <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">{formatWhen(lastMessage.sentAt)}</span>
                           </span>
-                          {unread > 0 && (
-                            <span className="ml-auto shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium tabular-nums text-white">
-                              <span className="sr-only">Unread messages: </span>{unread}
+                          <span className="flex items-center gap-2">
+                            <span className={`truncate text-sm ${unread ? "text-secondary" : "text-muted-foreground"}`}>
+                              {lastMessage.mine ? "You: " : ""}{lastMessage.text}
                             </span>
-                          )}
+                            {unread > 0 && (
+                              <span className="ml-auto shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-medium tabular-nums text-white">
+                                <span className="sr-only">Unread messages: </span>{unread}
+                              </span>
+                            )}
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
 
               {newContacts.length > 0 && (
                 <>
                   <h3 className="px-3 pb-1 pt-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">Start a conversation</h3>
                   <ul className="space-y-1">
-                    {newContacts.map((friend) => (
-                      <li key={friend.name}>
-                        <button
-                          type="button"
-                          onClick={() => open(friend.name)}
-                          aria-current={selected === friend.name ? "true" : undefined}
-                          className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-ring ${selected === friend.name ? "bg-background" : ""}`}
-                        >
-                          <Avatar src={friend.photo} name={friend.name} className="size-10 text-sm" />
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium text-secondary">{friend.name}</span>
-                            <StatusDot online={friend.online} />
-                          </span>
-                        </button>
-                      </li>
-                    ))}
+                    {newContacts.map((friend) => {
+                      const handle = friend.username ?? friend.name;
+                      return (
+                        <li key={handle}>
+                          <button
+                            type="button"
+                            onClick={() => open(handle)}
+                            aria-current={selected === handle ? "true" : undefined}
+                            className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors duration-150 hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-ring ${selected === handle ? "bg-background" : ""}`}
+                          >
+                            <Avatar src={friend.photo} name={friend.name} className="size-10 text-sm" />
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium text-secondary">{friend.name}</span>
+                              <StatusDot online={friend.online} />
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </>
               )}
             </div>
           </Card>
 
-          <Card as="section" aria-label={selected ? `Conversation with ${selected}` : "Conversation"} className={`min-h-0 flex-col overflow-hidden ${selected ? "flex" : "hidden md:flex"}`}>
+          <Card as="section" aria-label={selected ? `Conversation with ${selectedLabel}` : "Conversation"} className={`min-h-0 flex-col overflow-hidden ${selected ? "flex" : "hidden md:flex"}`}>
             {!selected ? (
               <div className="flex flex-1 items-center justify-center p-6 text-center text-muted-foreground">
                 Pick a conversation or a friend to start messaging.
@@ -288,9 +299,9 @@ export default function Messages() {
                   <IconButton label="Back to conversations" className="md:hidden" onClick={() => open(null)}>
                     <ArrowLeft className="size-4" aria-hidden="true" />
                   </IconButton>
-                  <Avatar src={current?.user?.avatar ?? activeFriend?.photo} name={selected} className="size-10 text-sm" />
+                  <Avatar src={current?.user?.avatar ?? activeFriend?.photo} name={selectedLabel} className="size-10 text-sm" />
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-secondary">{selected}</p>
+                    <p className="truncate font-medium text-secondary">{selectedLabel}</p>
                     {activeFriend && <StatusDot online={activeFriend.online} />}
                   </div>
                 </header>
@@ -305,7 +316,7 @@ export default function Messages() {
                   )}
                   {!current && <li role="status" className="text-sm text-muted-foreground">Loading messages…</li>}
                   {current?.user && current.messages.length === 0 && (
-                    <li className="text-center text-sm text-muted-foreground">No messages yet. Say hi to {selected}!</li>
+                    <li className="text-center text-sm text-muted-foreground">No messages yet. Say hi to {selectedLabel}!</li>
                   )}
                   {current?.messages.map((message) => (
                     <li key={message.id} className={`flex flex-col ${message.mine ? "items-end" : "items-start"}`}>
@@ -335,11 +346,11 @@ export default function Messages() {
                 {sendError && <p role="alert" className="px-4 pb-2 text-sm text-destructive">{sendError}</p>}
 
                 <form onSubmit={send} className="flex items-center gap-2 border-t border-border p-4">
-                  <label htmlFor="dm-message" className="sr-only">Message {selected}</label>
+                  <label htmlFor="dm-message" className="sr-only">Message {selectedLabel}</label>
                   <input
                     id="dm-message"
                     type="text"
-                    placeholder={`Message ${selected}`}
+                    placeholder={`Message ${selectedLabel}`}
                     value={draft}
                     maxLength={DIRECT_MESSAGE_MAX_LENGTH}
                     autoComplete="off"

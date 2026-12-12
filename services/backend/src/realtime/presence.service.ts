@@ -50,13 +50,15 @@ export class PresenceService implements OnModuleDestroy {
     bus?.onRemoteEvent((roomId, event) => this.applyRemoteEvent(roomId, event));
     bus?.onRemoteUserEvent((userId, event) => {
       if (event.kind === 'profile-updated' && typeof event.username === 'string') {
+        const shownName =
+          (typeof event.displayName === 'string' && event.displayName.trim()) || event.username;
         const photo =
           event.avatar === null
             ? null
             : typeof event.avatar === 'string'
               ? event.avatar
               : undefined;
-        this.updateParticipantProfile(userId, event.username, photo);
+        this.updateParticipantProfile(userId, shownName, photo);
       }
     });
   }
@@ -156,12 +158,13 @@ export class PresenceService implements OnModuleDestroy {
     roomId: string,
     name: string,
     role: RoomRole,
+    userId?: string,
   ): Participant | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;
 
     for (const [socket, participant] of room.entries()) {
-      if (participant.name === name) {
+      if (userId ? participant.userId === userId : participant.name === name) {
         participant.role = role;
         room.set(socket, participant);
         return participant;
@@ -218,7 +221,7 @@ export class PresenceService implements OnModuleDestroy {
 
   private applyRemoteEvent(roomId: string, event: RoomEvent): void {
     if (event.kind === 'role') {
-      this.updateRole(roomId, event.name, event.role);
+      this.updateRole(roomId, event.name, event.role, event.userId);
     } else if (event.kind === 'profile-updated') {
       const room = this.rooms.get(roomId);
       if (room) {
@@ -265,6 +268,19 @@ export class PresenceService implements OnModuleDestroy {
 
   private readonly onlineUsers = new Map<string, Set<WebSocket>>();
 
+  /** Closes every room and direct-message socket of a user, for example after an admin deletes the account. */
+  disconnectUser(userId: string): void {
+    const sockets = new Set(this.onlineUsers.get(userId) ?? []);
+    for (const room of this.rooms.values()) {
+      for (const [socket, participant] of room) {
+        if (participant.userId === userId) sockets.add(socket);
+      }
+    }
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN) socket.close(4001, 'Account removed');
+    }
+  }
+
   markUserConnected(userId: string, socket: WebSocket): void {
     let set = this.onlineUsers.get(userId);
     if (!set) this.onlineUsers.set(userId, (set = new Set()));
@@ -288,34 +304,4 @@ export class PresenceService implements OnModuleDestroy {
     }
     return false;
   }
-
-  getOnlineUsernames(): Set<string> {
-    const online = new Set<string>();
-    for (const room of this.rooms.values()) {
-      for (const [socket, participant] of room.entries()) {
-        if (socket.readyState === WebSocket.OPEN && participant.name) {
-          online.add(participant.name.toLowerCase());
-        }
-      }
-    }
-    return online;
-  }
-
-  isUserOnline(username: string): boolean {
-    if (!username) return false;
-    const lower = username.toLowerCase();
-    for (const room of this.rooms.values()) {
-      for (const [socket, participant] of room.entries()) {
-        if (
-          socket.readyState === WebSocket.OPEN &&
-          participant.name &&
-          participant.name.toLowerCase() === lower
-        ) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
 }
-

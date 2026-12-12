@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { UserRound } from "lucide-react";
 import AppNav from "../components/AppNav";
+import LegalFooter from "../components/LegalFooter";
 import Avatar from "../components/Avatar";
 import { TextField } from "../components/TextField";
 import Button from "../components/Button";
@@ -61,7 +62,7 @@ function Home() {
   const cover = shown.cover ?? DEFAULT_COVER;
 
   function startEditing() {
-    setDraft({ ...account, name: account.username ?? account.name });
+    setDraft({ ...account });
     setError("");
   }
 
@@ -78,8 +79,8 @@ function Home() {
 
     const name = draft.name.trim();
     const photo = draft.photo?.trim() ?? "";
-    if (!/^[A-Za-z0-9_]{3,32}$/.test(name)) {
-      setError("Use 3 to 32 letters, numbers, or underscores.");
+    if (!name || name.length > 100) {
+      setError("Enter a display name of up to 100 characters.");
       return;
     }
     setSaving(true);
@@ -126,7 +127,9 @@ function Home() {
                     <h1 className="truncate text-[28px] font-medium leading-tight tracking-[-0.01em] text-secondary md:text-[32px]">
                       {account.name}
                     </h1>
-                    <p className="mt-1 truncate text-muted-foreground">{account.email}</p>
+                    <p className="mt-1 truncate text-muted-foreground">
+                      {account.username ? `@${account.username} - ${account.email}` : account.email}
+                    </p>
                   </div>
 
                   {draft ? (
@@ -151,10 +154,10 @@ function Home() {
                 {draft && (
                   <div className="mt-6 grid max-w-md gap-4 border-t border-border pt-6">
                     <TextField
-                      id="edit-username"
-                      label="Username"
-                      maxLength={32}
-                      hint="3 to 32 letters, numbers, or underscores"
+                      id="edit-display-name"
+                      label="Display name"
+                      maxLength={100}
+                      hint="Shown to everyone across SyncSpace"
                       value={draft.name}
                       onChange={(name) => setDraft({ ...draft, name })}
                     />
@@ -180,6 +183,7 @@ function Home() {
 
         <RoomActions />
       </main>
+      <LegalFooter />
 
       <Toast message={toast} onDone={() => setToast("")} />
     </div>

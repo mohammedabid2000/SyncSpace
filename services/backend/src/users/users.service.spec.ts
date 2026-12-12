@@ -23,6 +23,11 @@ describe('UsersService', () => {
     friendship: {
       findMany: vi.fn(),
     },
+    deletedUser: {
+      upsert: vi.fn(),
+    },
+    // The array form: run the queries and resolve with their results.
+    $transaction: vi.fn((queries: unknown[]) => Promise.all(queries)),
   };
 
   const sampleUser = {
@@ -187,7 +192,7 @@ describe('UsersService', () => {
       expect(result.displayName).toBe('Updated');
     });
 
-    it('syncs displayName to username and notifies active sessions and friends on username change', async () => {
+    it('notifies active sessions and friends on displayName change', async () => {
       const profiles = { invalidate: vi.fn(), onProfileChanged: vi.fn() };
       const presence = { updateParticipantProfile: vi.fn() };
       const dmGateway = { notify: vi.fn() };
@@ -199,37 +204,39 @@ describe('UsersService', () => {
       );
 
       mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
-      const updatedUser = { ...sampleUser, username: 'newname', displayName: 'newname' };
+      const updatedUser = { ...sampleUser, displayName: 'New Display' };
       mockPrisma.user.update.mockResolvedValue(updatedUser);
       mockPrisma.friendship.findMany.mockResolvedValue([
         { requesterId: sampleUser.id, addresseeId: 'friend-1' },
       ]);
 
-      const result = await wired.updateUser(sampleUser.id, { username: 'newname' });
+      const result = await wired.updateUser(sampleUser.id, { displayName: 'New Display' });
 
       expect(mockPrisma.user.update).toHaveBeenCalledWith({
         where: { id: sampleUser.id },
-        data: { username: 'newname', displayName: 'newname' },
+        data: { displayName: 'New Display' },
       });
       expect(profiles.invalidate).toHaveBeenCalledWith(sampleUser.id);
       expect(dmGateway.notify).toHaveBeenCalledWith(sampleUser.id, {
         kind: 'profile-updated',
-        username: 'newname',
+        username: sampleUser.username,
+        displayName: 'New Display',
         avatar: sampleUser.avatar,
       });
       expect(presence.updateParticipantProfile).toHaveBeenCalledWith(
         sampleUser.id,
-        'newname',
+        'New Display',
         sampleUser.avatar,
       );
       expect(dmGateway.notify).toHaveBeenCalledWith('friend-1', {
         kind: 'friend-updated',
         userId: sampleUser.id,
         oldUsername: sampleUser.username,
-        username: 'newname',
+        username: sampleUser.username,
+        displayName: 'New Display',
         avatar: sampleUser.avatar,
       });
-      expect(result.displayName).toBe('newname');
+      expect(result.displayName).toBe('New Display');
     });
 
     it('throws ConflictException when updated username already exists', async () => {
@@ -255,6 +262,21 @@ describe('UsersService', () => {
     });
   });
 
+  describe('updateUser avatar removal', () => {
+    it('stores an empty avatar as null', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
+      mockPrisma.user.update.mockResolvedValue({ ...sampleUser, avatar: null });
+      mockPrisma.friendship.findMany.mockResolvedValue([]);
+
+      await service.updateUser(sampleUser.id, { avatar: '' });
+
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: sampleUser.id },
+        data: { avatar: null },
+      });
+    });
+  });
+
   describe('removeUserById', () => {
     it('removes user when exists', async () => {
       mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
@@ -265,6 +287,29 @@ describe('UsersService', () => {
         where: { id: sampleUser.id },
       });
       expect(result).toEqual(sampleUser);
+    });
+
+    it('remembers the deleted ID, forgets the cached profile and closes the sockets', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
+      mockPrisma.user.delete.mockResolvedValue(sampleUser);
+      const profiles = { invalidate: vi.fn(), onProfileChanged: vi.fn() };
+      const presence = { disconnectUser: vi.fn() };
+      const wired = new UsersService(
+        prisma,
+        profiles as unknown as UserProfileSyncService,
+        presence as unknown as PresenceService,
+      );
+
+      await wired.removeUserById(sampleUser.id);
+
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.deletedUser.upsert).toHaveBeenCalledWith({
+        where: { id: sampleUser.id },
+        update: {},
+        create: { id: sampleUser.id },
+      });
+      expect(profiles.invalidate).toHaveBeenCalledWith(sampleUser.id);
+      expect(presence.disconnectUser).toHaveBeenCalledWith(sampleUser.id);
     });
 
     it('throws NotFoundException when deleting non-existent user', async () => {

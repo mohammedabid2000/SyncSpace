@@ -189,7 +189,7 @@ Details: [networking](docs/networking.md) · [security](docs/security.md) · [de
 - Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
 - Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
 - Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
-- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed again by `vault-unseal` after any restart, one read-only token per service, loaded at startup by `services/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
+- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed by `vault-init` on every `make up`, one read-only token per service, loaded at startup by `services/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
 - ELK: Nginx access log and WAF audit log → Filebeat → Logstash; every service's stdout/stderr → Docker GELF → Logstash; Elasticsearch → three provisioned Kibana dashboards. Least-privilege accounts, no secrets in the logs, 30-day retention, nightly snapshots kept 90 days.
 - Gateway routes for every service: `/api/auth/` and `/api/rbac/` → auth, `/neko/<id>/` → that room's Neko container.
 - Google login settings through Vault (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`): it works as soon as the team registers a Google OAuth client.

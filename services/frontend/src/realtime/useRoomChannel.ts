@@ -7,6 +7,7 @@ import {
   canGrantControl,
   initialRoomState,
   myRole,
+  samePerson,
   roomReducer,
   typingNames,
 } from "./roomReducer";
@@ -33,7 +34,7 @@ export interface RoomChannel {
   notifyTyping: () => void;
   notice: string | null;
   clearNotice: () => void;
-  grantRole: (name: string, role: RoomRole) => void;
+  grantRole: (person: { userId?: string; name: string }, role: RoomRole) => void;
 }
 
 export function useRoomChannel(
@@ -99,7 +100,10 @@ export function useRoomChannel(
                 new CustomEvent("profile-updated", { detail: { username: event.name } }),
               );
             }
-            if (event.kind === "chat" && event.message.author === meRef.current.name) {
+            if (event.kind === "chat" && samePerson(
+              { userId: event.message.authorId, name: event.message.author },
+              meRef.current,
+            )) {
               clearDelivery(event.message.id);
             }
             notifyRoomEvent(event);
@@ -157,6 +161,7 @@ export function useRoomChannel(
   const publish = useCallback((id: string, text: string) => {
     const message: ChatMessage = {
       id,
+      authorId: meRef.current.userId,
       author: meRef.current.name,
       text,
       sentAt: Date.now(),
@@ -202,9 +207,10 @@ export function useRoomChannel(
     transportRef.current?.send({ kind: "typing", name: meRef.current.name });
   }, []);
 
-  const grantRole = useCallback((name: string, role: RoomRole) => {
-    dispatch({ type: "event", event: { kind: "role", name, role } });
-    transportRef.current?.send({ kind: "role", name, role });
+  const grantRole = useCallback((person: { userId?: string; name: string }, role: RoomRole) => {
+    const event: RoomEvent = { kind: "role", name: person.name, role, ...(person.userId ? { userId: person.userId } : {}) };
+    dispatch({ type: "event", event });
+    transportRef.current?.send(event);
   }, []);
 
   const clearNotice = useCallback(() => {

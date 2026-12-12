@@ -8,7 +8,9 @@ import type { IncomingMessage } from 'http';
 
 const ALICE = { sub: 'user-alice', username: 'alice', email: 'a@x', globalRole: 'USER' };
 const BOB = { sub: 'user-bob', username: 'bob', email: 'b@x', globalRole: 'USER' };
-const TOKENS: Record<string, typeof ALICE> = { 'tok-alice': ALICE, 'tok-bob': BOB };
+// Carol chose the display name "Bob": display names are not unique.
+const CAROL = { sub: 'user-carol', username: 'carol', email: 'c@x', globalRole: 'USER' };
+const TOKENS: Record<string, typeof ALICE> = { 'tok-alice': ALICE, 'tok-bob': BOB, 'tok-carol': CAROL };
 
 const flush = () => new Promise((r) => setTimeout(r, 10));
 
@@ -38,7 +40,7 @@ describe('RoomGateway', () => {
       user: {
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
           id: where.id,
-          username: where.id === ALICE.sub ? 'alice' : 'bob',
+          username: where.id === ALICE.sub ? 'alice' : where.id === CAROL.sub ? 'carol' : 'bob',
           displayName: where.id === ALICE.sub ? 'Alice' : 'Bob',
           avatar: null,
         })),
@@ -166,12 +168,12 @@ describe('RoomGateway', () => {
 
     const presenceForBob = sentEvents(bob).find((e) => e.kind === 'presence');
     expect(presenceForBob.participants).toEqual([
-      { userId: ALICE.sub, name: 'alice', online: true, role: 'host' },
-      { userId: BOB.sub, name: 'bob', online: true, role: 'spectator' },
+      { userId: ALICE.sub, name: 'Alice', online: true, role: 'host' },
+      { userId: BOB.sub, name: 'Bob', online: true, role: 'spectator' },
     ]);
     expect(sentEvents(alice)).toContainEqual({
       kind: 'join',
-      participant: { userId: BOB.sub, name: 'bob', online: true, role: 'spectator' },
+      participant: { userId: BOB.sub, name: 'Bob', online: true, role: 'spectator' },
     });
   });
 
@@ -195,7 +197,14 @@ describe('RoomGateway', () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
     expect(sentEvents(bob)).toContainEqual({
       kind: 'chat',
-      message: { id: 'msg-1', author: 'bob', text: 'Hello room!', sentAt: 1000, status: 'sent' },
+      message: {
+        id: 'msg-1',
+        authorId: 'user-bob',
+        author: 'Bob',
+        text: 'Hello room!',
+        sentAt: 1000,
+        status: 'sent',
+      },
     });
   });
 
@@ -223,14 +232,14 @@ describe('RoomGateway', () => {
     await alice.emitMessage({ kind: 'join', participant: {} });
     await bob.emitMessage({ kind: 'join', participant: {} });
 
-    await bob.emitMessage({ kind: 'role', name: 'bob', role: 'controller' });
-    expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('spectator');
+    await bob.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('spectator');
 
-    await alice.emitMessage({ kind: 'role', name: 'bob', role: 'controller' });
-    expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('controller');
+    await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
 
-    await alice.emitMessage({ kind: 'role', name: 'bob', role: 'host' });
-    expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('controller');
+    await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'host' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
   });
 
   it('only lets the host start the browser', async () => {
@@ -251,7 +260,7 @@ describe('RoomGateway', () => {
     await bob.emitMessage({ kind: 'join', participant: {} });
 
     await bob.emitMessage({ kind: 'cursor', name: 'Alice', x: 0.5, y: 0.5 });
-    expect(sentEvents(alice)).toContainEqual({ kind: 'cursor', name: 'bob', x: 0.5, y: 0.5 });
+    expect(sentEvents(alice)).toContainEqual({ kind: 'cursor', name: 'Bob', x: 0.5, y: 0.5 });
   });
 
   it('broadcasts leave on disconnect', async () => {
@@ -261,6 +270,48 @@ describe('RoomGateway', () => {
     await bob.emitMessage({ kind: 'join', participant: {} });
 
     gateway.handleDisconnect(alice);
-    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'alice' });
+    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'Alice', userId: ALICE.sub });
+  });
+
+  it('does not add a socket that closed while its token was being checked', async () => {
+    const ws = connect('/rooms/room-101?token=tok-bob');
+    (ws as unknown as { readyState: number }).readyState = WebSocket.CLOSED;
+    gateway.handleDisconnect(ws);
+
+    await ws.emitMessage({ kind: 'join', participant: {} });
+
+    expect(presence.getParticipants('room-101')).toEqual([]);
+  });
+
+  it('changes the role of the right person when two share a display name', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    const carol = connect('/rooms/room-101?token=tok-carol');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({ kind: 'join', participant: {} });
+    await carol.emitMessage({ kind: 'join', participant: {} });
+
+    await alice.emitMessage({ kind: 'role', name: 'Bob', userId: CAROL.sub, role: 'controller' });
+
+    const roles = Object.fromEntries(
+      presence.getParticipants('room-101').map((p) => [p.userId, p.role]),
+    );
+    expect(roles[CAROL.sub]).toBe('controller');
+    expect(roles[BOB.sub]).toBe('spectator');
+    expect(sentEvents(bob)).toContainEqual({
+      kind: 'role',
+      name: 'Bob',
+      role: 'controller',
+      userId: CAROL.sub,
+    });
+  });
+
+  it('does not let the host change their own role by user ID', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+
+    await alice.emitMessage({ kind: 'role', name: 'Someone', userId: ALICE.sub, role: 'spectator' });
+
+    expect(presence.getParticipants('room-101')[0].role).toBe('host');
   });
 });
