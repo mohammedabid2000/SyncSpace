@@ -48,7 +48,7 @@ export default function Room() {
     return (
       <div className="flex min-h-screen flex-col">
         <header className="flex h-16 shrink-0 items-center gap-4 border-b border-border px-4 md:px-6">
-          <Logo to="/home" compact />
+          <Logo compact />
           <span className="hidden h-6 w-px shrink-0 bg-secondary/15 md:block" aria-hidden="true" />
           <Skeleton className="h-5 w-40" />
         </header>
@@ -251,7 +251,7 @@ function RoomView({ roomId, room, account, messages, onRoomChange }: RoomViewPro
     <div className="flex min-h-screen flex-col lg:h-screen">
       <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-border px-4 md:px-6">
         <div className="flex min-w-0 items-center gap-4">
-          <Logo to="/home" compact />
+          <Logo compact />
           <span className="hidden h-6 w-px shrink-0 bg-secondary/15 md:block" aria-hidden="true" />
           <h1 className="hidden truncate text-base font-medium text-secondary md:block">{roomName}</h1>
         </div>

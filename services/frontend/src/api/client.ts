@@ -11,7 +11,7 @@ export interface ApiUser {
   globalRole?: "USER" | "ADMIN";
 }
 
-interface AuthResponse {
+export interface AuthResponse {
   accessToken: string;
   expiresIn: number;
   user: ApiUser;
@@ -57,12 +57,18 @@ let signingOut = false;
 let refreshing: Promise<AuthResponse | null> | null = null;
 export const sessionEvents = new EventTarget();
 
+export function applyAuthSession(session: AuthResponse) {
+  allowSessionRestore();
+  writeAccessToken(session.accessToken);
+  accessExpiresAt = Date.now() + session.expiresIn * 1000;
+  return session.user;
+}
+
 export function refreshSession() {
   if (signingOut || knownSignedOut) return Promise.resolve(null);
   refreshing ??= request<AuthResponse>("/auth/refresh", { method: "POST" })
     .then((session) => {
-      writeAccessToken(session.accessToken);
-      accessExpiresAt = Date.now() + session.expiresIn * 1000;
+      applyAuthSession(session);
       return session;
     })
     .catch((error: unknown) => {
@@ -75,16 +81,13 @@ export function refreshSession() {
   return refreshing;
 }
 
-export function authRequest<T>(path: string, body?: object): Promise<T> {
-  return request<T>(`/auth/${path}`, { method: "POST", body: body && JSON.stringify(body) }, readAccessToken());
+export function authRequest<T>(path: string, body?: object, method = "POST"): Promise<T> {
+  return request<T>(`/auth/${path}`, { method, body: body && JSON.stringify(body) }, readAccessToken());
 }
 
 export async function signInWithPassword(identifier: string, password: string) {
   const session = await authRequest<AuthResponse>("login", { identifier, password });
-  allowSessionRestore();
-  writeAccessToken(session.accessToken);
-  accessExpiresAt = Date.now() + session.expiresIn * 1000;
-  return session.user;
+  return applyAuthSession(session);
 }
 
 export async function ensureAccessToken() {

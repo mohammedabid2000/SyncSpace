@@ -82,8 +82,17 @@ export default function RoomSidebar({ channel, roomId, accountId, isOwner }: Roo
   const participants = state.participants;
   const profilePerson = profile ? participants.find((person) => (person.userId ?? person.name) === profile) : null;
   const profileMember = profileRoom?.members?.find((member) => member.userId === profilePerson?.userId);
-  const canManage = isOwner && !!accountId && profileRoom?.hostId === accountId &&
-    profileMember && profileMember.userId !== accountId && profileMember.role !== "OWNER";
+  const myMember = profileRoom?.members?.find((member) => member.userId === accountId);
+  const isRoomOwner = Boolean(isOwner && accountId && profileRoom?.hostId === accountId);
+  const isModerator = myMember?.role === "MODERATOR";
+  const canManage = Boolean(
+    isRoomOwner && profileMember && profileMember.userId !== accountId && profileMember.role !== "OWNER",
+  );
+  const canKick = Boolean(
+    profileMember &&
+    profileMember.userId !== accountId &&
+    (canManage || (isModerator && profileMember.role === "MEMBER")),
+  );
 
   function openProfile(id: string) {
     setProfileRoom(null);
@@ -258,13 +267,15 @@ export default function RoomSidebar({ channel, roomId, accountId, isOwner }: Roo
           </div>
         )}
         {profilePerson && profileError && <p role="alert" className="mt-4 text-sm text-destructive">Could not load this member’s room details.</p>}
-        {canManage && profileMember && accountId && (
+        {(canManage || canKick) && profileMember && accountId && (
           <RoomPermissions
             key={profileMember.userId}
             roomId={roomId}
             hostId={accountId}
             member={profileMember}
             controlling={profilePerson?.role === "controller"}
+            canManage={canManage}
+            canKick={canKick}
             onRoleChange={(role) => setProfileRoom((room) => room ? {
               ...room,
               members: room.members?.map((member) => member.userId === profileMember.userId ? { ...member, role } : member),

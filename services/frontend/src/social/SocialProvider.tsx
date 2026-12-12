@@ -24,6 +24,11 @@ export function SocialProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [attempt]);
 
+  useEffect(() => {
+    window.addEventListener("friend-updated", reload);
+    return () => window.removeEventListener("friend-updated", reload);
+  }, [reload]);
+
   const setRelationship = useCallback<SocialValue["setRelationship"]>(async (name, status) => {
     const existing = entries.find((entry) => entry.person.name === name);
     if (status === "outgoing") {

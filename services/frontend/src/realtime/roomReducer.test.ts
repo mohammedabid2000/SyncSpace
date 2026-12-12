@@ -220,3 +220,29 @@ describe("the control notice", () => {
     expect(roomReducer(state, { type: "clearNotice" })).toBe(state);
   });
 });
+
+describe("profile updates", () => {
+  it("renames participants, messages, cursors, typing, and me when a username changes", () => {
+    let state = initialRoomState({ ...me, userId: "u1" });
+    state = roomReducer(state, { type: "event", event: { kind: "join", participant: { ...lina, userId: "u2" } } });
+    state = roomReducer(state, { type: "event", event: { kind: "chat", message: { id: "m1", author: "Lina", text: "hi", sentAt: 10 } } });
+    state = roomReducer(state, { type: "event", event: { kind: "cursor", name: "Lina", x: 0.2, y: 0.4 } });
+    state = roomReducer(state, { type: "event", event: { kind: "typing", name: "Lina" } });
+
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "profile-updated", userId: "u2", name: "lina_new", photo: null },
+    });
+    expect(state.participants.find((p) => p.userId === "u2")?.name).toBe("lina_new");
+    expect(state.messages[0].author).toBe("lina_new");
+    expect(state.cursors[0].name).toBe("lina_new");
+    expect(state.typing["lina_new"]).toBeDefined();
+
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "profile-updated", userId: "u1", name: "yasser_new" },
+    });
+    expect(state.me).toBe("yasser_new");
+    expect(state.participants.find((p) => p.userId === "u1")?.name).toBe("yasser_new");
+  });
+});

@@ -169,12 +169,12 @@ describe('RoomGateway', () => {
 
     const presenceForBob = sentEvents(bob).find((e) => e.kind === 'presence');
     expect(presenceForBob.participants).toEqual([
-      { userId: ALICE.sub, name: 'Alice', online: true, role: 'host' },
-      { userId: BOB.sub, name: 'Bob', online: true, role: 'spectator' },
+      { userId: ALICE.sub, name: 'alice', online: true, role: 'host' },
+      { userId: BOB.sub, name: 'bob', online: true, role: 'spectator' },
     ]);
     expect(sentEvents(alice)).toContainEqual({
       kind: 'join',
-      participant: { userId: BOB.sub, name: 'Bob', online: true, role: 'spectator' },
+      participant: { userId: BOB.sub, name: 'bob', online: true, role: 'spectator' },
     });
   });
 
@@ -198,7 +198,7 @@ describe('RoomGateway', () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
     expect(sentEvents(bob)).toContainEqual({
       kind: 'chat',
-      message: { id: 'msg-1', author: 'Bob', text: 'Hello room!', sentAt: 1000, status: 'sent' },
+      message: { id: 'msg-1', author: 'bob', text: 'Hello room!', sentAt: 1000, status: 'sent' },
     });
   });
 
@@ -227,16 +227,16 @@ describe('RoomGateway', () => {
     await bob.emitMessage({ kind: 'join', participant: {} });
 
     // Bob tries to promote himself.
-    await bob.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
-    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('spectator');
+    await bob.emitMessage({ kind: 'role', name: 'bob', role: 'controller' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('spectator');
 
     // Alice (host) grants control.
-    await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
-    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
+    await alice.emitMessage({ kind: 'role', name: 'bob', role: 'controller' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('controller');
 
     // Nobody can be made host over the socket.
-    await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'host' });
-    expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
+    await alice.emitMessage({ kind: 'role', name: 'bob', role: 'host' });
+    expect(presence.getParticipants('room-101').find((p) => p.name === 'bob')?.role).toBe('controller');
   });
 
   it('only lets the host start the browser', async () => {
@@ -257,7 +257,7 @@ describe('RoomGateway', () => {
     await bob.emitMessage({ kind: 'join', participant: {} });
 
     await bob.emitMessage({ kind: 'cursor', name: 'Alice', x: 0.5, y: 0.5 });
-    expect(sentEvents(alice)).toContainEqual({ kind: 'cursor', name: 'Bob', x: 0.5, y: 0.5 });
+    expect(sentEvents(alice)).toContainEqual({ kind: 'cursor', name: 'bob', x: 0.5, y: 0.5 });
   });
 
   it('broadcasts leave on disconnect', async () => {
@@ -267,6 +267,6 @@ describe('RoomGateway', () => {
     await bob.emitMessage({ kind: 'join', participant: {} });
 
     gateway.handleDisconnect(alice);
-    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'Alice' });
+    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'alice' });
   });
 });

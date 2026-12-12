@@ -49,3 +49,7 @@ CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id
 
 CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user_id
   ON auth.oauth_accounts (user_id);
+
+UPDATE auth.users
+SET display_name = username
+WHERE display_name IS DISTINCT FROM username;

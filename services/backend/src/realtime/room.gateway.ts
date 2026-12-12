@@ -130,7 +130,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return {
       roomId,
       user,
-      name: dbUser?.displayName || dbUser?.username || user.username,
+      name: dbUser?.username || user.username,
       photo: dbUser?.avatar ?? undefined,
       initialRole: membership?.role === DbRoomRole.OWNER ? 'host' : 'spectator',
     };
@@ -181,7 +181,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       case 'chat': {
-        const message = await this.persistChatMessage(session, event.message);
+        const message = await this.persistChatMessage(session, me.name, event.message);
         if (message) {
           this.presence.broadcast(roomId, { kind: 'chat', message });
         }
@@ -226,6 +226,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   private async persistChatMessage(
     session: SocketSession,
+    authorName: string,
     message: ChatMessage,
   ): Promise<ChatMessage | null> {
     const { roomId, user } = session;
@@ -248,7 +249,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (existing.senderId !== user.sub || existing.roomId !== roomId) return null;
         return {
           id: existing.id,
-          author: session.name,
+          author: authorName,
           text: existing.content,
           sentAt: existing.createdAt.getTime(),
           status: 'sent',
@@ -266,7 +267,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       return {
         id: created.id,
-        author: session.name,
+        author: authorName,
         text: created.content,
         sentAt: created.createdAt.getTime(),
         status: 'sent',

@@ -441,6 +441,37 @@ describe('RoomsService', () => {
       await service.kickMember('room-1', 'target-id', 'mod-id');
       expect(prisma.roomMember.delete).toHaveBeenCalledWith({ where: { id: 'mem-target' } });
     });
+
+    it('prevents a moderator from kicking another moderator', async () => {
+      prisma.roomMember.findUnique
+        .mockResolvedValueOnce({
+          id: 'mem-target-mod',
+          roomId: 'room-1',
+          userId: 'mod-2',
+          role: RoomRole.MODERATOR,
+        })
+        .mockResolvedValueOnce({ role: RoomRole.MODERATOR });
+
+      await expect(service.kickMember('room-1', 'mod-2', 'mod-1')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.roomMember.delete).not.toHaveBeenCalled();
+    });
+
+    it('lets the owner kick a moderator', async () => {
+      prisma.roomMember.findUnique
+        .mockResolvedValueOnce({
+          id: 'mem-target-mod',
+          roomId: 'room-1',
+          userId: 'mod-1',
+          role: RoomRole.MODERATOR,
+        })
+        .mockResolvedValueOnce({ role: RoomRole.OWNER });
+      prisma.roomMember.delete.mockResolvedValue({ id: 'mem-target-mod' });
+
+      await service.kickMember('room-1', 'mod-1', 'owner-id');
+      expect(prisma.roomMember.delete).toHaveBeenCalledWith({ where: { id: 'mem-target-mod' } });
+    });
   });
 
   describe('getRoomMessages', () => {
@@ -459,7 +490,7 @@ describe('RoomsService', () => {
       expect(res).toEqual([
         {
           id: 'msg-1',
-          author: 'Alice',
+          author: 'alice',
           text: 'Hello world',
           sentAt: now.getTime(),
           status: 'sent',
