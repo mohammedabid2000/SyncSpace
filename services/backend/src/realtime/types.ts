@@ -23,6 +23,7 @@ export type RoomEvent =
   | { kind: "browser-controller"; userId: string }
   | { kind: "room-closed" }
   | { kind: "host-changed"; userId: string }
+  | { kind: "profile-updated"; userId: string; name: string; photo?: string | null }
   /** Someone said something in the room chat. */
   | { kind: 'chat'; message: ChatMessage }
   /** A pointer moved, in stream coordinates (0..1). */

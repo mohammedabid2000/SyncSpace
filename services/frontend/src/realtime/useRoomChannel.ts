@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef } from "react";
 import type { ChatMessage, Participant, RoomRole } from "../data/types";
-import { ensureAccessToken } from "../api/client";
+import { ensureAccessToken, sessionEvents } from "../api/client";
 import { createSocketTransport } from "./socketTransport";
 import {
   canControlBrowser,
@@ -89,6 +89,16 @@ export function useRoomChannel(
         {
           onEvent: (event) => {
             if (cancelled) return;
+            if (event.kind === "profile-updated" && event.userId === meRef.current.userId) {
+              meRef.current = {
+                ...meRef.current,
+                name: event.name,
+                ...(event.photo !== undefined ? { photo: event.photo ?? undefined } : {}),
+              };
+              sessionEvents?.dispatchEvent(
+                new CustomEvent("profile-updated", { detail: { username: event.name } }),
+              );
+            }
             if (event.kind === "chat" && event.message.author === meRef.current.name) {
               clearDelivery(event.message.id);
             }
@@ -203,7 +213,7 @@ export function useRoomChannel(
 
 
 
-  const role = myRole(state, me.name);
+  const role = myRole(state, state.me);
 
   return useMemo(
     () => ({
@@ -211,7 +221,7 @@ export function useRoomChannel(
       role,
       canControl: canControlBrowser(role),
       canGrant: canGrantControl(role),
-      typing: typingNames(state, me.name),
+      typing: typingNames(state, state.me),
       sendChat,
       retryChat,
       sendCursor,
@@ -220,6 +230,6 @@ export function useRoomChannel(
       clearNotice,
       grantRole,
     }),
-    [state, role, me.name, sendChat, retryChat, sendCursor, notifyTyping, clearNotice, grantRole],
+    [state, role, sendChat, retryChat, sendCursor, notifyTyping, clearNotice, grantRole],
   );
 }

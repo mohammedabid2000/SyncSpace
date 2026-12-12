@@ -14,22 +14,38 @@ interface CachedProfile {
   expiresAt: number;
 }
 
+export interface ProfileChange {
+  userId: string;
+  oldUsername: string;
+  newUsername: string;
+}
+
+export type ProfileChangeHandler = (change: ProfileChange) => void;
+
 /**
  * Makes sure every authenticated caller has a users row carrying the same
- * username and email as auth.users. Run right after token verification (HTTP
- * AuthGuard and WebSocket gateway), so friends, users, rooms and chat can rely
- * on the row existing.
+ * username and email as auth.users (with displayName kept equal to username).
+ * Run right after token verification (HTTP AuthGuard and WebSocket gateway),
+ * so friends, users, rooms and chat can rely on the row existing.
  *
- * It writes only when the row is missing or its username/email changed: a
- * short in-memory cache skips the database entirely for recently seen users,
- * and otherwise one indexed read decides whether a write is needed.
- * displayName and avatar are left alone: the token does not carry them.
+ * It writes only when the row is missing or its username/email/displayName
+ * changed: a short in-memory cache skips the database entirely for recently
+ * seen users, and otherwise one indexed read decides whether a write is needed.
  */
 @Injectable()
 export class UserProfileSyncService {
   private readonly cache = new Map<string, CachedProfile>();
+  private readonly listeners: ProfileChangeHandler[] = [];
 
   constructor(private readonly prisma: PrismaService) {}
+
+  onProfileChanged(handler: ProfileChangeHandler): void {
+    this.listeners.push(handler);
+  }
+
+  invalidate(userId: string): void {
+    this.cache.delete(userId);
+  }
 
   async sync(user: AuthenticatedUser): Promise<void> {
     const now = Date.now();
@@ -45,15 +61,25 @@ export class UserProfileSyncService {
 
     const existing = await this.prisma.user.findUnique({
       where: { id: user.sub },
-      select: { username: true, email: true },
+      select: { username: true, email: true, displayName: true },
     });
 
     if (
       !existing ||
       existing.username !== user.username ||
-      existing.email !== user.email
+      existing.email !== user.email ||
+      existing.displayName !== user.username
     ) {
       await this.write(user);
+      if (existing && existing.username !== user.username) {
+        for (const listener of this.listeners) {
+          listener({
+            userId: user.sub,
+            oldUsername: existing.username,
+            newUsername: user.username,
+          });
+        }
+      }
     }
 
     this.remember(user, now);
@@ -64,8 +90,8 @@ export class UserProfileSyncService {
     try {
       await this.prisma.user.upsert({
         where: { id: user.sub },
-        update: { username: user.username, email: user.email },
-        create: { id: user.sub, username: user.username, email: user.email },
+        update: { username: user.username, email: user.email, displayName: user.username },
+        create: { id: user.sub, username: user.username, email: user.email, displayName: user.username },
       });
     } catch (error) {
       if (

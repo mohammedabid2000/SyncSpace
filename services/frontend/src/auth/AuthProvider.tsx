@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { api, authRequest, endSession, refreshSession, sessionEvents, signInWithPassword } from "../api/client";
-import type { ApiUser } from "../api/client";
+import { api, applyAuthSession, authRequest, endSession, refreshSession, sessionEvents, signInWithPassword } from "../api/client";
+import type { ApiUser, AuthResponse } from "../api/client";
 import type { Account } from "../data/types";
 import { AuthContext } from "./authContext";
 import type { AuthValue } from "./authContext";
@@ -11,7 +11,7 @@ function toAccount(user: ApiUser): Account {
   return {
     id: user.id,
     username: user.username,
-    name: user.displayName || user.username,
+    name: user.username,
     email: user.email,
     photo: user.avatar ?? undefined,
     globalRole: user.globalRole,
@@ -29,11 +29,37 @@ async function loadAccount(user: ApiUser) {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
+  const accountRef = useRef<Account | null>(null);
+  const selfUpdatingRef = useRef(false);
+
+  useEffect(() => {
+    accountRef.current = account;
+  }, [account]);
+
+  const refreshAccount = useCallback(async () => {
+    const current = accountRef.current;
+    if (!current?.id || !readAccessToken()) return null;
+    try {
+      const { user } = await api<{ user: ApiUser }>("/auth/me");
+      const next = await loadAccount(user);
+      if (!readAccessToken()) return null;
+      setAccount(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     const expire = () => setAccount(null);
+    const onProfileUpdated = () => {
+      if (!selfUpdatingRef.current && active) {
+        void refreshAccount();
+      }
+    };
     sessionEvents.addEventListener("expired", expire);
+    sessionEvents.addEventListener("profile-updated", onProfileUpdated);
     refreshSession()
       .then((session) => session ? loadAccount(session.user) : null)
       .then((restored) => { if (active) setAccount(readAccessToken() ? restored : null); })
@@ -42,8 +68,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
       sessionEvents.removeEventListener("expired", expire);
+      sessionEvents.removeEventListener("profile-updated", onProfileUpdated);
     };
-  }, []);
+  }, [refreshAccount]);
 
   const signIn = useCallback<AuthValue["signIn"]>(async ({ username, password }) => {
     const next = await loadAccount(await signInWithPassword(username.trim(), password));
@@ -63,24 +90,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateAccount = useCallback<AuthValue["updateAccount"]>(async ({ name, photo }) => {
     if (!account?.id) return;
-    let user: ApiUser;
-    if (photo !== account.photo && photo?.startsWith("data:image/jpeg;base64,")) {
-      const form = new FormData();
-      form.set("displayName", name);
-      form.set("avatar", await (await fetch(photo)).blob(), "avatar.jpg");
-      user = await api<ApiUser>(`/users/${account.id}/avatar`, { method: "PATCH", body: form });
-    } else {
-      user = await api<ApiUser>(`/users/${account.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ displayName: name, ...(photo !== account.photo ? { avatar: photo } : {}) }),
-      });
+    const nextUsername = name.trim();
+    const currentUsername = account.username ?? account.name;
+    const usernameChanged = nextUsername !== currentUsername;
+    const photoChanged = photo !== account.photo;
+
+    selfUpdatingRef.current = true;
+    try {
+      let user: ApiUser = {
+        id: account.id,
+        username: currentUsername,
+        email: account.email,
+        displayName: currentUsername,
+        avatar: account.photo ?? null,
+        globalRole: account.globalRole,
+      };
+
+      if (usernameChanged) {
+        const session = await authRequest<AuthResponse>("me", { username: nextUsername }, "PATCH");
+        user = applyAuthSession(session);
+      }
+
+      if (photoChanged && photo?.startsWith("data:image/jpeg;base64,")) {
+        if (usernameChanged) {
+          await api<ApiUser>(`/users/${account.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ username: nextUsername, displayName: nextUsername }),
+          });
+        }
+        const form = new FormData();
+        form.set("displayName", nextUsername);
+        form.set("avatar", await (await fetch(photo)).blob(), "avatar.jpg");
+        user = {
+          ...user,
+          ...await api<ApiUser>(`/users/${account.id}/avatar`, { method: "PATCH", body: form }),
+        };
+      } else if (usernameChanged || photoChanged) {
+        user = {
+          ...user,
+          ...await api<ApiUser>(`/users/${account.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              ...(usernameChanged ? { username: nextUsername, displayName: nextUsername } : { displayName: nextUsername }),
+              ...(photoChanged ? { avatar: photo } : {}),
+            }),
+          }),
+        };
+      }
+
+      setAccount(toAccount({ ...user, username: nextUsername, globalRole: account.globalRole }));
+    } finally {
+      selfUpdatingRef.current = false;
     }
-    setAccount(toAccount({ ...user, globalRole: account.globalRole }));
   }, [account]);
 
   const value = useMemo<AuthValue>(
-    () => ({ account, loading, signedIn: account !== null, signIn, signUp, signOut, updateAccount }),
-    [account, loading, signIn, signUp, signOut, updateAccount],
+    () => ({ account, loading, signedIn: account !== null, signIn, signUp, signOut, updateAccount, refreshAccount }),
+    [account, loading, signIn, signUp, signOut, updateAccount, refreshAccount],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

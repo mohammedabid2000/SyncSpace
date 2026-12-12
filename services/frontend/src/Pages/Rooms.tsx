@@ -101,7 +101,7 @@ export default function Rooms() {
                 <Card as="li" key={roomId} className="flex items-center justify-between gap-3 p-4">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{room.name}</p>
-                    <p className="truncate text-sm text-muted-foreground">Invited by {sender.displayName || sender.username}</p>
+                    <p className="truncate text-sm text-muted-foreground">Invited by {sender.username}</p>
                   </div>
                   <Button size="sm" disabled={joining !== null} onClick={() => accept(roomId)}>
                     {joining === roomId ? "Joining…" : "Join"}

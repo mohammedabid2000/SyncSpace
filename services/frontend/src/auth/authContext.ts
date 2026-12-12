@@ -10,6 +10,7 @@ export interface AuthValue {
   signUp: (details: { username: string; email: string; password: string }) => Promise<Account>;
   signOut: () => Promise<void>;
   updateAccount: (changes: Pick<Account, "name" | "photo">) => Promise<void>;
+  refreshAccount?: () => Promise<Account | null>;
 }
 
 export const AuthContext = createContext<AuthValue | null>(null);

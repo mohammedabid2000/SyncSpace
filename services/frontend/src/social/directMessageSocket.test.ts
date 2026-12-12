@@ -122,11 +122,20 @@ describe("useDirectMessageSocket", () => {
     expect(result.current).toBe("open");
     expect(onReady).toHaveBeenCalledTimes(1);
 
-    const event = { kind: "dm", with: bob, message: msg("b2", 20) };
-    act(() => socket.receive(event));
-    act(() => socket.receive({ kind: "something-else" }));
-    expect(onEvent).toHaveBeenCalledTimes(1);
-    expect(onEvent).toHaveBeenCalledWith(event);
+    const onFriendUpdated = vi.fn();
+    window.addEventListener("friend-updated", onFriendUpdated);
+    try {
+      const event = { kind: "dm", with: bob, message: msg("b2", 20) };
+      act(() => socket.receive(event));
+      act(() => socket.receive({ kind: "friend-updated", userId: "u2", oldUsername: "bob", username: "bobby", avatar: null }));
+      act(() => socket.receive({ kind: "profile-updated", username: "me2", avatar: null }));
+      act(() => socket.receive({ kind: "something-else" }));
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(onEvent).toHaveBeenCalledWith(event);
+      expect(onFriendUpdated).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("friend-updated", onFriendUpdated);
+    }
 
     unmount();
     expect(socket.closed).toBe(true);

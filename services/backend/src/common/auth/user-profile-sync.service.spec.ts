@@ -33,12 +33,12 @@ describe('UserProfileSyncService', () => {
 
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: FLEX.sub },
-      select: { username: true, email: true },
+      select: { username: true, email: true, displayName: true },
     });
     expect(prisma.user.upsert).toHaveBeenCalledWith({
       where: { id: FLEX.sub },
-      update: { username: 'flex', email: 'flex@gmail.test' },
-      create: { id: FLEX.sub, username: 'flex', email: 'flex@gmail.test' },
+      update: { username: 'flex', email: 'flex@gmail.test', displayName: 'flex' },
+      create: { id: FLEX.sub, username: 'flex', email: 'flex@gmail.test', displayName: 'flex' },
     });
     const written = JSON.stringify(prisma.user.upsert.mock.calls);
     expect(written).not.toContain('user_3c3c6263');
@@ -46,7 +46,7 @@ describe('UserProfileSyncService', () => {
   });
 
   it('does not write when the stored profile already matches', async () => {
-    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test' });
+    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test', displayName: 'flex' });
 
     await service.sync(FLEX);
 
@@ -57,12 +57,13 @@ describe('UserProfileSyncService', () => {
     prisma.user.findUnique.mockResolvedValue({
       username: 'user_3c3c6263',
       email: '3c3c6263@syncspace.local',
+      displayName: null,
     });
 
     await service.sync(FLEX);
 
     expect(prisma.user.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { username: 'flex', email: 'flex@gmail.test' } }),
+      expect.objectContaining({ update: { username: 'flex', email: 'flex@gmail.test', displayName: 'flex' } }),
     );
   });
 
@@ -75,16 +76,30 @@ describe('UserProfileSyncService', () => {
     expect(prisma.user.upsert).toHaveBeenCalledTimes(1);
   });
 
-  it('checks again when the token carries a changed username', async () => {
+  it('checks again when the token carries a changed username and notifies listeners', async () => {
+    const onChanged = vi.fn();
+    service.onProfileChanged(onChanged);
     await service.sync(FLEX);
-    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test' });
+    prisma.user.findUnique.mockResolvedValue({ username: 'flex', email: 'flex@gmail.test', displayName: 'flex' });
 
     await service.sync({ ...FLEX, username: 'flex2' });
 
     expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
     expect(prisma.user.upsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ update: { username: 'flex2', email: 'flex@gmail.test' } }),
+      expect.objectContaining({ update: { username: 'flex2', email: 'flex@gmail.test', displayName: 'flex2' } }),
     );
+    expect(onChanged).toHaveBeenCalledWith({
+      userId: FLEX.sub,
+      oldUsername: 'flex',
+      newUsername: 'flex2',
+    });
+  });
+
+  it('checks again immediately after invalidate()', async () => {
+    await service.sync(FLEX);
+    service.invalidate(FLEX.sub);
+    await service.sync(FLEX);
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
   });
 
   it('checks the database again once the cache entry expires', async () => {

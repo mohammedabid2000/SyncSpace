@@ -4,6 +4,7 @@ import type { ConnectionStatus, RoomEvent } from "./types";
 
 export interface RoomState {
   me: string;
+  meUserId?: string;
   status: ConnectionStatus;
   participants: Participant[];
   messages: ChatMessage[];
@@ -31,6 +32,7 @@ export function initialRoomState(
 ): RoomState {
   return {
     me: me.name,
+    meUserId: me.userId,
     status: "connecting",
     participants: [me],
     messages: sortMessages(seedMessages),
@@ -174,6 +176,56 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
 
     case "browser":
       return { ...state, browserStarted: event.started };
+
+    case "profile-updated": {
+      const oldNames = new Set(
+        state.participants
+          .filter((person) => person.userId === event.userId)
+          .map((person) => person.name),
+      );
+      const isMe = (state.meUserId !== undefined && event.userId === state.meUserId) || oldNames.has(state.me);
+      if (isMe) oldNames.add(state.me);
+
+      const participants = state.participants.map((person) => {
+        if (person.userId !== event.userId && !(isMe && person.name === state.me)) return person;
+        return {
+          ...person,
+          name: event.name,
+          ...(event.photo !== undefined ? { photo: event.photo ?? undefined } : {}),
+        };
+      });
+
+      const messages = oldNames.size
+        ? state.messages.map((message) =>
+            oldNames.has(message.author) ? { ...message, author: event.name } : message,
+          )
+        : state.messages;
+
+      const cursors = oldNames.size
+        ? state.cursors.map((cursor) =>
+            oldNames.has(cursor.name) ? { ...cursor, name: event.name } : cursor,
+          )
+        : state.cursors;
+
+      let typing = state.typing;
+      if (oldNames.size) {
+        const nextTyping: Record<string, number> = {};
+        for (const [name, at] of Object.entries(state.typing)) {
+          const target = oldNames.has(name) ? event.name : name;
+          nextTyping[target] = Math.max(nextTyping[target] ?? 0, at);
+        }
+        typing = nextTyping;
+      }
+
+      return {
+        ...state,
+        me: isMe ? event.name : state.me,
+        participants,
+        messages,
+        cursors,
+        typing,
+      };
+    }
 
     default:
       return state;

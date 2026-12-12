@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ensureAccessToken } from "../api/client";
+import { ensureAccessToken, sessionEvents } from "../api/client";
 import { closeSocket, onPageLeave } from "../realtime/closeSocket";
 import { mergeMessages } from "./directMessagesApi";
 import type { Conversation, DirectMessage, DmUser } from "./directMessagesApi";
@@ -75,6 +75,10 @@ export function useDirectMessageSocket(
           handlers.current.onReady();
         } else if (data.kind === "dm" || data.kind === "dm-read") {
           handlers.current.onEvent(data as DirectMessageEvent);
+        } else if (data.kind === "profile-updated") {
+          sessionEvents?.dispatchEvent(new CustomEvent("profile-updated", { detail: data }));
+        } else if (data.kind === "friend-updated") {
+          window.dispatchEvent(new CustomEvent("friend-updated", { detail: data }));
         }
       };
       ws.onclose = () => {

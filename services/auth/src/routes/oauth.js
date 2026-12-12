@@ -129,7 +129,7 @@ async function findOrCreateGoogleUser(db, config, profile) {
   }
 
   const username = await pickUniqueUsername(db, profile.email);
-  const displayName = (profile.displayName || username).slice(0, 100);
+  const displayName = username;
   const globalRole =
     config.adminBootstrapEmail && profile.email === config.adminBootstrapEmail
       ? 'ADMIN'

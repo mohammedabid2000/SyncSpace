@@ -491,6 +491,21 @@ export class RoomsService {
       throw new ForbiddenException('Cannot kick the room owner');
     }
 
+    if (target.role === RoomRole.MODERATOR) {
+      const requester = await this.prisma.roomMember.findUnique({
+        where: {
+          roomId_userId: {
+            roomId,
+            userId: requesterId,
+          },
+        },
+        select: { role: true },
+      });
+      if (requester?.role === RoomRole.MODERATOR) {
+        throw new ForbiddenException('Moderators cannot kick other moderators');
+      }
+    }
+
     if (this.neko) {
       const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
       if (session) await this.neko.disconnect(session.sessionId, target.user.username);
@@ -519,7 +534,7 @@ export class RoomsService {
 
     return messages.reverse().map((m) => ({
       id: m.id,
-      author: m.sender.displayName || m.sender.username,
+      author: m.sender.username,
       text: m.content,
       sentAt: m.createdAt.getTime(),
       status: 'sent' as const,
