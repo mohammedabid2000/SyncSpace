@@ -23,7 +23,7 @@ function toPublicUser(row) {
     id: row.id,
     username: row.username,
     email: row.email,
-    displayName: row.username,
+    displayName: row.display_name,
     globalRole: row.global_role,
     createdAt: row.created_at,
   };
@@ -103,7 +103,7 @@ export async function rbacRoutes(fastify) {
     async (request, reply) => {
       const { userId } = request.params;
       const newUsername = request.body.username?.trim() ?? null;
-      const newDisplayName = newUsername ?? (request.body.displayName?.trim() || null);
+      const newDisplayName = request.body.displayName?.trim() || null;
       const newRole = request.body.globalRole ?? null;
 
       if (userId === request.user.sub && newRole === 'USER') {

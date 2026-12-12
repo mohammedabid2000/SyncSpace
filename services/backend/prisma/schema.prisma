@@ -154,3 +154,13 @@ model DirectMessage {
   @@index([recipientId, readAt])
   @@map("direct_messages")
 }
+
+// IDs of accounts an admin deleted. The auth service checks only the token's
+// signature, so a deleted user's access token stays valid until it expires;
+// this list stops the profile sync from creating that user again meanwhile.
+model DeletedUser {
+  id        String   @id
+  deletedAt DateTime @default(now()) @map("deleted_at")
+
+  @@map("deleted_users")
+}

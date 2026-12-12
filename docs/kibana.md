@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `syncspace-nginx-access-YYYY.MM.dd` | One line per HTTPS request: time, request ID, client address, method, path (no query string), status, bytes sent, response time, user agent. | Nginx writes `access.json` → Filebeat → Logstash (`gateway` pipeline). |
 | `syncspace-waf-audit-YYYY.MM.dd` | One record per request that ModSecurity blocked or that failed (any 4xx except 404, any 5xx): client, request line, status, matched CRS rules. No headers, no bodies. | ModSecurity writes `modsec_audit.json` → Filebeat → Logstash (`gateway` pipeline). |
-| `syncspace-app-YYYY.MM.dd` | What the services write to stdout/stderr: auth, backend, backend-migrate, orchestrator, frontend, postgres, vault, vault-init, vault-unseal. | Docker's `gelf` logging driver → Logstash on UDP 12201 (`app` pipeline). |
+| `syncspace-app-YYYY.MM.dd` | What the services write to stdout/stderr: auth, backend, backend-migrate, orchestrator, frontend, postgres, vault, vault-init. | Docker's `gelf` logging driver → Logstash on UDP 12201 (`app` pipeline). |
 
 ```text
 nginx ── access.json, modsec_audit.json ──► filebeat ──:5044──► logstash [gateway] ──┐

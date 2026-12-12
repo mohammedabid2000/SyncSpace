@@ -73,6 +73,9 @@ export class UsersController {
     @Body() updateUserDto: UpdateUserDto,
   ) {
     assertSelfOrAdmin(user, id);
+    if (!isAdmin(user) && (updateUserDto.username !== undefined || updateUserDto.email !== undefined)) {
+      throw new ForbiddenException('Only an admin can change a username or email');
+    }
     return this.usersService.updateUser(id, updateUserDto);
   }
 
@@ -100,7 +103,7 @@ export class UsersController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    assertSelfOrAdmin(user, id);
+    assertAdmin(user);
     return this.usersService.removeUserById(id);
   }
 }

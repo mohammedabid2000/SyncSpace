@@ -11,8 +11,8 @@ export type RoomEvent =
   | { kind: "cursor"; name: string; x: number; y: number }
   | { kind: "presence"; participants: Participant[] }
   | { kind: "join"; participant: Participant }
-  | { kind: "leave"; name: string }
-  | { kind: "role"; name: string; role: RoomRole }
+  | { kind: "leave"; name: string; userId?: string }
+  | { kind: "role"; name: string; role: RoomRole; userId?: string }
   | { kind: "typing"; name: string }
   | { kind: "browser"; started: boolean };
 

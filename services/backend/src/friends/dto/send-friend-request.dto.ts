@@ -1,12 +1,14 @@
-import { IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsOptional, IsString, IsUUID, Matches } from 'class-validator';
+import { Trim, USERNAME_PATTERN } from '../../common/validation.js';
 
 export class SendFriendRequestDto {
   @IsUUID('all', { message: 'targetUserId must be a valid UUID' })
   @IsOptional()
   targetUserId?: string;
 
+  @Trim()
   @IsString()
-  @MinLength(3, { message: 'targetUsername must be at least 3 characters long' })
+  @Matches(USERNAME_PATTERN, { message: 'targetUsername must be a valid username' })
   @IsOptional()
   targetUsername?: string;
 }

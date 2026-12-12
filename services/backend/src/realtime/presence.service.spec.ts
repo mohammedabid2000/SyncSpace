@@ -120,4 +120,49 @@ describe('PresenceService', () => {
     expect(ws1.send).toHaveBeenCalledWith(expected);
     expect(ws2.send).toHaveBeenCalledWith(expected);
   });
+
+  it('changes the role of the right person when two share a display name', () => {
+    service.addParticipant('room-1', createMockSocket(), { ...participant2, userId: 'u2' });
+    service.addParticipant('room-1', createMockSocket(), { ...participant2, userId: 'u3' });
+
+    service.updateRole('room-1', 'Bob', 'controller', 'u3');
+
+    const roles = Object.fromEntries(service.getParticipants('room-1').map((p) => [p.userId, p.role]));
+    expect(roles).toEqual({ u2: 'spectator', u3: 'controller' });
+  });
+
+  it('closes every room and app-wide socket of a deleted user, and no one else\'s', () => {
+    const socket = () => ({ ...createMockSocket(), close: vi.fn() }) as unknown as WebSocket;
+    const roomTab = socket();
+    const appTab = socket();
+    const someoneElse = socket();
+    service.addParticipant('room-1', roomTab, { ...participant2, userId: 'u2' });
+    service.addParticipant('room-1', someoneElse, { ...participant1, userId: 'u1' });
+    service.markUserConnected('u2', appTab);
+
+    service.disconnectUser('u2');
+
+    expect(roomTab.close).toHaveBeenCalledWith(4001, 'Account removed');
+    expect(appTab.close).toHaveBeenCalledWith(4001, 'Account removed');
+    expect(someoneElse.close).not.toHaveBeenCalled();
+  });
+
+  it('shows the display name from another instance, not the username', () => {
+    let onUserEvent: ((userId: string, event: Record<string, unknown>) => void) | undefined;
+    const bus = {
+      enabled: true,
+      onRemoteEvent: vi.fn(),
+      onRemoteUserEvent: vi.fn((handler) => { onUserEvent = handler; }),
+      publish: vi.fn(),
+      recordViewers: vi.fn().mockResolvedValue(undefined),
+      removeViewer: vi.fn().mockResolvedValue(undefined),
+    };
+    const distributed = new PresenceService(bus as never);
+    distributed.addParticipant('room-1', createMockSocket(), { ...participant2, userId: 'u2' });
+
+    onUserEvent?.('u2', { kind: 'profile-updated', username: 'bob', displayName: 'Bobby B', avatar: null });
+
+    expect(distributed.getParticipants('room-1')[0].name).toBe('Bobby B');
+    distributed.onModuleDestroy();
+  });
 });

@@ -89,6 +89,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.presence.broadcast(removed.roomId, {
         kind: 'leave',
         name: removed.participant.name,
+        userId: removed.participant.userId,
       });
     }
   }
@@ -118,7 +119,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return {
       roomId,
       user,
-      name: dbUser?.username || user.username,
+      name: dbUser?.displayName?.trim() || dbUser?.username || user.username,
       photo: dbUser?.avatar ?? undefined,
       initialRole: membership?.role === DbRoomRole.OWNER ? 'host' : 'spectator',
     };
@@ -136,6 +137,9 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const { roomId } = session;
 
     if (event.kind === 'join') {
+      // The socket may have closed while authenticate() was still running; adding
+      // it now would leave a participant behind that never sends "leave".
+      if (client.readyState !== WebSocket.OPEN) return;
       const participant: Participant = {
         userId: session.user.sub,
         name: session.name,
@@ -161,7 +165,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     switch (event.kind) {
       case 'leave': {
         this.presence.removeParticipant(client);
-        this.presence.broadcast(roomId, { kind: 'leave', name: me.name }, client);
+        this.presence.broadcast(roomId, { kind: 'leave', name: me.name, userId: me.userId }, client);
         break;
       }
 
@@ -187,10 +191,17 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       case 'role': {
         if (me.role !== 'host') return;
         if (event.role !== 'controller' && event.role !== 'spectator') return;
-        if (event.name === me.name) return;
-        const updated = this.presence.updateRole(roomId, event.name, event.role);
+        const targetId = typeof event.userId === 'string' ? event.userId : undefined;
+        if (targetId ? targetId === me.userId : event.name === me.name) return;
+        const updated = this.presence.updateRole(roomId, event.name, event.role, targetId);
         if (updated || this.presence.isDistributed) {
-          this.presence.broadcast(roomId, { kind: 'role', name: event.name, role: event.role });
+          const userId = targetId ?? updated?.userId;
+          this.presence.broadcast(roomId, {
+            kind: 'role',
+            name: updated?.name ?? event.name,
+            role: event.role,
+            ...(userId ? { userId } : {}),
+          });
         }
         break;
       }
@@ -224,6 +235,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (existing.senderId !== user.sub || existing.roomId !== roomId) return null;
         return {
           id: existing.id,
+          authorId: user.sub,
           author: authorName,
           text: existing.content,
           sentAt: existing.createdAt.getTime(),
@@ -242,6 +254,7 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       return {
         id: created.id,
+        authorId: user.sub,
         author: authorName,
         text: created.content,
         sentAt: created.createdAt.getTime(),

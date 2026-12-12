@@ -109,16 +109,18 @@ export class UsersService implements OnModuleInit {
 
   async updateUser(id: string, data: UpdateUserDto) {
     const existing = await this.findUserById(id);
-    const updateData: UpdateUserDto = {
-      ...data,
-      ...(data.username !== undefined ? { displayName: data.username } : {}),
-    };
 
     let updated: Awaited<ReturnType<typeof this.prisma.user.update>>;
     try {
       updated = await this.prisma.user.update({
         where: { id },
-        data: updateData,
+        data: {
+          username: data.username,
+          email: data.email,
+          displayName: data.displayName,
+          // An empty string removes the avatar.
+          avatar: data.avatar === '' ? null : data.avatar,
+        },
       });
     } catch (error) {
       if (
@@ -142,6 +144,7 @@ export class UsersService implements OnModuleInit {
         existing.username,
         updated.username,
         updated.avatar,
+        updated.displayName,
       );
     }
 
@@ -153,29 +156,35 @@ export class UsersService implements OnModuleInit {
     oldUsername: string,
     newUsername: string,
     avatar?: string | null,
+    displayName?: string | null,
   ): Promise<void> {
     let resolvedAvatar = avatar;
-    if (resolvedAvatar === undefined) {
+    let resolvedDisplayName = displayName;
+    if (resolvedAvatar === undefined || resolvedDisplayName === undefined) {
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
-        select: { avatar: true },
+        select: { avatar: true, displayName: true },
       });
-      resolvedAvatar = user?.avatar ?? null;
+      if (resolvedAvatar === undefined) resolvedAvatar = user?.avatar ?? null;
+      if (resolvedDisplayName === undefined) resolvedDisplayName = user?.displayName ?? null;
     }
+
+    const shownName = resolvedDisplayName?.trim() || newUsername;
 
     this.dmGateway?.notify(userId, {
       kind: 'profile-updated',
       username: newUsername,
+      displayName: resolvedDisplayName ?? null,
       avatar: resolvedAvatar ?? null,
     });
 
     this.presence?.updateParticipantProfile(
       userId,
-      newUsername,
+      shownName,
       resolvedAvatar,
     );
 
-    if (oldUsername !== newUsername && this.dmGateway) {
+    if (this.dmGateway) {
       const friendships = await this.prisma.friendship.findMany({
         where: {
           status: FriendshipStatus.ACCEPTED,
@@ -193,6 +202,7 @@ export class UsersService implements OnModuleInit {
           userId,
           oldUsername,
           username: newUsername,
+          displayName: resolvedDisplayName ?? null,
           avatar: resolvedAvatar ?? null,
         });
       }
@@ -201,8 +211,12 @@ export class UsersService implements OnModuleInit {
 
   async removeUserById(id: string) {
     await this.findUserById(id);
-    return this.prisma.user.delete({
-      where: { id },
-    });
+    const [removed] = await this.prisma.$transaction([
+      this.prisma.user.delete({ where: { id } }),
+      this.prisma.deletedUser.upsert({ where: { id }, update: {}, create: { id } }),
+    ]);
+    this.profiles?.invalidate(id);
+    this.presence?.disconnectUser(id);
+    return removed;
   }
 }

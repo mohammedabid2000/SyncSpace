@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
@@ -18,6 +19,8 @@ import { OrchestratorClient } from './orchestrator.client.js';
 
 @Injectable()
 export class RoomsService {
+  private readonly logger = new Logger(RoomsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly orchestratorClient: OrchestratorClient,
@@ -435,6 +438,12 @@ export class RoomsService {
       throw new NotFoundException('Target member not found in this room');
     }
 
+    if (target.role === RoomRole.OWNER && newRole !== RoomRole.OWNER) {
+      throw new BadRequestException(
+        'The room needs an owner: transfer ownership to another member first',
+      );
+    }
+
     if (newRole === RoomRole.OWNER) {
       return this.prisma.$transaction(async (tx) => {
         await tx.roomMember.update({
@@ -498,12 +507,22 @@ export class RoomsService {
       }
     }
 
-    if (this.neko) {
-      const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
-      if (session) await this.neko.disconnect(session.sessionId, target.user.username);
-    }
+    // Remove the member first: a virtual browser that is still starting or
+    // unreachable must not keep someone in the room. Their browser session is
+    // revoked afterwards, as far as Neko can be reached.
     const removed = await this.prisma.roomMember.delete({ where: { id: target.id } });
     this.presence?.broadcast(roomId, { kind: 'member-kicked', userId: targetUserId });
+
+    if (this.neko) {
+      try {
+        const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
+        if (session) await this.neko.disconnect(session.sessionId, target.user.username);
+      } catch (error) {
+        this.logger.warn(
+          `Removed ${targetUserId} from room ${roomId}, but could not end their browser session: ${String(error)}`,
+        );
+      }
+    }
     return removed;
   }
 
@@ -524,7 +543,8 @@ export class RoomsService {
 
     return messages.reverse().map((m) => ({
       id: m.id,
-      author: m.sender.username,
+      authorId: m.senderId,
+      author: m.sender.displayName?.trim() || m.sender.username,
       text: m.content,
       sentAt: m.createdAt.getTime(),
       status: 'sent' as const,

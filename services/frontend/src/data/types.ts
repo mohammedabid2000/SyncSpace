@@ -1,6 +1,7 @@
 
 export interface Person {
   name: string;
+  username?: string;
   photo?: string;
   online: boolean;
 }
@@ -50,8 +51,13 @@ export interface Room {
 
 export type DeliveryStatus = "pending" | "sent" | "failed";
 
+/** Longest room chat message the backend accepts (MAX_CHAT_LENGTH in room.gateway.ts). */
+export const ROOM_CHAT_MAX_LENGTH = 2000;
+
 export interface ChatMessage {
   id: string;
+  /** Sender's user ID: display names are not unique. */
+  authorId?: string;
   author: string;
   text: string;
   sentAt: number;

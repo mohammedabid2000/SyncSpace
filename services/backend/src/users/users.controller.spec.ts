@@ -93,12 +93,33 @@ describe('UsersController', () => {
     expect(result).toEqual(updated);
   });
 
-  it('delegates removeOne to UsersService', async () => {
+  it('lets an admin delete a user', async () => {
     mockService.removeUserById.mockResolvedValue(sampleUser);
 
-    const result = await controller.removeOne(self, sampleUser.id);
+    const result = await controller.removeOne(admin, sampleUser.id);
     expect(mockService.removeUserById).toHaveBeenCalledWith(sampleUser.id);
     expect(result).toEqual(sampleUser);
+  });
+
+  it('forbids users from deleting their own profile (accounts are deleted by an admin)', async () => {
+    await expect(controller.removeOne(self, sampleUser.id)).rejects.toThrow(ForbiddenException);
+    expect(mockService.removeUserById).not.toHaveBeenCalled();
+  });
+
+  it('forbids users from changing their own username or email', async () => {
+    await expect(
+      controller.update(self, sampleUser.id, { username: 'renamed' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      controller.update(self, sampleUser.id, { email: 'new@example.com' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(mockService.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin change a username', async () => {
+    mockService.updateUser.mockResolvedValue(sampleUser);
+    await controller.update(admin, sampleUser.id, { username: 'renamed' });
+    expect(mockService.updateUser).toHaveBeenCalledWith(sampleUser.id, { username: 'renamed' });
   });
 
   it('forbids non-admins from creating users', async () => {

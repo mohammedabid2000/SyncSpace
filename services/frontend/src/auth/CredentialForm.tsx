@@ -13,8 +13,14 @@ export interface CredentialField {
   type: string;
   autoComplete: string;
   hint?: string;
+  maxLength?: number;
   validate: (value: string) => string;
 }
+
+// The auth service sends Google sign-in errors back as /signin?oauth_error=<code>.
+const OAUTH_ERRORS: Record<string, string> = {
+  cancelled: "Google sign-in was cancelled. Try again, or sign in with your email.",
+};
 
 interface CredentialFormProps {
   fields: CredentialField[];
@@ -37,7 +43,10 @@ export default function CredentialForm({
 
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState("");
+  const oauthError = params.get("oauth_error");
+  const [formError, setFormError] = useState(() =>
+    oauthError ? OAUTH_ERRORS[oauthError] ?? "Google sign-in failed. Try again." : "",
+  );
   const [busy, setBusy] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -74,7 +83,7 @@ export default function CredentialForm({
     <div className="mt-8 w-full max-w-sm">
       <GoogleAuthOption label={googleLabel} dividerText={dividerText} />
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-        {fields.map(({ id, label, type, autoComplete, hint }) => {
+        {fields.map(({ id, label, type, autoComplete, hint, maxLength }) => {
           const Field = type === "password" ? PasswordField : TextField;
           return (
             <Field
@@ -84,6 +93,7 @@ export default function CredentialForm({
               type={type}
               autoComplete={autoComplete}
               hint={hint}
+              maxLength={maxLength}
               value={values[id] ?? ""}
               onChange={(value: string) => setValues((previous) => ({ ...previous, [id]: value }))}
               error={errors[id]}
