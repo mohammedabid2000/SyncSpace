@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, DirectMessage, DmUser } from "./directMessagesApi";
 
-vi.mock("../api/client", () => ({ ensureAccessToken: vi.fn(async () => "tok-1") }));
+vi.mock("../api/client", () => ({
+  ensureAccessToken: vi.fn(async () => "tok-1"),
+  sessionEvents: new EventTarget(),
+}));
+
+import { sessionEvents } from "../api/client";
 
 import {
   applyEventToConversations,
@@ -123,7 +128,9 @@ describe("useDirectMessageSocket", () => {
     expect(onReady).toHaveBeenCalledTimes(1);
 
     const onFriendUpdated = vi.fn();
+    const onProfileUpdated = vi.fn();
     window.addEventListener("friend-updated", onFriendUpdated);
+    sessionEvents.addEventListener("profile-updated", onProfileUpdated);
     try {
       const event = { kind: "dm", with: bob, message: msg("b2", 20) };
       act(() => socket.receive(event));
@@ -133,8 +140,10 @@ describe("useDirectMessageSocket", () => {
       expect(onEvent).toHaveBeenCalledTimes(1);
       expect(onEvent).toHaveBeenCalledWith(event);
       expect(onFriendUpdated).toHaveBeenCalledTimes(1);
+      expect(onProfileUpdated).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener("friend-updated", onFriendUpdated);
+      sessionEvents.removeEventListener("profile-updated", onProfileUpdated);
     }
 
     unmount();
