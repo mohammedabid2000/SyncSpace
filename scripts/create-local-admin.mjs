@@ -18,7 +18,7 @@ try {
      SET password_hash = EXCLUDED.password_hash, global_role = 'ADMIN', updated_at = NOW()
      WHERE auth.users.email = EXCLUDED.email
      RETURNING username`,
-    [username, email, await hashPassword(password), 'Admin'],
+    [username, email, await hashPassword(password), username],
   );
   if (account.rowCount === 0) {
     throw new Error('Username admin already belongs to another account.');

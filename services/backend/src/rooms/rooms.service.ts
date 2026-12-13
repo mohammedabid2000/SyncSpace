@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
@@ -18,6 +19,8 @@ import { OrchestratorClient } from './orchestrator.client.js';
 
 @Injectable()
 export class RoomsService {
+  private readonly logger = new Logger(RoomsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly orchestratorClient: OrchestratorClient,
@@ -152,7 +155,7 @@ export class RoomsService {
   async getNekoConnection(roomId: string, userId: string) {
     const member = await this.prisma.roomMember.findUnique({
       where: { roomId_userId: { roomId, userId } },
-      select: { role: true },
+      select: { role: true, user: { select: { username: true } } },
     });
     if (!member) {
       throw new ForbiddenException('Join the room before connecting to Neko');
@@ -174,11 +177,8 @@ export class RoomsService {
     const password = isOwner ? session.ownerPassword : session.viewerPassword;
     let token: string | null | undefined;
     try {
-      token = await this.neko?.login(session.sessionId, userId, password);
+      token = await this.neko?.login(session.sessionId, member.user.username, password);
     } catch (error) {
-      // The container exists but Neko does not answer yet: expected while the
-      // browser boots, so this is a normal answer the client waits on. A 503
-      // here would show up as an error in the browser console on every retry.
       if (error instanceof ServiceUnavailableException) return { status: 'starting' as const };
       throw error;
     }
@@ -192,12 +192,15 @@ export class RoomsService {
   async giveBrowserControl(roomId: string, ownerId: string, targetId: string, onlyIfVacant: boolean) {
     const [owner, target, session] = await Promise.all([
       this.prisma.roomMember.findUnique({ where: { roomId_userId: { roomId, userId: ownerId } } }),
-      this.prisma.roomMember.findUnique({ where: { roomId_userId: { roomId, userId: targetId } } }),
+      this.prisma.roomMember.findUnique({
+        where: { roomId_userId: { roomId, userId: targetId } },
+        include: { user: { select: { username: true } } },
+      }),
       this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } }),
     ]);
     if (owner?.role !== RoomRole.OWNER) throw new ForbiddenException('Only the host can assign browser control.');
     if (!target || !session || !this.neko) throw new NotFoundException('Room member or browser session not found.');
-    if (await this.neko.give(session.sessionId, targetId, onlyIfVacant)) {
+    if (await this.neko.give(session.sessionId, target.user.username, onlyIfVacant)) {
       this.presence?.broadcast(roomId, { kind: 'browser-controller', userId: targetId });
     }
   }
@@ -435,10 +438,14 @@ export class RoomsService {
       throw new NotFoundException('Target member not found in this room');
     }
 
-    // Ownership transfer
+    if (target.role === RoomRole.OWNER && newRole !== RoomRole.OWNER) {
+      throw new BadRequestException(
+        'The room needs an owner: transfer ownership to another member first',
+      );
+    }
+
     if (newRole === RoomRole.OWNER) {
       return this.prisma.$transaction(async (tx) => {
-        // Demote previous owner to MODERATOR
         await tx.roomMember.update({
           where: {
             roomId_userId: {
@@ -449,7 +456,6 @@ export class RoomsService {
           data: { role: RoomRole.MODERATOR },
         });
 
-        // Promote target to OWNER
         return tx.roomMember.update({
           where: { id: target.id },
           data: { role: RoomRole.OWNER },
@@ -475,6 +481,7 @@ export class RoomsService {
           userId: targetUserId,
         },
       },
+      include: { user: { select: { username: true } } },
     });
 
     if (!target) {
@@ -485,12 +492,37 @@ export class RoomsService {
       throw new ForbiddenException('Cannot kick the room owner');
     }
 
-    if (this.neko) {
-      const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
-      if (session) await this.neko.disconnect(session.sessionId, targetUserId);
+    if (target.role === RoomRole.MODERATOR) {
+      const requester = await this.prisma.roomMember.findUnique({
+        where: {
+          roomId_userId: {
+            roomId,
+            userId: requesterId,
+          },
+        },
+        select: { role: true },
+      });
+      if (requester?.role === RoomRole.MODERATOR) {
+        throw new ForbiddenException('Moderators cannot kick other moderators');
+      }
     }
+
+    // Remove the member first: a virtual browser that is still starting or
+    // unreachable must not keep someone in the room. Their browser session is
+    // revoked afterwards, as far as Neko can be reached.
     const removed = await this.prisma.roomMember.delete({ where: { id: target.id } });
     this.presence?.broadcast(roomId, { kind: 'member-kicked', userId: targetUserId });
+
+    if (this.neko) {
+      try {
+        const session = await this.prisma.roomNekoSession.findUnique({ where: { roomId }, select: { sessionId: true } });
+        if (session) await this.neko.disconnect(session.sessionId, target.user.username);
+      } catch (error) {
+        this.logger.warn(
+          `Removed ${targetUserId} from room ${roomId}, but could not end their browser session: ${String(error)}`,
+        );
+      }
+    }
     return removed;
   }
 
@@ -505,15 +537,14 @@ export class RoomsService {
           },
         },
       },
-      // Newest first so `take` keeps the latest messages, then flip them back
-      // to chronological order for the chat UI.
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
 
     return messages.reverse().map((m) => ({
       id: m.id,
-      author: m.sender.displayName || m.sender.username,
+      authorId: m.senderId,
+      author: m.sender.displayName?.trim() || m.sender.username,
       text: m.content,
       sentAt: m.createdAt.getTime(),
       status: 'sent' as const,

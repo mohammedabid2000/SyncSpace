@@ -8,7 +8,9 @@ import type { IncomingMessage } from 'http';
 
 const ALICE = { sub: 'user-alice', username: 'alice', email: 'a@x', globalRole: 'USER' };
 const BOB = { sub: 'user-bob', username: 'bob', email: 'b@x', globalRole: 'USER' };
-const TOKENS: Record<string, typeof ALICE> = { 'tok-alice': ALICE, 'tok-bob': BOB };
+// Carol chose the display name "Bob": display names are not unique.
+const CAROL = { sub: 'user-carol', username: 'carol', email: 'c@x', globalRole: 'USER' };
+const TOKENS: Record<string, typeof ALICE> = { 'tok-alice': ALICE, 'tok-bob': BOB, 'tok-carol': CAROL };
 
 const flush = () => new Promise((r) => setTimeout(r, 10));
 
@@ -29,7 +31,6 @@ describe('RoomGateway', () => {
     globalThis.fetch = vi.fn(async (_url: string, init: RequestInit) => {
       const token = String((init.headers as Record<string, string>).Authorization).slice(7);
       const user = TOKENS[token];
-      // Same shape as the auth service's /internal/verify response.
       const body = user && { valid: true, userId: user.sub, ...user };
       return { ok: Boolean(user), json: async () => body } as Response;
     }) as unknown as typeof fetch;
@@ -39,14 +40,13 @@ describe('RoomGateway', () => {
       user: {
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
           id: where.id,
-          username: where.id === ALICE.sub ? 'alice' : 'bob',
+          username: where.id === ALICE.sub ? 'alice' : where.id === CAROL.sub ? 'carol' : 'bob',
           displayName: where.id === ALICE.sub ? 'Alice' : 'Bob',
           avatar: null,
         })),
         create: vi.fn(),
       },
       room: {
-        // room-101 is public and owned by Alice; room-secret is private, Alice only.
         findUnique: vi.fn(async ({ where, include }: any) => {
           const userId = include.members.where.userId;
           if (where.id === 'room-101') {
@@ -164,7 +164,6 @@ describe('RoomGateway', () => {
     const bob = connect('/rooms/room-101?token=tok-bob');
 
     await alice.emitMessage({ kind: 'join', participant: { name: 'Alice', online: true, role: 'host' } });
-    // Bob claims to be the host under another name.
     await bob.emitMessage({ kind: 'join', participant: { name: 'Mallory', online: true, role: 'host' } });
 
     const presenceForBob = sentEvents(bob).find((e) => e.kind === 'presence');
@@ -198,7 +197,14 @@ describe('RoomGateway', () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
     expect(sentEvents(bob)).toContainEqual({
       kind: 'chat',
-      message: { id: 'msg-1', author: 'Bob', text: 'Hello room!', sentAt: 1000, status: 'sent' },
+      message: {
+        id: 'msg-1',
+        authorId: 'user-bob',
+        author: 'Bob',
+        text: 'Hello room!',
+        sentAt: 1000,
+        status: 'sent',
+      },
     });
   });
 
@@ -226,15 +232,12 @@ describe('RoomGateway', () => {
     await alice.emitMessage({ kind: 'join', participant: {} });
     await bob.emitMessage({ kind: 'join', participant: {} });
 
-    // Bob tries to promote himself.
     await bob.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
     expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('spectator');
 
-    // Alice (host) grants control.
     await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'controller' });
     expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
 
-    // Nobody can be made host over the socket.
     await alice.emitMessage({ kind: 'role', name: 'Bob', role: 'host' });
     expect(presence.getParticipants('room-101').find((p) => p.name === 'Bob')?.role).toBe('controller');
   });
@@ -267,6 +270,48 @@ describe('RoomGateway', () => {
     await bob.emitMessage({ kind: 'join', participant: {} });
 
     gateway.handleDisconnect(alice);
-    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'Alice' });
+    expect(sentEvents(bob)).toContainEqual({ kind: 'leave', name: 'Alice', userId: ALICE.sub });
+  });
+
+  it('does not add a socket that closed while its token was being checked', async () => {
+    const ws = connect('/rooms/room-101?token=tok-bob');
+    (ws as unknown as { readyState: number }).readyState = WebSocket.CLOSED;
+    gateway.handleDisconnect(ws);
+
+    await ws.emitMessage({ kind: 'join', participant: {} });
+
+    expect(presence.getParticipants('room-101')).toEqual([]);
+  });
+
+  it('changes the role of the right person when two share a display name', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    const bob = connect('/rooms/room-101?token=tok-bob');
+    const carol = connect('/rooms/room-101?token=tok-carol');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+    await bob.emitMessage({ kind: 'join', participant: {} });
+    await carol.emitMessage({ kind: 'join', participant: {} });
+
+    await alice.emitMessage({ kind: 'role', name: 'Bob', userId: CAROL.sub, role: 'controller' });
+
+    const roles = Object.fromEntries(
+      presence.getParticipants('room-101').map((p) => [p.userId, p.role]),
+    );
+    expect(roles[CAROL.sub]).toBe('controller');
+    expect(roles[BOB.sub]).toBe('spectator');
+    expect(sentEvents(bob)).toContainEqual({
+      kind: 'role',
+      name: 'Bob',
+      role: 'controller',
+      userId: CAROL.sub,
+    });
+  });
+
+  it('does not let the host change their own role by user ID', async () => {
+    const alice = connect('/rooms/room-101?token=tok-alice');
+    await alice.emitMessage({ kind: 'join', participant: {} });
+
+    await alice.emitMessage({ kind: 'role', name: 'Someone', userId: ALICE.sub, role: 'spectator' });
+
+    expect(presence.getParticipants('room-101')[0].role).toBe('host');
   });
 });

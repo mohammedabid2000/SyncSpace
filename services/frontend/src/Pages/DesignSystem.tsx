@@ -13,6 +13,7 @@ import Menu from "../components/Menu";
 import Toast from "../components/Toast";
 import { Tabs, TabPanel } from "../components/Tabs";
 import { TextField, PasswordField } from "../components/TextField";
+import { Skeleton, RoomCardSkeleton } from "../components/Skeleton";
 import linaPhoto from "../assets/avatars/lina.svg";
 
 const COLORS = [
@@ -187,6 +188,15 @@ function DesignSystem() {
 
         <Block title="Cards">
           <p className="text-secondary">Cards group related content: white background, warm hairline, a very soft shadow.</p>
+        </Block>
+
+        <Block title="Skeletons">
+          <div className="space-y-4">
+            <Skeleton className="h-4 w-48" />
+            <div className="max-w-xs">
+              <RoomCardSkeleton />
+            </div>
+          </div>
         </Block>
       </main>
 

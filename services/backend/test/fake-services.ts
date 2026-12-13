@@ -1,7 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http';
 import type { AddressInfo } from 'net';
 
-/** A caller the fake auth service will vouch for. */
 export interface E2EUser {
   sub: string;
   username: string;
@@ -20,18 +19,10 @@ export function e2eUser(
 
 const ORCHESTRATOR_TOKEN = 'e2e-orchestrator-token';
 
-/**
- * Stand-ins for the auth service and the orchestrator, served over real HTTP so
- * the backend runs its normal token verification (POST /internal/verify) and
- * session calls. Tokens are opaque strings issued by tokenFor(); anything else
- * is rejected exactly as the real auth service would reject it.
- */
 export class FakeServices {
   private server: Server | null = null;
   private readonly tokens = new Map<string, E2EUser>();
   private tokenCounter = 0;
-  // Session ids are unique in room_neko_sessions; start at a random offset so
-  // reruns against the same database do not collide.
   private nextSessionId = 1_000_000 + Math.floor(Math.random() * 1_000_000_000);
   private readonly savedEnv: Record<string, string | undefined> = {};
 
@@ -58,14 +49,12 @@ export class FakeServices {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  /** An access token the fake auth service resolves to `user`. */
   tokenFor(user: E2EUser): string {
     const token = `e2e-token-${++this.tokenCounter}-${user.sub}`;
     this.tokens.set(token, user);
     return token;
   }
 
-  /** Headers carrying a valid bearer token for `user`. */
   authHeader(user: E2EUser): { Authorization: string } {
     return { Authorization: `Bearer ${this.tokenFor(user)}` };
   }
@@ -76,9 +65,7 @@ export class FakeServices {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    // Drain the body; neither fake endpoint needs it.
     for await (const _chunk of req) {
-      // discard
     }
     const send = (status: number, body?: unknown) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });

@@ -19,14 +19,11 @@ import type { AuthenticatedUser } from '../common/types/authenticated-user.type.
 const MAX_CHAT_LENGTH = 2000;
 const MAX_MESSAGE_ID_LENGTH = 64;
 
-/** Who a socket belongs to, established from a verified token on connect. */
 interface SocketSession {
   roomId: string;
   user: AuthenticatedUser;
-  /** Display name everyone in the room sees; never taken from the client. */
   name: string;
   photo?: string;
-  /** Role granted on connect, from the room membership. */
   initialRole: RoomRole;
 }
 
@@ -54,14 +51,9 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
-    // Browsers cannot set headers on a WebSocket, so the access token may come
-    // as ?token=... ; an Authorization header is accepted for other clients.
     const token =
       url.searchParams.get('token') || bearerToken(req.headers['authorization']);
 
-    // Authenticate in the background, but attach the message listener now so a
-    // "join" sent right after the socket opens is not lost: every handler waits
-    // for the session first.
     const sessionPromise = this.authenticate(roomId, token).catch(
       (err: unknown) => {
         this.logger.warn(`Rejected WebSocket for room ${roomId}: ${String(err)}`);
@@ -97,14 +89,11 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.presence.broadcast(removed.roomId, {
         kind: 'leave',
         name: removed.participant.name,
+        userId: removed.participant.userId,
       });
     }
   }
 
-  /**
-   * Verifies the token and that the user may be in the room. The room must
-   * already exist; private rooms require membership (or a global ADMIN).
-   */
   private async authenticate(
     roomId: string,
     token: string | null,
@@ -130,13 +119,12 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return {
       roomId,
       user,
-      name: dbUser?.displayName || dbUser?.username || user.username,
+      name: dbUser?.displayName?.trim() || dbUser?.username || user.username,
       photo: dbUser?.avatar ?? undefined,
       initialRole: membership?.role === DbRoomRole.OWNER ? 'host' : 'spectator',
     };
   }
 
-  /** The participant record for this socket, or null if it has not joined. */
   private participantOf(session: SocketSession, client: WebSocket): Participant | null {
     return this.presence.getParticipantBySocket(session.roomId, client);
   }
@@ -149,7 +137,9 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const { roomId } = session;
 
     if (event.kind === 'join') {
-      // Identity and role come from the server, not from the client's payload.
+      // The socket may have closed while authenticate() was still running; adding
+      // it now would leave a participant behind that never sends "leave".
+      if (client.readyState !== WebSocket.OPEN) return;
       const participant: Participant = {
         userId: session.user.sub,
         name: session.name,
@@ -166,7 +156,6 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
-    // Everything else requires having joined first.
     const me = this.participantOf(session, client);
     if (!me) {
       this.logger.warn(`Ignoring "${event.kind}" from a socket that has not joined room ${roomId}`);
@@ -176,12 +165,12 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     switch (event.kind) {
       case 'leave': {
         this.presence.removeParticipant(client);
-        this.presence.broadcast(roomId, { kind: 'leave', name: me.name }, client);
+        this.presence.broadcast(roomId, { kind: 'leave', name: me.name, userId: me.userId }, client);
         break;
       }
 
       case 'chat': {
-        const message = await this.persistChatMessage(session, event.message);
+        const message = await this.persistChatMessage(session, me.name, event.message);
         if (message) {
           this.presence.broadcast(roomId, { kind: 'chat', message });
         }
@@ -200,17 +189,19 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       case 'role': {
-        // Only the host hands out control, and "host" itself is transferred
-        // through the REST ownership endpoint, not over the socket.
         if (me.role !== 'host') return;
         if (event.role !== 'controller' && event.role !== 'spectator') return;
-        if (event.name === me.name) return;
-        // The target may be connected to another instance, where the
-        // broadcast updates its role; only a single instance can tell that
-        // nobody by that name is in the room.
-        const updated = this.presence.updateRole(roomId, event.name, event.role);
+        const targetId = typeof event.userId === 'string' ? event.userId : undefined;
+        if (targetId ? targetId === me.userId : event.name === me.name) return;
+        const updated = this.presence.updateRole(roomId, event.name, event.role, targetId);
         if (updated || this.presence.isDistributed) {
-          this.presence.broadcast(roomId, { kind: 'role', name: event.name, role: event.role });
+          const userId = targetId ?? updated?.userId;
+          this.presence.broadcast(roomId, {
+            kind: 'role',
+            name: updated?.name ?? event.name,
+            role: event.role,
+            ...(userId ? { userId } : {}),
+          });
         }
         break;
       }
@@ -220,12 +211,9 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  /**
-   * Saves a chat message as sent by the authenticated user and returns what to
-   * broadcast, or null if the message is invalid. Never creates users or rooms.
-   */
   private async persistChatMessage(
     session: SocketSession,
+    authorName: string,
     message: ChatMessage,
   ): Promise<ChatMessage | null> {
     const { roomId, user } = session;
@@ -244,11 +232,11 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
     try {
       const existing = await this.prisma.message.findUnique({ where: { id: message.id } });
       if (existing) {
-        // A retry of our own message is fine; reusing someone else's id is not.
         if (existing.senderId !== user.sub || existing.roomId !== roomId) return null;
         return {
           id: existing.id,
-          author: session.name,
+          authorId: user.sub,
+          author: authorName,
           text: existing.content,
           sentAt: existing.createdAt.getTime(),
           status: 'sent',
@@ -266,7 +254,8 @@ export class RoomGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       return {
         id: created.id,
-        author: session.name,
+        authorId: user.sub,
+        author: authorName,
         text: created.content,
         sentAt: created.createdAt.getTime(),
         status: 'sent',

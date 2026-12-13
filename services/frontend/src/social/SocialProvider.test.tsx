@@ -32,4 +32,18 @@ describe("SocialProvider", () => {
     expect(await screen.findByText("Friends lina,nadia")).toBeInTheDocument();
     expect(fetchStub).toHaveBeenLastCalledWith("/api/friends/request-1/accept", expect.objectContaining({ method: "PATCH" }));
   });
+
+  it("displays displayName while accepting friend requests by username", async () => {
+    const fetchStub = vi.fn()
+      .mockResolvedValueOnce(Response.json([{ friendshipId: "friend-1", user: { username: "lina", displayName: "Lina K" }, online: true }]))
+      .mockResolvedValueOnce(Response.json({ incoming: [{ id: "request-1", user: { username: "nadia", displayName: "Nadia M" } }], outgoing: [] }))
+      .mockResolvedValueOnce(Response.json({ id: "request-1", status: "ACCEPTED" }));
+    vi.stubGlobal("fetch", fetchStub);
+    render(<SocialProvider><Probe /></SocialProvider>);
+
+    expect(await screen.findByText("Friends Lina K")).toBeInTheDocument();
+    expect(screen.getByText("Requests Nadia M")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Accept request"));
+    expect(await screen.findByText("Friends Lina K,Nadia M")).toBeInTheDocument();
+  });
 });

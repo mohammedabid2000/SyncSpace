@@ -39,7 +39,7 @@ How the SyncSpace containers reach each other, which ports exist, and why each n
 | `backend` | nginx, auth, backend, orchestrator, the ELK containers, monitoring | no | Application and observability traffic. |
 | `database` | postgres, auth, backend, backend-migrate, postgres-monitor-init, postgres-exporter | **yes** | Only these containers can reach Postgres, and Postgres has no route out. |
 | `docker-api` | orchestrator, docker-socket-proxy | **yes** | The only path to the Docker daemon, reachable by the orchestrator alone. |
-| `vault` | vault, vault-init, vault-unseal, auth, backend, backend-migrate, orchestrator | **yes** | Only the services that read secrets can reach Vault. |
+| `vault` | vault, vault-init, auth, backend, backend-migrate, orchestrator | **yes** | Only the services that read secrets can reach Vault. |
 | `redis` | redis, backend | **yes** | Room events relayed between backend instances (pub/sub). No data kept, no host port. |
 | `syncspace-neko` | nginx, the Neko containers | no | Nginx reaches each Neko by name. Fixed name (not prefixed by Compose) because the orchestrator attaches new containers to it. Not internal: Firefox inside Neko needs the internet. |
 
@@ -92,7 +92,7 @@ The frontend is built with `VITE_API_URL=/api` and `VITE_REALTIME_URL=/ws`. They
 
 `depends_on` with conditions makes `make up` start things in a safe order:
 
-1. `vault` started → `vault-init` unseals it, writes the secrets and the per-service tokens, and exits 0 → `vault-unseal` starts watching. Every service that reads secrets waits for `vault-init`.
+1. `vault` started → `vault-init` unseals it, writes the secrets and the per-service tokens, and exits 0. Every service that reads secrets waits for `vault-init`.
 2. `postgres` healthy → `backend-migrate` runs `prisma migrate deploy` and exits 0; `redis` healthy too → `backend` starts. `auth` only needs `postgres` and `vault-init`.
 3. `postgres` healthy → `postgres-monitor-init` creates the exporter's read-only role and exits 0 → `postgres-exporter` starts.
 4. `backend`, `auth` and `frontend` healthy → `nginx` starts.

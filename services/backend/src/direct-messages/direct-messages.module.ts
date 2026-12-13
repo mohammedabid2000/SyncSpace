@@ -9,5 +9,6 @@ import { DirectMessagesService } from './direct-messages.service.js';
   imports: [PrismaModule, RealtimeModule],
   providers: [DirectMessagesService, DirectMessagesGateway],
   controllers: [DirectMessagesController],
+  exports: [DirectMessagesGateway],
 })
 export class DirectMessagesModule {}

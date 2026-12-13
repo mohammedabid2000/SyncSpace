@@ -49,7 +49,6 @@ export class UsersController {
     return this.usersService.createUser(createUserDto);
   }
 
-  /** Admins see full profiles; everyone else gets them without email. */
   @Get()
   async findAll(@CurrentUser() user: AuthenticatedUser) {
     return isAdmin(user)
@@ -57,7 +56,6 @@ export class UsersController {
       : this.usersService.findAllPublicUsers();
   }
 
-  /** Your own profile and admins include email; other profiles do not. */
   @Get(':id')
   async findOne(
     @CurrentUser() user: AuthenticatedUser,
@@ -75,6 +73,9 @@ export class UsersController {
     @Body() updateUserDto: UpdateUserDto,
   ) {
     assertSelfOrAdmin(user, id);
+    if (!isAdmin(user) && (updateUserDto.username !== undefined || updateUserDto.email !== undefined)) {
+      throw new ForbiddenException('Only an admin can change a username or email');
+    }
     return this.usersService.updateUser(id, updateUserDto);
   }
 
@@ -102,7 +103,7 @@ export class UsersController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) id: string,
   ) {
-    assertSelfOrAdmin(user, id);
+    assertAdmin(user);
     return this.usersService.removeUserById(id);
   }
 }

@@ -1,7 +1,8 @@
 node_modules
 dist
-
 .env
 .env.*
-resource.md
-graphify-out
+src/test
+**/*.test.ts
+**/*.test.tsx
+README.md

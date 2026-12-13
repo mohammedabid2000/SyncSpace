@@ -46,15 +46,23 @@ export class PresenceService implements OnModuleDestroy {
   private readonly rooms = new Map<string, Map<WebSocket, Participant>>();
   private readonly socketToRoom = new Map<WebSocket, string>();
 
-  /**
-   * The roster here holds only this instance's sockets; the bus copies
-   * broadcasts to the other instances so their sockets get them too.
-   */
   constructor(@Optional() private readonly bus?: RoomEventBus) {
     bus?.onRemoteEvent((roomId, event) => this.applyRemoteEvent(roomId, event));
+    bus?.onRemoteUserEvent((userId, event) => {
+      if (event.kind === 'profile-updated' && typeof event.username === 'string') {
+        const shownName =
+          (typeof event.displayName === 'string' && event.displayName.trim()) || event.username;
+        const photo =
+          event.avatar === null
+            ? null
+            : typeof event.avatar === 'string'
+              ? event.avatar
+              : undefined;
+        this.updateParticipantProfile(userId, shownName, photo);
+      }
+    });
   }
 
-  /** True when other backend instances may hold participants of a room. */
   get isDistributed(): boolean {
     return this.bus?.enabled ?? false;
   }
@@ -150,12 +158,13 @@ export class PresenceService implements OnModuleDestroy {
     roomId: string,
     name: string,
     role: RoomRole,
+    userId?: string,
   ): Participant | null {
     const room = this.rooms.get(roomId);
     if (!room) return null;
 
     for (const [socket, participant] of room.entries()) {
-      if (participant.name === name) {
+      if (userId ? participant.userId === userId : participant.name === name) {
         participant.role = role;
         room.set(socket, participant);
         return participant;
@@ -164,20 +173,68 @@ export class PresenceService implements OnModuleDestroy {
     return null;
   }
 
-  /**
-   * Sends an event to every socket in the room on every instance, except
-   * excludeSocket (which is always local to this instance).
-   */
+  updateParticipantProfile(userId: string, name: string, photo?: string | null): void {
+    for (const [roomId, room] of this.rooms.entries()) {
+      let changed = false;
+      const updatedEntries: string[] = [];
+      for (const [socket, participant] of room.entries()) {
+        if (participant.userId !== userId) continue;
+        participant.name = name;
+        if (photo !== undefined) {
+          participant.photo = photo ?? undefined;
+        }
+        room.set(socket, participant);
+        changed = true;
+
+        const oldEntry = this.viewerEntries.get(socket);
+        if (oldEntry) {
+          const parsed = JSON.parse(oldEntry) as { socketId: string };
+          const newEntry = JSON.stringify({ socketId: parsed.socketId, userId, name });
+          this.viewerEntries.set(socket, newEntry);
+          void this.bus?.removeViewer(roomId, oldEntry).catch(() => {
+            this.logger.warn('Could not update shared room presence');
+          });
+          if (socket.readyState === WebSocket.OPEN) {
+            updatedEntries.push(newEntry);
+          }
+        }
+      }
+      if (updatedEntries.length > 0) {
+        this.saveViewers(roomId, updatedEntries);
+      }
+      if (changed) {
+        this.broadcast(roomId, {
+          kind: 'profile-updated',
+          userId,
+          name,
+          ...(photo !== undefined ? { photo } : {}),
+        });
+      }
+    }
+  }
+
   broadcast(roomId: string, event: RoomEvent, excludeSocket?: WebSocket): void {
     this.deliverLocally(roomId, event, excludeSocket);
     this.closeForEvent(roomId, event);
     this.bus?.publish(roomId, event);
   }
 
-  /** An event broadcast by another instance: mirror its state change, then deliver. */
   private applyRemoteEvent(roomId: string, event: RoomEvent): void {
     if (event.kind === 'role') {
-      this.updateRole(roomId, event.name, event.role);
+      this.updateRole(roomId, event.name, event.role, event.userId);
+    } else if (event.kind === 'profile-updated') {
+      const room = this.rooms.get(roomId);
+      if (room) {
+        for (const [socket, participant] of room.entries()) {
+          if (participant.userId === event.userId) {
+            participant.name = event.name;
+            if (event.photo !== undefined) {
+              participant.photo = event.photo ?? undefined;
+            }
+            room.set(socket, participant);
+          }
+        }
+      }
     }
     this.deliverLocally(roomId, event);
     this.closeForEvent(roomId, event);
@@ -209,33 +266,42 @@ export class PresenceService implements OnModuleDestroy {
     }
   }
 
-  getOnlineUsernames(): Set<string> {
-    const online = new Set<string>();
+  private readonly onlineUsers = new Map<string, Set<WebSocket>>();
+
+  /** Closes every room and direct-message socket of a user, for example after an admin deletes the account. */
+  disconnectUser(userId: string): void {
+    const sockets = new Set(this.onlineUsers.get(userId) ?? []);
     for (const room of this.rooms.values()) {
-      for (const [socket, participant] of room.entries()) {
-        if (socket.readyState === WebSocket.OPEN && participant.name) {
-          online.add(participant.name.toLowerCase());
-        }
+      for (const [socket, participant] of room) {
+        if (participant.userId === userId) sockets.add(socket);
       }
     }
-    return online;
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN) socket.close(4001, 'Account removed');
+    }
   }
 
-  isUserOnline(username: string): boolean {
-    if (!username) return false;
-    const lower = username.toLowerCase();
+  markUserConnected(userId: string, socket: WebSocket): void {
+    let set = this.onlineUsers.get(userId);
+    if (!set) this.onlineUsers.set(userId, (set = new Set()));
+    set.add(socket);
+  }
+
+  markUserDisconnected(userId: string, socket: WebSocket): void {
+    const set = this.onlineUsers.get(userId);
+    set?.delete(socket);
+    if (set?.size === 0) this.onlineUsers.delete(userId);
+  }
+
+  isUserIdOnline(userId: string): boolean {
+    for (const socket of this.onlineUsers.get(userId) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) return true;
+    }
     for (const room of this.rooms.values()) {
-      for (const [socket, participant] of room.entries()) {
-        if (
-          socket.readyState === WebSocket.OPEN &&
-          participant.name &&
-          participant.name.toLowerCase() === lower
-        ) {
-          return true;
-        }
+      for (const [socket, participant] of room) {
+        if (participant.userId === userId && socket.readyState === WebSocket.OPEN) return true;
       }
     }
     return false;
   }
 }
-

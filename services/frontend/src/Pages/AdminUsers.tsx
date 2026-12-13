@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Navigate } from "react-router";
+import { validateUsername } from "../account/validation";
 import { api, ApiError, errorMessage } from "../api/client";
-import { useAccount } from "../auth/authContext";
+import { useAccount, useAuth } from "../auth/authContext";
 import AppNav from "../components/AppNav";
+import LegalFooter from "../components/LegalFooter";
 import Button from "../components/Button";
 import Card from "../components/Card";
 import PopUp from "../components/PopUp";
@@ -28,6 +30,7 @@ const usersPath = "/rbac/admin/users";
 
 export default function AdminDashboard() {
   const account = useAccount();
+  const { refreshAccount } = useAuth();
   if (account.globalRole !== "ADMIN") return <Navigate to="/home" replace />;
   return (
     <>
@@ -36,9 +39,10 @@ export default function AdminDashboard() {
         <h1 className="text-[32px] font-medium text-secondary">Admin dashboard</h1>
         <div className="mt-6 grid gap-8">
           <RoomOverview />
-          <UserManagement accountId={account.id} />
+          <UserManagement accountId={account.id} refreshAccount={refreshAccount} />
         </div>
       </main>
+      <LegalFooter />
     </>
   );
 }
@@ -145,7 +149,7 @@ function RoomOverview() {
   );
 }
 
-function UserManagement({ accountId }: { accountId?: string }) {
+function UserManagement({ accountId, refreshAccount }: { accountId?: string; refreshAccount?: () => Promise<unknown> }) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<AdminUser | null>(null);
@@ -156,8 +160,18 @@ function UserManagement({ accountId }: { accountId?: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ users: AdminUser[] }>(usersPath, { signal: controller.signal })
-      .then(({ users }) => { if (!controller.signal.aborted) setUsers(users); })
+    Promise.all([
+      api<{ users: AdminUser[] }>(usersPath, { signal: controller.signal }),
+      api<{ id: string; displayName: string | null }[]>("/users", { signal: controller.signal }).catch(() => []),
+    ])
+      .then(([{ users }, backendUsers]) => {
+        if (controller.signal.aborted) return;
+        const displayById = new Map(backendUsers.map((entry) => [entry.id, entry.displayName]));
+        setUsers(users.map((entry) => ({
+          ...entry,
+          displayName: displayById.has(entry.id) ? (displayById.get(entry.id) ?? entry.displayName) : entry.displayName,
+        })));
+      })
       .catch((error) => {
         if (!controller.signal.aborted) setError(errorMessage(error, "Could not load users."));
       });
@@ -167,19 +181,38 @@ function UserManagement({ accountId }: { accountId?: string }) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || busy) return;
-    const displayName = draft.displayName?.trim();
+    const username = draft.username.trim();
+    const displayName = (draft.displayName ?? "").trim();
+    const usernameError = validateUsername(username);
+    if (usernameError) {
+      setActionError(usernameError);
+      return;
+    }
+    if (!displayName || displayName.length > 100) {
+      setActionError("Enter a display name of up to 100 characters.");
+      return;
+    }
     setBusy(true);
     setActionError("");
     try {
       const { user } = await api<{ user: AdminUser }>(`${usersPath}/${draft.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          username: draft.username.trim(),
-          ...(displayName ? { displayName } : {}),
+          username,
+          displayName,
           ...(draft.id !== accountId ? { globalRole: draft.globalRole } : {}),
         }),
       });
       setUsers((previous) => previous?.map((entry) => entry.id === user.id ? user : entry) ?? null);
+      await api(`/users/${draft.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ username, displayName }),
+      }).catch((error) => {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      });
+      if (user.id === accountId) {
+        await refreshAccount?.();
+      }
       setDraft(null);
     } catch (error) {
       setActionError(errorMessage(error, "Could not update the user."));
@@ -194,6 +227,7 @@ function UserManagement({ accountId }: { accountId?: string }) {
     setActionError("");
     try {
       await api(`${usersPath}/${deleting.id}`, { method: "DELETE" });
+      await api(`/users/${deleting.id}`, { method: "DELETE" }).catch(() => null);
       setUsers((previous) => previous?.filter((entry) => entry.id !== deleting.id) ?? null);
       setDeleting(null);
     } catch (error) {
@@ -222,13 +256,13 @@ function UserManagement({ accountId }: { accountId?: string }) {
                 {users.map((user) => (
                   <tr key={user.id}>
                     <td className="p-4">
-                      <p className="font-medium">{user.displayName || user.username}</p>
+                      <p className="font-medium">{user.displayName?.trim() || user.username}</p>
                       <p className="text-muted-foreground">@{user.username} · {user.email}</p>
                     </td>
                     <td className="p-4">{user.globalRole === "ADMIN" ? "Admin" : "User"}</td>
                     <td className="p-4">
                       <div className="flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => { setActionError(""); setDraft(user); }}>Edit</Button>
+                        <Button size="sm" variant="outline" onClick={() => { setActionError(""); setDraft({ ...user, displayName: user.displayName?.trim() || user.username }); }}>Edit</Button>
                         {user.id !== accountId && (
                           <Button size="sm" variant="dangerOutline" onClick={() => { setActionError(""); setDeleting(user); }}>Delete</Button>
                         )}
@@ -243,9 +277,17 @@ function UserManagement({ accountId }: { accountId?: string }) {
       </section>
 
       <PopUp title="Edit user" showPopUp={draft !== null} closePopUp={() => { if (!busy) setDraft(null); }}>
-        {draft && <form onSubmit={save} className="mt-5 grid gap-4">
-          <TextField id="admin-username" label="Username" value={draft.username} onChange={(username) => setDraft({ ...draft, username })} required minLength={3} maxLength={32} pattern="[A-Za-z0-9_]+" />
-          <TextField id="admin-display-name" label="Display name" value={draft.displayName ?? ""} onChange={(displayName) => setDraft({ ...draft, displayName })} maxLength={100} required={draft.displayName !== null} />
+        {draft && <form onSubmit={save} noValidate className="mt-5 grid gap-4">
+          <p className="text-sm text-muted-foreground">{draft.email}</p>
+          <TextField
+            id="admin-username"
+            label="Username"
+            value={draft.username}
+            onChange={(username) => setDraft({ ...draft, username })}
+            hint="3 to 32 letters, numbers, or underscores"
+            maxLength={32}
+          />
+          <TextField id="admin-display-name" label="Display name" value={draft.displayName ?? ""} onChange={(displayName) => setDraft({ ...draft, displayName })} maxLength={100} />
           {draft.id !== accountId && (
             <label className="grid gap-1 text-sm font-medium text-secondary">
               Role

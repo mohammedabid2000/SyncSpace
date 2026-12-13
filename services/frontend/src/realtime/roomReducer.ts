@@ -4,6 +4,7 @@ import type { ConnectionStatus, RoomEvent } from "./types";
 
 export interface RoomState {
   me: string;
+  meUserId?: string;
   status: ConnectionStatus;
   participants: Participant[];
   messages: ChatMessage[];
@@ -31,6 +32,7 @@ export function initialRoomState(
 ): RoomState {
   return {
     me: me.name,
+    meUserId: me.userId,
     status: "connecting",
     participants: [me],
     messages: sortMessages(seedMessages),
@@ -55,16 +57,31 @@ function addMessage(messages: ChatMessage[], incoming: ChatMessage): ChatMessage
   return sortMessages([...messages, incoming]);
 }
 
+/**
+ * True when two entries are the same person: by user ID when both have one
+ * (display names are not unique), otherwise by name.
+ */
+export function samePerson(
+  a: { userId?: string; name: string },
+  b: { userId?: string; name: string },
+): boolean {
+  return a.userId && b.userId ? a.userId === b.userId : a.name === b.name;
+}
+
 function upsertParticipant(participants: Participant[], incoming: Participant): Participant[] {
-  const index = participants.findIndex((person) => person.name === incoming.name);
+  const index = participants.findIndex((person) => samePerson(person, incoming));
   if (index === -1) return [...participants, incoming];
   const merged = [...participants];
   merged[index] = { ...incoming, role: participants[index].role };
   return merged;
 }
 
-function setRole(participants: Participant[], name: string, role: RoomRole): Participant[] {
-  return participants.map((person) => (person.name === name ? { ...person, role } : person));
+function setRole(
+  participants: Participant[],
+  target: { userId?: string; name: string },
+  role: RoomRole,
+): Participant[] {
+  return participants.map((person) => (samePerson(person, target) ? { ...person, role } : person));
 }
 
 export function roomReducer(state: RoomState, action: RoomAction): RoomState {
@@ -138,7 +155,7 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
     case "leave":
       return {
         ...state,
-        participants: state.participants.filter((person) => person.name !== event.name),
+        participants: state.participants.filter((person) => !samePerson(person, event)),
         cursors: state.cursors.filter((cursor) => cursor.name !== event.name),
       };
 
@@ -156,8 +173,8 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
       return { ...state, participants: state.participants.filter((person) => person.userId !== event.userId) };
 
     case "role": {
-      const participants = setRole(state.participants, event.name, event.role);
-      if (event.name !== state.me) return { ...state, participants };
+      const participants = setRole(state.participants, event, event.role);
+      if (!samePerson({ userId: state.meUserId, name: state.me }, event)) return { ...state, participants };
 
       const was = myRole(state, state.me);
       const notice =
@@ -175,6 +192,56 @@ function applyEvent(state: RoomState, event: RoomEvent): RoomState {
     case "browser":
       return { ...state, browserStarted: event.started };
 
+    case "profile-updated": {
+      const oldNames = new Set(
+        state.participants
+          .filter((person) => person.userId === event.userId)
+          .map((person) => person.name),
+      );
+      const isMe = (state.meUserId !== undefined && event.userId === state.meUserId) || oldNames.has(state.me);
+      if (isMe) oldNames.add(state.me);
+
+      const participants = state.participants.map((person) => {
+        if (person.userId !== event.userId && !(isMe && person.name === state.me)) return person;
+        return {
+          ...person,
+          name: event.name,
+          ...(event.photo !== undefined ? { photo: event.photo ?? undefined } : {}),
+        };
+      });
+
+      const messages = state.messages.map((message) =>
+        (message.authorId ? message.authorId === event.userId : oldNames.has(message.author))
+          ? { ...message, author: event.name }
+          : message,
+      );
+
+      const cursors = oldNames.size
+        ? state.cursors.map((cursor) =>
+            oldNames.has(cursor.name) ? { ...cursor, name: event.name } : cursor,
+          )
+        : state.cursors;
+
+      let typing = state.typing;
+      if (oldNames.size) {
+        const nextTyping: Record<string, number> = {};
+        for (const [name, at] of Object.entries(state.typing)) {
+          const target = oldNames.has(name) ? event.name : name;
+          nextTyping[target] = Math.max(nextTyping[target] ?? 0, at);
+        }
+        typing = nextTyping;
+      }
+
+      return {
+        ...state,
+        me: isMe ? event.name : state.me,
+        participants,
+        messages,
+        cursors,
+        typing,
+      };
+    }
+
     default:
       return state;
   }
@@ -187,7 +254,8 @@ export function typingNames(state: RoomState, me: string, now: number = Date.now
 }
 
 export function myRole(state: RoomState, me: string): RoomRole {
-  return state.participants.find((person) => person.name === me)?.role ?? "spectator";
+  const target = { name: me, userId: me === state.me ? state.meUserId : undefined };
+  return state.participants.find((person) => samePerson(person, target))?.role ?? "spectator";
 }
 
 export function canGrantControl(role: RoomRole): boolean {

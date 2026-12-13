@@ -220,3 +220,83 @@ describe("the control notice", () => {
     expect(roomReducer(state, { type: "clearNotice" })).toBe(state);
   });
 });
+
+describe("profile updates", () => {
+  it("renames participants, messages, cursors, typing, and me when a username changes", () => {
+    let state = initialRoomState({ ...me, userId: "u1" });
+    state = roomReducer(state, { type: "event", event: { kind: "join", participant: { ...lina, userId: "u2" } } });
+    state = roomReducer(state, { type: "event", event: { kind: "chat", message: { id: "m1", author: "Lina", text: "hi", sentAt: 10 } } });
+    state = roomReducer(state, { type: "event", event: { kind: "cursor", name: "Lina", x: 0.2, y: 0.4 } });
+    state = roomReducer(state, { type: "event", event: { kind: "typing", name: "Lina" } });
+
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "profile-updated", userId: "u2", name: "lina_new", photo: null },
+    });
+    expect(state.participants.find((p) => p.userId === "u2")?.name).toBe("lina_new");
+    expect(state.messages[0].author).toBe("lina_new");
+    expect(state.cursors[0].name).toBe("lina_new");
+    expect(state.typing["lina_new"]).toBeDefined();
+
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "profile-updated", userId: "u1", name: "yasser_new" },
+    });
+    expect(state.me).toBe("yasser_new");
+    expect(state.participants.find((p) => p.userId === "u1")?.name).toBe("yasser_new");
+  });
+});
+
+describe("people who share a display name", () => {
+  const meWithId: Participant = { ...me, userId: "u1" };
+  const bob: Participant = { name: "Bob", userId: "u2", online: true, role: "spectator" };
+  const otherBob: Participant = { name: "Bob", userId: "u3", online: true, role: "spectator" };
+  const withBobs = () => {
+    let state = initialRoomState(meWithId);
+    state = roomReducer(state, { type: "event", event: { kind: "join", participant: bob } });
+    return roomReducer(state, { type: "event", event: { kind: "join", participant: otherBob } });
+  };
+
+  it("keeps both in the room", () => {
+    expect(withBobs().participants.map((person) => person.userId)).toEqual(["u1", "u2", "u3"]);
+  });
+
+  it("removes only the one who leaves", () => {
+    const state = roomReducer(withBobs(), { type: "event", event: { kind: "leave", name: "Bob", userId: "u3" } });
+    expect(state.participants.map((person) => person.userId)).toEqual(["u1", "u2"]);
+  });
+
+  it("gives a role only to the one it names by user ID", () => {
+    const state = roomReducer(withBobs(), {
+      type: "event",
+      event: { kind: "role", name: "Bob", userId: "u3", role: "controller" },
+    });
+    expect(state.participants.find((person) => person.userId === "u2")?.role).toBe("spectator");
+    expect(state.participants.find((person) => person.userId === "u3")?.role).toBe("controller");
+  });
+
+  it("does not treat someone with my name as me", () => {
+    let state = initialRoomState(meWithId);
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "join", participant: { name: "Yasser", userId: "u9", online: true, role: "spectator" } },
+    });
+    state = roomReducer(state, {
+      type: "event",
+      event: { kind: "role", name: "Yasser", userId: "u9", role: "controller" },
+    });
+    expect(state.participants).toHaveLength(2);
+    expect(state.notice).toBeNull();
+    expect(myRole(state, state.me)).toBe("host");
+  });
+
+  it("renames only the messages of the person whose profile changed", () => {
+    let state = withBobs();
+    state = roomReducer(state, { type: "event", event: { kind: "chat", message: { id: "a", authorId: "u2", author: "Bob", text: "hi", sentAt: 1 } } });
+    state = roomReducer(state, { type: "event", event: { kind: "chat", message: { id: "b", authorId: "u3", author: "Bob", text: "yo", sentAt: 2 } } });
+
+    state = roomReducer(state, { type: "event", event: { kind: "profile-updated", userId: "u3", name: "Robert" } });
+
+    expect(state.messages.map((message) => message.author)).toEqual(["Bob", "Robert"]);
+  });
+});

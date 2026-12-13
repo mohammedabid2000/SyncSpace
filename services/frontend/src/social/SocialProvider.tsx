@@ -6,6 +6,8 @@ import type { Relationship } from "./friendsApi";
 import { SocialContext } from "./socialContext";
 import type { SocialValue } from "./socialContext";
 
+const handleOf = (person: { name: string; username?: string }) => person.username ?? person.name;
+
 export function SocialProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<Relationship[]>([]);
   const [attempt, setAttempt] = useState(0);
@@ -24,11 +26,17 @@ export function SocialProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [attempt]);
 
+  useEffect(() => {
+    window.addEventListener("friend-updated", reload);
+    return () => window.removeEventListener("friend-updated", reload);
+  }, [reload]);
+
   const setRelationship = useCallback<SocialValue["setRelationship"]>(async (name, status) => {
-    const existing = entries.find((entry) => entry.person.name === name);
+    const existing = entries.find((entry) => handleOf(entry.person) === name);
     if (status === "outgoing") {
       const created = await sendFriendRequest(name);
-      setEntries((previous) => [...previous.filter((entry) => entry.person.name !== name), created]);
+      const createdHandle = handleOf(created.person);
+      setEntries((previous) => [...previous.filter((entry) => handleOf(entry.person) !== createdHandle), created]);
       return;
     }
     if (!existing) return;
@@ -40,7 +48,7 @@ export function SocialProvider({ children }: { children: ReactNode }) {
   }, [entries]);
 
   const value = useMemo<SocialValue>(() => ({
-    relationships: new Map(entries.map(({ person, status }) => [person.name, status])),
+    relationships: new Map(entries.map(({ person, status }) => [handleOf(person), status])),
     friends: entries.filter(({ status }) => status === "friend").map(({ person }) => person),
     requests: entries.filter(({ status }) => status === "incoming").map(({ person }) => person),
     loading: loaded?.attempt !== attempt,
