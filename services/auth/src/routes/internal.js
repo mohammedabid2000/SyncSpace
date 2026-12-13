@@ -41,11 +41,11 @@ export async function internalRoutes(fastify) {
 
       return reply.code(200).send({
         valid: true,
-        sub: payload.sub,
-        userId: payload.sub,
-        username: payload.username,
-        email: payload.email,
-        globalRole: payload.role,
+        sub: user.sub,
+        userId: user.sub,
+        username: user.username,
+        email: user.email,
+        globalRole: user.role,
       });
     },
   );
