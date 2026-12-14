@@ -20,6 +20,30 @@ const headers = {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Kibana can still answer 503 for a moment after /api/status says it is
+// available ("License is not available" while Elasticsearch restarts). A
+// network error or a temporary status is tried again, 12 times 5 s apart; any
+// other error (a wrong password, a refused object) stops at once.
+const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const STEP_ATTEMPTS = 12;
+
+function httpError(message, status) {
+  return Object.assign(new Error(message), { status });
+}
+
+async function retrying(name, step) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await step();
+    } catch (error) {
+      const temporary = error.status === undefined || RETRY_STATUS.has(error.status);
+      if (!temporary || attempt >= STEP_ATTEMPTS) throw error;
+      console.log(`${name}: ${error.message}, retry ${attempt}/${STEP_ATTEMPTS}`);
+      await sleep(5000);
+    }
+  }
+}
+
 async function kibanaLevel() {
   try {
     const response = await fetch(new URL("/api/status", KIBANA_URL), {
@@ -59,7 +83,7 @@ async function importObjects() {
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.success) {
     const errors = (result.errors ?? []).map((e) => `${e.type}/${e.id}: ${e.error?.type ?? "error"}`);
-    throw new Error(`import failed (HTTP ${response.status}) ${errors.join(", ") || result.message || ""}`);
+    throw httpError(`import failed (HTTP ${response.status}) ${errors.join(", ") || result.message || ""}`, response.status);
   }
   return result.successCount;
 }
@@ -71,14 +95,14 @@ async function setDefaultDataView() {
     body: JSON.stringify({ data_view_id: defaultDataView, force: true }),
     signal: AbortSignal.timeout(10000),
   });
-  if (!response.ok) throw new Error(`setting the default data view returned HTTP ${response.status}`);
+  if (!response.ok) throw httpError(`setting the default data view returned HTTP ${response.status}`, response.status);
 }
 
 async function main() {
   if (!KIBANA_URL || !ELASTIC_PASSWORD) throw new Error("Set KIBANA_URL and ELASTIC_PASSWORD.");
   await waitForKibana();
-  const count = await importObjects();
-  await setDefaultDataView();
+  const count = await retrying("import", importObjects);
+  await retrying("default data view", setDefaultDataView);
   console.log(`Imported ${count} Kibana objects (data views, saved searches, dashboards).`);
 }
 
