@@ -288,6 +288,53 @@ describe('RoomsService', () => {
     });
   });
 
+  describe('removeOwnerlessRooms', () => {
+    it('deletes every room with no OWNER, stops Neko, and broadcasts room-closed', async () => {
+      prisma.room.findMany.mockResolvedValue([{ id: 'room-1' }, { id: 'room-2' }]);
+      prisma.roomNekoSession.findUnique
+        .mockResolvedValueOnce({ sessionId: 7 })
+        .mockResolvedValueOnce(null);
+      prisma.room.delete
+        .mockResolvedValueOnce({ id: 'room-1' })
+        .mockResolvedValueOnce({ id: 'room-2' });
+
+      await service.removeOwnerlessRooms();
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith({
+        where: { members: { none: { role: RoomRole.OWNER } } },
+        select: { id: true },
+      });
+      expect(fakeOrchestrator.deleteSession).toHaveBeenCalledWith(7);
+      expect(prisma.room.delete).toHaveBeenCalledWith({ where: { id: 'room-1' } });
+      expect(prisma.room.delete).toHaveBeenCalledWith({ where: { id: 'room-2' } });
+      expect(presence.broadcast).toHaveBeenCalledWith('room-1', { kind: 'room-closed' });
+      expect(presence.broadcast).toHaveBeenCalledWith('room-2', { kind: 'room-closed' });
+    });
+
+    it('keeps cleaning remaining rooms when one is already gone or fails to stop', async () => {
+      prisma.room.findMany.mockResolvedValue([
+        { id: 'room-gone' },
+        { id: 'room-broken' },
+        { id: 'room-ok' },
+      ]);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'room-broken' }])
+        .mockResolvedValueOnce([{ id: 'room-ok' }]);
+      prisma.roomNekoSession.findUnique
+        .mockResolvedValueOnce({ sessionId: 9 })
+        .mockResolvedValueOnce(null);
+      fakeOrchestrator.deleteSession.mockRejectedValueOnce(new Error('orchestrator down'));
+      prisma.room.delete.mockResolvedValueOnce({ id: 'room-ok' });
+
+      await expect(service.removeOwnerlessRooms()).resolves.toBeUndefined();
+
+      expect(prisma.room.delete).toHaveBeenCalledTimes(1);
+      expect(prisma.room.delete).toHaveBeenCalledWith({ where: { id: 'room-ok' } });
+      expect(presence.broadcast).toHaveBeenCalledWith('room-ok', { kind: 'room-closed' });
+    });
+  });
+
   describe('findOne', () => {
     it('should throw NotFoundException if room does not exist', async () => {
       prisma.room.findUnique.mockResolvedValue(null);

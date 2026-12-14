@@ -154,4 +154,38 @@ describe("AdminUsers username editing", () => {
     });
     expect(screen.getByText("@admin_renamed · admin@example.com")).toBeInTheDocument();
   });
+
+  it("refreshes the rooms overview after deleting a user", async () => {
+    const user = userEvent.setup();
+    let userDeleted = false;
+    fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "/api/rooms/admin/overview") {
+        return Response.json(userDeleted ? [] : [{ id: "room-1", name: "Alice Room", isPrivate: false, onlineCount: 0 }]);
+      }
+      if (url === "/api/rbac/admin/users" && !init?.method) return Response.json({ users: sampleUsers });
+      if (url === "/api/users" && !init?.method) return Response.json(sampleUsers);
+      if (url === "/api/rbac/admin/users/user-2" && init?.method === "DELETE") {
+        return Response.json({ message: "User deleted", deletedUserId: "user-2" });
+      }
+      if (url === "/api/users/user-2" && init?.method === "DELETE") {
+        userDeleted = true;
+        return Response.json(sampleUsers[1]);
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    renderAdmin();
+
+    expect(await screen.findByText("Alice Room")).toBeInTheDocument();
+    expect(await screen.findByText("@alice · alice@example.com")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete user" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("@alice · alice@example.com")).not.toBeInTheDocument();
+      expect(screen.queryByText("Alice Room")).not.toBeInTheDocument();
+    });
+  });
 });

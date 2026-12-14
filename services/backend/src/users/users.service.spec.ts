@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import type { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import type { PresenceService } from '../realtime/presence.service.js';
 import type { DirectMessagesGateway } from '../direct-messages/direct-messages.gateway.js';
+import type { RoomsService } from '../rooms/rooms.service.js';
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -310,6 +311,26 @@ describe('UsersService', () => {
       });
       expect(profiles.invalidate).toHaveBeenCalledWith(sampleUser.id);
       expect(presence.disconnectUser).toHaveBeenCalledWith(sampleUser.id);
+    });
+
+    it('deletes rooms left without an owner after removing the user', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(sampleUser);
+      mockPrisma.user.delete.mockResolvedValue(sampleUser);
+      const rooms = { removeOwnerlessRooms: vi.fn().mockResolvedValue(undefined) };
+      const wired = new UsersService(
+        prisma,
+        undefined,
+        undefined,
+        undefined,
+        rooms as unknown as RoomsService,
+      );
+
+      await wired.removeUserById(sampleUser.id);
+
+      expect(rooms.removeOwnerlessRooms).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
+        rooms.removeOwnerlessRooms.mock.invocationCallOrder[0],
+      );
     });
 
     it('throws NotFoundException when deleting non-existent user', async () => {
