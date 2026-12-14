@@ -9,8 +9,6 @@ import { WebSocket } from 'ws';
 import type { Server } from 'http';
 import { FakeServices, e2eUser } from './fake-services.js';
 
-// The backend verifies every token with the auth service; these tests run a
-// fake one (and a fake orchestrator) instead of any auth bypass.
 const fake = new FakeServices();
 const auth = fake.authHeader.bind(fake);
 
@@ -74,15 +72,14 @@ describe('App & Rooms (e2e)', () => {
     const found = getRes.body.find((u: { username: string }) => u.username === newUser.username);
     expect(found).toBeDefined();
     expect(found.id).toBe(postRes.body.id);
-    // A normal user must not see other users' emails.
     expect(found).not.toHaveProperty('email');
   });
 
   it('/users (POST) - rejects invalid DTO payload with 400', async () => {
     const invalidUser = {
-      username: 'ab', // < 3 chars
+      username: 'ab',
       email: 'invalid-email-format',
-      extraField: 'not-allowed', // forbidden non-whitelisted
+      extraField: 'not-allowed',
     };
 
     const res = await request(app.getHttpServer())
@@ -185,7 +182,6 @@ describe('App & Rooms (e2e)', () => {
     });
 
     it('enforces private room gating with 403 Forbidden for non-members', async () => {
-      // Create private room as owner
       const created = await request(app.getHttpServer())
         .post('/rooms')
         .set(auth(owner))
@@ -197,13 +193,11 @@ describe('App & Rooms (e2e)', () => {
 
       const roomId = created.body.id;
 
-      // Owner can access
       await request(app.getHttpServer())
         .get(`/rooms/${roomId}`)
         .set(auth(owner))
         .expect(200);
 
-      // Outsider is blocked
       await request(app.getHttpServer())
         .get(`/rooms/${roomId}`)
         .set(auth(outsider))
@@ -222,20 +216,17 @@ describe('App & Rooms (e2e)', () => {
 
       const roomId = created.body.id;
 
-      // Member joins public room
       await request(app.getHttpServer())
         .post(`/rooms/${roomId}/join`)
         .set(auth(member))
         .expect(201);
 
-      // Member cannot update room (only OWNER)
       await request(app.getHttpServer())
         .patch(`/rooms/${roomId}`)
         .set(auth(member))
         .send({ name: 'Hacked Name' })
         .expect(403);
 
-      // Owner can update room
       const updated = await request(app.getHttpServer())
         .patch(`/rooms/${roomId}`)
         .set(auth(owner))
@@ -244,13 +235,11 @@ describe('App & Rooms (e2e)', () => {
 
       expect(updated.body.name).toBe('Renamed Lounge');
 
-      // Member cannot delete room
       await request(app.getHttpServer())
         .delete(`/rooms/${roomId}`)
         .set(auth(member))
         .expect(403);
 
-      // Owner can delete room
       await request(app.getHttpServer())
         .delete(`/rooms/${roomId}`)
         .set(auth(owner))
@@ -283,7 +272,6 @@ describe('App & Rooms (e2e)', () => {
       const address = (app.getHttpServer() as unknown as Server).address();
 
       const port = typeof address === 'object' && address ? address.port : 3000;
-      // The gateway no longer creates rooms on the fly: make one first.
       const alice = e2eUser('44444444-4444-4444-8444-444444444444', 'e2e_alice', 'alice@e2e.test');
       const bob = e2eUser('55555555-5555-4555-8555-555555555555', 'e2e_bob', 'bob@e2e.test');
       const created = await request(app.getHttpServer())
@@ -295,7 +283,6 @@ describe('App & Rooms (e2e)', () => {
 
       const wsUrl = `ws://127.0.0.1:${port}/rooms/${roomId}`;
 
-      // Connect Client 1 (the room owner)
       const client1 = new WebSocket(wsUrl, { headers: auth(alice) });
       const c1Events: any[] = [];
       client1.on('message', (data) => {
@@ -307,7 +294,6 @@ describe('App & Rooms (e2e)', () => {
         client1.on('error', (err) => reject(err));
       });
 
-      // Client 1 sends join
       client1.send(
         JSON.stringify({
           kind: 'join',
@@ -315,7 +301,6 @@ describe('App & Rooms (e2e)', () => {
         }),
       );
 
-      // Wait for presence event on Client 1
       await new Promise<void>((resolve) => {
         const interval = setInterval(() => {
           if (c1Events.some((e) => e.kind === 'presence')) {
@@ -329,7 +314,6 @@ describe('App & Rooms (e2e)', () => {
       expect(presenceEvent.participants).toHaveLength(1);
       expect(presenceEvent.participants[0].role).toBe('host');
 
-      // Connect Client 2
       const client2 = new WebSocket(wsUrl, { headers: auth(bob) });
       const c2Events: any[] = [];
       client2.on('message', (data) => {
@@ -341,7 +325,6 @@ describe('App & Rooms (e2e)', () => {
         client2.on('error', (err) => reject(err));
       });
 
-      // Client 2 sends join
       client2.send(
         JSON.stringify({
           kind: 'join',
@@ -349,7 +332,6 @@ describe('App & Rooms (e2e)', () => {
         }),
       );
 
-      // Wait for Client 1 to receive Bob's join event
       await new Promise<void>((resolve) => {
         const interval = setInterval(() => {
           if (c1Events.some((e) => e.kind === 'join')) {
@@ -359,7 +341,6 @@ describe('App & Rooms (e2e)', () => {
         }, 20);
       });
 
-      // Send chat from Client 1
       const uniqueMsgId = `msg-${Date.now()}`;
       client1.send(
         JSON.stringify({
@@ -373,7 +354,6 @@ describe('App & Rooms (e2e)', () => {
         }),
       );
 
-      // Wait for Client 2 to receive the chat message
       await new Promise<void>((resolve) => {
         const interval = setInterval(() => {
           if (c2Events.some((e) => e.kind === 'chat' && e.message.id === uniqueMsgId)) {
@@ -397,12 +377,10 @@ describe('App & Rooms (e2e)', () => {
   describe('/friends (Phase 7 Friendships & Social)', () => {
     const userA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    // Same username/email as the rows created below, as auth.users would carry.
     const tokenA = e2eUser(userA, 'user_a_friend', 'user_a@syncspace.local');
     const tokenB = e2eUser(userB, 'user_b_friend', 'user_b@syncspace.local');
 
     beforeEach(async () => {
-      // Ensure User A and User B exist in database
       const prisma = app.get(PrismaService);
       await prisma.friendship.deleteMany({
         where: {
@@ -445,7 +423,6 @@ describe('App & Rooms (e2e)', () => {
     });
 
     it('completes the full friendship lifecycle: request, accept, view, and unfriend', async () => {
-      // 1. User A sends request to User B
       const requestRes = await request(app.getHttpServer())
         .post('/friends/request')
         .set(auth(tokenA))
@@ -456,11 +433,9 @@ describe('App & Rooms (e2e)', () => {
       }
       expect(requestRes.status).toBe(201);
 
-
       const friendshipId = requestRes.body.id;
       expect(friendshipId).toBeDefined();
 
-      // 2. User B checks pending requests
       const bRequests = await request(app.getHttpServer())
         .get('/friends/requests')
         .set(auth(tokenB))
@@ -469,19 +444,16 @@ describe('App & Rooms (e2e)', () => {
       expect(bRequests.body.incoming).toHaveLength(1);
       expect(bRequests.body.incoming[0].id).toBe(friendshipId);
 
-      // 3. User A cannot self-accept
       await request(app.getHttpServer())
         .patch(`/friends/${friendshipId}/accept`)
         .set(auth(tokenA))
         .expect(403);
 
-      // 4. User B accepts
       await request(app.getHttpServer())
         .patch(`/friends/${friendshipId}/accept`)
         .set(auth(tokenB))
         .expect(200);
 
-      // 5. Both users see each other on /friends
       const aFriends = await request(app.getHttpServer())
         .get('/friends')
         .set(auth(tokenA))
@@ -498,7 +470,6 @@ describe('App & Rooms (e2e)', () => {
       expect(bFriends.body).toHaveLength(1);
       expect(bFriends.body[0].user.id).toBe(userA);
 
-      // 6. User search
       const searchRes = await request(app.getHttpServer())
         .get('/friends/search?q=user_b_friend')
         .set(auth(tokenA))
@@ -507,8 +478,6 @@ describe('App & Rooms (e2e)', () => {
       expect(searchRes.body).toHaveLength(1);
       expect(searchRes.body[0].username).toBe('user_b_friend');
 
-
-      // 7. Unfriend
       await request(app.getHttpServer())
         .delete(`/friends/${friendshipId}`)
         .set(auth(tokenA))
@@ -534,7 +503,6 @@ describe('App & Rooms (e2e)', () => {
     beforeEach(async () => {
       const prisma = app.get(PrismaService);
       const people = [tokenC, tokenD, tokenE];
-      // Cascades remove their friendships and direct messages.
       await prisma.user.deleteMany({
         where: {
           OR: people.flatMap((p) => [{ id: p.sub }, { username: p.username }, { email: p.email }]),
@@ -564,7 +532,6 @@ describe('App & Rooms (e2e)', () => {
         .send({ content: 'are you there?' })
         .expect(201);
 
-      // Dave sees one conversation with two unread messages.
       const inbox = await request(server).get('/direct-messages').set(auth(tokenD)).expect(200);
       expect(inbox.body).toHaveLength(1);
       expect(inbox.body[0]).toMatchObject({
@@ -573,7 +540,6 @@ describe('App & Rooms (e2e)', () => {
         lastMessage: { text: 'are you there?', mine: false },
       });
 
-      // Reading the thread returns messages oldest first and marks them read.
       const thread = await request(server).get('/direct-messages/dm_carol').set(auth(tokenD)).expect(200);
       expect(thread.body.hasMore).toBe(false);
       expect(thread.body.messages.map((m: { text: string }) => m.text)).toEqual(['hi dave', 'are you there?']);
@@ -581,11 +547,9 @@ describe('App & Rooms (e2e)', () => {
       const inboxAfter = await request(server).get('/direct-messages').set(auth(tokenD)).expect(200);
       expect(inboxAfter.body[0].unread).toBe(0);
 
-      // Carol now sees her messages as read.
       const carolView = await request(server).get('/direct-messages/dm_dave').set(auth(tokenC)).expect(200);
       expect(carolView.body.messages.every((m: { readAt: number | null }) => m.readAt !== null)).toBe(true);
 
-      // Paging back from the newest message returns the older one.
       const newest = carolView.body.messages[1].id;
       const older = await request(server)
         .get(`/direct-messages/dm_dave?before=${newest}&limit=5`)
@@ -641,7 +605,6 @@ describe('App & Rooms (e2e)', () => {
           with: { username: 'dm_carol' },
           message: { id: sent.body.id, text: 'live hello', mine: false },
         });
-        // Carol's own socket (another tab) gets her copy too.
         expect(await waitFor(carol.events, 'dm')).toMatchObject({
           with: { username: 'dm_dave' },
           message: { id: sent.body.id, mine: true },
@@ -681,7 +644,6 @@ describe('App & Rooms (e2e)', () => {
               }
             }, 10);
           });
-          // Give both instances' subscribers time to be ready.
           await new Promise((r) => setTimeout(r, 300));
 
           await request(app.getHttpServer())

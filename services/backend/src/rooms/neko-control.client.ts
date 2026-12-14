@@ -31,12 +31,12 @@ export class NekoControlClient {
     return (await response.json()) as NekoSession[];
   }
 
-  async login(sessionId: number, userId: string, password: string): Promise<string | null> {
+  async login(sessionId: number, username: string, password: string): Promise<string | null> {
     if (await this.sessions(sessionId) === null) return null;
     const response = await this.request(sessionId, '/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: userId, password }),
+      body: JSON.stringify({ username, password }),
     });
     if (!response.ok) throw new ServiceUnavailableException('Could not sign in to the virtual browser.');
     const { token } = (await response.json()) as { token?: string };
@@ -44,10 +44,10 @@ export class NekoControlClient {
     return token;
   }
 
-  async give(sessionId: number, userId: string, onlyIfVacant: boolean) {
+  async give(sessionId: number, username: string, onlyIfVacant: boolean) {
     const sessions = await this.sessions(sessionId);
     if (!sessions) throw new ConflictException('Start a new room to use browser handoff controls.');
-    const viewer = sessions.find(({ profile, state }) => profile.name === userId && state.is_connected);
+    const viewer = sessions.find(({ profile, state }) => profile.name === username && state.is_connected);
     if (!viewer) throw new ConflictException('Wait for this person to connect to the virtual browser.');
     if (onlyIfVacant) {
       const status = await this.request(sessionId, '/room/control');
@@ -59,9 +59,9 @@ export class NekoControlClient {
     return true;
   }
 
-  async disconnect(sessionId: number, userId: string) {
+  async disconnect(sessionId: number, username: string) {
     const sessions = await this.sessions(sessionId);
-    await Promise.all((sessions ?? []).filter(({ profile }) => profile.name === userId).map(async (session) => {
+    await Promise.all((sessions ?? []).filter(({ profile }) => profile.name === username).map(async (session) => {
       const response = await this.request(sessionId, `/sessions/${encodeURIComponent(session.id)}`, { method: 'DELETE' });
       if (!response.ok && response.status !== 404) {
         throw new ServiceUnavailableException('Could not revoke the virtual browser session.');

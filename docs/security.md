@@ -9,7 +9,9 @@ What protects SyncSpace at the infrastructure level, what each measure stops, an
 - The private key is generated locally and ignored by Git (`.gitignore`), never committed.
 - Locally the certificate is self-signed, so browsers warn and `curl` needs `-k`. On a server, replace it with a Let's Encrypt certificate.
 
-Check: `openssl s_client -connect localhost:8443 </dev/null | grep -E "subject|Protocol"`.
+- Every answer of the HTTPS gateway carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Frame-Options: SAMEORIGIN` (no other site can frame SyncSpace). `Strict-Transport-Security` waits for a trusted certificate, and a `Content-Security-Policy` for the list of the frontend's sources.
+
+Check: `openssl s_client -connect localhost:8443 </dev/null | grep -E "subject|Protocol"`, and `curl -ksI https://localhost:8443/ | grep -iE 'x-frame|nosniff|referrer'`.
 
 ## 2. Web Application Firewall (ModSecurity + OWASP CRS)
 
@@ -36,7 +38,8 @@ Only audit parts **A, H and Z** are kept: client, request line, status and match
 
 - **Postgres** is only on the `database` network, which is `internal`. Nginx and the internet cannot reach it, and it cannot reach the internet.
 - **Host ports** are all bound to `127.0.0.1`, so other machines on the same network cannot reach Kibana, Prometheus or Grafana. Vault has no host port at all.
-- **The backend** is only reachable from outside through Nginx, so every request passes the WAF. Port 3002 is for local debugging.
+- **Admin consoles** go through Nginx over HTTPS (3001 Grafana, 5601 Kibana, 9090 Prometheus). Grafana and Kibana have their own logins. Prometheus has none, so Nginx asks for `PROMETHEUS_USER` / `PROMETHEUS_PASSWORD` (`auth_basic`, a SHA-512 hash written at start by `infra/nginx/40-prometheus-htpasswd.sh`). With no password set, port 9090 refuses everyone.
+- **The backend** is only reachable from outside through Nginx, so every request passes the WAF. It has no host port.
 
 ## 4. Docker socket hardening
 
@@ -75,7 +78,7 @@ How it works:
 
 1. **`vault-init`** (`services/vault/init.sh`) runs on every `make up`. On the first run it initializes Vault: 1 unseal key and a root token, stored in the `vault_init` volume, which only this job mounts. On every run it unseals Vault, which seals itself on each restart, then writes the secrets under `secret/auth`, `secret/backend` and `secret/orchestrator` (KV v2).
 2. It writes **one policy per service**, which can only *read* that service's path, and creates **one token per service** in its own volume (`vault_token_auth`…). Each service mounts only its own volume, read-only. The previous token is revoked on each run.
-3. **`vault-unseal`** (`services/vault/unseal.sh`) runs all the time. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot), and `vault-init` only runs on `make up`, so this loop checks every 5 s and unseals Vault again with the same key. The services recover on their own; no `make up` is needed.
+3. Vault seals itself whenever its container restarts (a crash, `docker restart`, a reboot). Nothing unseals it until the next `make up`, which runs `vault-init` again; until then the services that read secrets cannot start.
 4. Each service starts through **`services/vault/load-secrets.mjs`**: it reads the token, fetches its secrets, adds them to the environment and runs the real command. The service code is unchanged.
 5. An **audit log** (`/vault/logs/audit.log`) records every request, with secret values hashed.
 
@@ -87,7 +90,7 @@ What this gives you:
 
 **Limits:**
 
-- With a single unseal key stored next to Vault (read by `vault-init` and `vault-unseal`), anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5).
+- With a single unseal key stored next to Vault (read by `vault-init`), anyone with root on the Docker host can unseal it. In production you would use auto-unseal (a cloud KMS) or split the key between several people (Shamir, e.g. 3 of 5).
 - Traffic to Vault is plain HTTP, but only on an internal network that no browser can reach.
 - `disable_mlock = true` (`services/vault/config.hcl`): Vault normally locks its memory so secrets never reach swap, but rootless Docker caps how much memory a user can lock, and Vault then refuses to start ("Failed to lock memory: cannot allocate memory"). Unsealed secrets in Vault's memory can therefore be swapped to disk; the stored data stays encrypted either way. On a server with normal Docker, set it back to `false` and add `ulimits: memlock: -1` to the vault service.
 
@@ -113,7 +116,6 @@ A nightly snapshot of the log indices is kept 90 days on the `elasticsearch_snap
 |---|---|
 | Vault unseal key is stored on the same host (see the limits above). Auto-unseal or Shamir key holders on a real server. | DevOps, at deployment |
 | cAdvisor mounts `/var/run` read-only, which includes the Docker socket, so the socket proxy is not the only container that can reach it. | DevOps |
-| An access token stays valid for up to 15 minutes after its account is deleted or demoted: `/internal/verify` checks the signature and expiry, not whether the account still exists or its current role. | Dev 4 |
 | Deleting a user in the auth service leaves the backend's copy (search, friends, rooms, messages). | Dev 3 + Dev 4 |
 | Production TLS certificate (Let's Encrypt) and firewall rules for 443 and the Neko UDP range. | DevOps, at deployment |
 | TURN server for WebRTC users behind strict NAT. | DevOps + Dev 2 |

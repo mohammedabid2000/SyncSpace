@@ -189,11 +189,13 @@ Details: [networking](docs/networking.md) · [security](docs/security.md) · [de
 - Gateway routes: `/api/` → backend REST, `/ws/` → backend WebSocket gateway, everything else → React.
 - Network isolation: internal `database` and `docker-api` networks, all host ports on `127.0.0.1`.
 - Docker socket hardening: the orchestrator reaches Docker only through `docker-socket-proxy` (container endpoints only).
-- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed again by `vault-unseal` after any restart, one read-only token per service, loaded at startup by `services/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
+- Vault in server mode: secrets generated or copied into Vault by `vault-init`, unsealed by `vault-init` on every `make up`, one read-only token per service, loaded at startup by `services/vault/load-secrets.mjs`; no secrets in the containers' environment (see `docs/security.md`).
 - ELK: Nginx access log and WAF audit log → Filebeat → Logstash; every service's stdout/stderr → Docker GELF → Logstash; Elasticsearch → three provisioned Kibana dashboards. Least-privilege accounts, no secrets in the logs, 30-day retention, nightly snapshots kept 90 days.
+- Database backups: `make db-backup` (newest 14 kept) and `make db-restore-check`, which proves a dump restores without touching the live data.
+- Browser security headers on the gateway: `nosniff`, a strict `Referrer-Policy`, `X-Frame-Options: SAMEORIGIN`.
 - Gateway routes for every service: `/api/auth/` and `/api/rbac/` → auth, `/neko/<id>/` → that room's Neko container.
 - Google login settings through Vault (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`): it works as soon as the team registers a Google OAuth client.
-- Monitoring: Prometheus (node-exporter, cAdvisor, and the Postgres exporter with its own read-only `pg_monitor` role), alert rules, three provisioned Grafana dashboards.
+- Monitoring: Prometheus (node-exporter, cAdvisor, and the Postgres exporter with its own read-only `pg_monitor` role), alert rules, four provisioned Grafana dashboards (the custom **SyncSpace overview**, plus Node Exporter Full, cAdvisor and PostgreSQL). Prometheus asks for a login through Nginx.
 - Runs on rootless Docker and slow machines: Vault without memory locking (`disable_mlock`), a Postgres healthcheck over TCP, setup jobs that retry while Elasticsearch is slow, generous healthcheck grace periods, measured RAM needs in `docs/deployment.md`.
 - The gateway survives restarts: nginx looks up auth, the backend and the frontend again every 2 s, so a container that comes back with a new IP is reached again instead of answering 502 until nginx restarts.
 - CI: Compose validation, build and unit tests for the frontend, backend and orchestrator, an install and parse check for the auth service, Docker image builds, Trivy scan. CD over SSH, skipped until the server secrets exist.

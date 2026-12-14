@@ -16,7 +16,7 @@ HTTP_URL ?= http://localhost:8080
 HTTPS_URL ?= https://localhost:8443
 
 .DEFAULT_GOAL := up
-.PHONY: up down logs re config ps test db-up db-test psql update-db admin certs env neko-image
+.PHONY: up down logs re config ps test db-up db-test psql update-db db-backup db-restore-check admin certs env neko-image
 
 # The Neko image comes last, so a failed download never keeps the site down.
 PULL_NEKO = $(if $(filter orchestrator,$(SERVICES)),$(MAKE) --no-print-directory neko-image)
@@ -60,7 +60,9 @@ test:
 	$(COMPOSE) exec -T elasticsearch sh -c 'curl -fsS -o /dev/null -u "elastic:$$ELASTIC_PASSWORD" http://kibana:5601/api/saved_objects/dashboard/syncspace-gateway'
 	$(COMPOSE) exec -T prometheus wget -q -O - http://postgres-exporter:9187/metrics | grep -q '^pg_up 1'
 	curl -kfsS -o /dev/null https://localhost:3001/api/health
-	curl -kfsS -o /dev/null https://localhost:9090/-/ready
+	$(COMPOSE) exec -T prometheus wget -q -O /dev/null http://localhost:9090/-/ready
+	curl -ks -o /dev/null -w "%{http_code}" https://localhost:9090/-/ready | grep -q 401
+	$(COMPOSE) exec -T nginx sh -c '[ -z "$$PROMETHEUS_PASSWORD" ] || curl -kfsS -o /dev/null -u "$$PROMETHEUS_USER:$$PROMETHEUS_PASSWORD" https://localhost:9090/-/ready'
 	curl -ks -o /dev/null -w "%{http_code}" https://localhost:5601/api/status | grep -qE '^(200|401)$$'
 	curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/ | grep -q 301
 
@@ -77,6 +79,14 @@ psql:
 # Apply the configured password without deleting PostgreSQL data.
 update-db:
 	bash scripts/update-db.sh "$(ENV_FILE)"
+
+# Dump the database to backups/ (newest 14 kept), and prove the newest dump
+# restores, in a temporary database that is dropped afterwards.
+db-backup:
+	bash scripts/db-backup.sh "$(ENV_FILE)"
+
+db-restore-check:
+	bash scripts/db-restore-check.sh "$(ENV_FILE)"
 
 admin:
 	$(COMPOSE) exec -T auth node /vault/load-secrets.mjs node --input-type=module < scripts/create-local-admin.mjs

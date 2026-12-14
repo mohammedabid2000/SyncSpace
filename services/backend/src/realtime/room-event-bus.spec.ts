@@ -4,7 +4,6 @@ import { RoomEventBus, ROOM_EVENTS_CHANNEL } from './room-event-bus.js';
 import { PresenceService } from './presence.service.js';
 import type { Participant, RoomEvent } from './types.js';
 
-/** Stands in for Redis: every bus on the same network hears every publish. */
 class FakeNetwork {
   readonly buses: RoomEventBus[] = [];
 
@@ -13,7 +12,6 @@ class FakeNetwork {
     Object.defineProperty(bus, 'enabled', { get: () => true });
     bus.publish = (roomId: string, event: RoomEvent) => {
       const raw = JSON.stringify({ origin: bus.instanceId, roomId, event });
-      // Redis echoes to the publisher too; the bus must drop its own message.
       for (const other of this.buses) other.receive(raw);
     };
     this.buses.push(bus);

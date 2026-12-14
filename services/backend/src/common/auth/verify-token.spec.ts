@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { toAuthenticatedUser, verifyAccessToken } from './verify-token.js';
 
-/** Exactly what services/auth/src/routes/internal.js returns for a valid token. */
 const authServiceBody = {
   valid: true as const,
   sub: '3c3c6263-0000-4000-8000-000000000000',

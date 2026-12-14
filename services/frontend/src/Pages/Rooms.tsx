@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { RotateCw, Users } from "lucide-react";
 import AppNav from "../components/AppNav";
+import LegalFooter from "../components/LegalFooter";
 import Button from "../components/Button";
 import Card from "../components/Card";
 import { LoadingStatus, RoomCardSkeleton } from "../components/Skeleton";
@@ -101,7 +102,7 @@ export default function Rooms() {
                 <Card as="li" key={roomId} className="flex items-center justify-between gap-3 p-4">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{room.name}</p>
-                    <p className="truncate text-sm text-muted-foreground">Invited by {sender.displayName || sender.username}</p>
+                    <p className="truncate text-sm text-muted-foreground">Invited by {sender.displayName?.trim() || sender.username}</p>
                   </div>
                   <Button size="sm" disabled={joining !== null} onClick={() => accept(roomId)}>
                     {joining === roomId ? "Joining…" : "Join"}
@@ -177,6 +178,7 @@ export default function Rooms() {
           </ul>
         )}
       </main>
+      <LegalFooter />
     </div>
   );
 }

@@ -1,5 +1,9 @@
 .env
+# Database dumps (make db-backup): real user data.
+backups/
 node_modules
+
+READ.md
 
 # Generate TLS material locally; never commit private keys.
 /infra/nginx/certs/*.key

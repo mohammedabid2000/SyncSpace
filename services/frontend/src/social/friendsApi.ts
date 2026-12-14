@@ -19,7 +19,12 @@ export interface Relationship {
 }
 
 function toPerson(user: FriendUser, online = false): Person {
-  return { name: user.username, photo: user.avatar ?? undefined, online };
+  return {
+    name: user.displayName?.trim() || user.username,
+    username: user.username,
+    photo: user.avatar ?? undefined,
+    online,
+  };
 }
 
 export function listFriends(signal?: AbortSignal) {

@@ -23,19 +23,30 @@ export async function internalRoutes(fastify) {
         return reply.code(401).send({ valid: false, error: 'Missing token' });
       }
 
+      let payload;
       try {
-        const payload = fastify.jwt.verify(token);
-        return reply.code(200).send({
-          valid: true,
-          sub: payload.sub,
-          userId: payload.sub,
-          username: payload.username,
-          email: payload.email,
-          globalRole: payload.role,
-        });
+        payload = fastify.jwt.verify(token);
       } catch {
         return reply.code(401).send({ valid: false, error: 'Invalid or expired token' });
       }
+
+      const result = await fastify.db.query(
+        'SELECT id, username, email, global_role FROM auth.users WHERE id = $1',
+        [payload.sub],
+      );
+      const user = result.rows[0];
+      if (!user) {
+        return reply.code(401).send({ valid: false, error: 'User account no longer exists' });
+      }
+
+      return reply.code(200).send({
+        valid: true,
+        sub: user.id,
+        userId: user.id,
+        username: user.username,
+        email: user.email,
+        globalRole: user.global_role,
+      });
     },
   );
 }

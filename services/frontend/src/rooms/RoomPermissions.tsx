@@ -7,11 +7,22 @@ import type { Room } from "../data/types";
 type Member = NonNullable<Room["members"]>[number];
 type Action = "control" | "moderator" | "member" | "kick";
 
-export default function RoomPermissions({ roomId, hostId, member, controlling, onRoleChange, onKick }: {
+export default function RoomPermissions({
+  roomId,
+  hostId,
+  member,
+  controlling,
+  canManage = true,
+  canKick = true,
+  onRoleChange,
+  onKick,
+}: {
   roomId: string;
   hostId: string;
   member: Member;
   controlling: boolean;
+  canManage?: boolean;
+  canKick?: boolean;
   onRoleChange: (role: "MODERATOR" | "MEMBER") => void;
   onKick: () => void;
 }) {
@@ -57,13 +68,19 @@ export default function RoomPermissions({ roomId, hostId, member, controlling, o
         </div>
       ) : (
         <div className="flex flex-wrap justify-center gap-2">
-          <Button size="sm" variant="outline" disabled={pending} onClick={() => change("control")}>
-            {controlling ? "Take back control" : "Give control"}
-          </Button>
-          <Button size="sm" variant="outline" disabled={pending} onClick={() => change(member.role === "MODERATOR" ? "member" : "moderator")}>
-            {member.role === "MODERATOR" ? "Remove moderator role" : "Make moderator"}
-          </Button>
-          <Button size="sm" variant="dangerOutline" disabled={pending} onClick={() => setConfirmKick(true)}>Kick</Button>
+          {canManage && (
+            <>
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => change("control")}>
+                {controlling ? "Take back control" : "Give control"}
+              </Button>
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => change(member.role === "MODERATOR" ? "member" : "moderator")}>
+                {member.role === "MODERATOR" ? "Remove moderator role" : "Make moderator"}
+              </Button>
+            </>
+          )}
+          {canKick && (
+            <Button size="sm" variant="dangerOutline" disabled={pending} onClick={() => setConfirmKick(true)}>Kick</Button>
+          )}
         </div>
       )}
     </section>

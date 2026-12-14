@@ -26,7 +26,6 @@ describe('DirectMessagesController', () => {
       controllers: [DirectMessagesController],
       providers: [
         { provide: DirectMessagesService, useValue: service },
-        // AuthGuard's dependency; the guard itself is not exercised here.
         { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
       ],
     }).compile();

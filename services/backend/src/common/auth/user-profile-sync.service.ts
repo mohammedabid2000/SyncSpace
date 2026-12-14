@@ -1,11 +1,9 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../types/authenticated-user.type.js';
 
-/** How long a synced profile is trusted before PostgreSQL is checked again. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
-/** Upper bound on cached users, so the map cannot grow without limit. */
 const CACHE_MAX_ENTRIES = 10_000;
 
 interface CachedProfile {
@@ -14,22 +12,28 @@ interface CachedProfile {
   expiresAt: number;
 }
 
-/**
- * Makes sure every authenticated caller has a users row carrying the same
- * username and email as auth.users. Run right after token verification (HTTP
- * AuthGuard and WebSocket gateway), so friends, users, rooms and chat can rely
- * on the row existing.
- *
- * It writes only when the row is missing or its username/email changed: a
- * short in-memory cache skips the database entirely for recently seen users,
- * and otherwise one indexed read decides whether a write is needed.
- * displayName and avatar are left alone: the token does not carry them.
- */
+export interface ProfileChange {
+  userId: string;
+  oldUsername: string;
+  newUsername: string;
+}
+
+export type ProfileChangeHandler = (change: ProfileChange) => void;
+
 @Injectable()
 export class UserProfileSyncService {
   private readonly cache = new Map<string, CachedProfile>();
+  private readonly listeners: ProfileChangeHandler[] = [];
 
   constructor(private readonly prisma: PrismaService) {}
+
+  onProfileChanged(handler: ProfileChangeHandler): void {
+    this.listeners.push(handler);
+  }
+
+  invalidate(userId: string): void {
+    this.cache.delete(userId);
+  }
 
   async sync(user: AuthenticatedUser): Promise<void> {
     const now = Date.now();
@@ -48,24 +52,42 @@ export class UserProfileSyncService {
       select: { username: true, email: true },
     });
 
+    if (!existing) {
+      const deleted = await this.prisma.deletedUser.findUnique({
+        where: { id: user.sub },
+        select: { id: true },
+      });
+      if (deleted) {
+        throw new UnauthorizedException('This account was deleted');
+      }
+    }
+
     if (
       !existing ||
       existing.username !== user.username ||
       existing.email !== user.email
     ) {
       await this.write(user);
+      if (existing && existing.username !== user.username) {
+        for (const listener of this.listeners) {
+          listener({
+            userId: user.sub,
+            oldUsername: existing.username,
+            newUsername: user.username,
+          });
+        }
+      }
     }
 
     this.remember(user, now);
   }
 
-  /** Upsert, so two first requests racing each other do not both try to insert. */
   private async write(user: AuthenticatedUser): Promise<void> {
     try {
       await this.prisma.user.upsert({
         where: { id: user.sub },
         update: { username: user.username, email: user.email },
-        create: { id: user.sub, username: user.username, email: user.email },
+        create: { id: user.sub, username: user.username, email: user.email, displayName: user.username },
       });
     } catch (error) {
       if (
@@ -81,7 +103,6 @@ export class UserProfileSyncService {
   }
 
   private remember(user: AuthenticatedUser, now: number): void {
-    // Re-insert so the Map's insertion order tracks recency.
     this.cache.delete(user.sub);
     if (this.cache.size >= CACHE_MAX_ENTRIES) {
       const oldest = this.cache.keys().next().value;

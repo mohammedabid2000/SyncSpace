@@ -19,7 +19,6 @@ describe('FriendsService', () => {
     };
   };
   let presence: {
-    getOnlineUsernames: ReturnType<typeof vi.fn>;
     isUserIdOnline: ReturnType<typeof vi.fn>;
   };
 
@@ -40,8 +39,7 @@ describe('FriendsService', () => {
     };
 
     presence = {
-      getOnlineUsernames: vi.fn().mockReturnValue(new Set(['bob'])),
-      isUserIdOnline: vi.fn().mockReturnValue(false),
+      isUserIdOnline: vi.fn().mockImplementation((id: string) => id === 'u2'),
     };
 
     service = new FriendsService(
@@ -114,11 +112,27 @@ describe('FriendsService', () => {
       const res = await service.getFriends('u1');
       expect(res).toHaveLength(1);
       expect(res[0].user.username).toBe('bob');
-      expect(res[0].online).toBe(true); // bob is in presence mock
+      expect(res[0].online).toBe(true);
+    });
+
+    it('marks a friend offline when only someone with the same name is online', async () => {
+      presence.isUserIdOnline.mockReturnValue(false);
+      prisma.friendship.findMany.mockResolvedValue([
+        {
+          id: 'f1',
+          requesterId: 'u1',
+          addresseeId: 'u2',
+          requester: { id: 'u1', username: 'alice', displayName: 'Alice' },
+          addressee: { id: 'u2', username: 'bob', displayName: 'Bob' },
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const res = await service.getFriends('u1');
+      expect(res[0].online).toBe(false);
     });
 
     it('marks a friend online who has the app open outside any room', async () => {
-      presence.getOnlineUsernames.mockReturnValue(new Set());
       presence.isUserIdOnline.mockImplementation((id: string) => id === 'u2');
       prisma.friendship.findMany.mockResolvedValue([
         {

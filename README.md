@@ -1,235 +1,133 @@
-*This project has been created as part of the 42 curriculum by mohabid, ybenzidi, `<login-anass>`, `<login-hamza>`, `<login-ayman>`.*
-
-<!-- TODO (team): replace the three placeholders above with the real 42 logins. -->
+*This project has been created as part of the 42 curriculum by mohabid, ybenzidi, aelbouss, hhammouc, aabouriz.*
 
 # SyncSpace
 
 ## Description
 
-**SyncSpace** is a watch-together and browse-together platform. Friends open a **room**, and the room gets its own **shared web browser** that runs in an isolated container on the server. Everyone in the room watches the same browser live, chats beside it, sees each other's cursors and presence, and the room owner hands over control of the mouse and keyboard to whoever should drive.
+**SyncSpace** is a self-hosted watch-together and browse-together platform. Users create a room that launches an isolated **shared Firefox browser** (Neko) inside a Docker container on the server. Everyone watches the live WebRTC stream in sync, chats in real time, and authorized members take control of mouse and keyboard without screen-sharing or external accounts.
 
-Goal: make "let's watch / browse this together" as easy as sending a link, without screen-sharing tools, installs or accounts on third-party sites.
-
-**Key features**
-
-- Sign up and sign in with email and password, or with Google (OAuth 2.0).
-- Profiles with display name and avatar, friends with online status, friend requests and blocking.
-- Rooms: public or private, member limit, invitations to friends, per-room roles (owner, moderator, member).
-- A **shared Firefox per room** (Neko), started on demand, streamed to every member over WebRTC, with control hand-off.
-- Real-time room chat, typing indicators, live cursors and presence (WebSockets, scaled with Redis pub/sub).
-- Direct messages between friends with unread counters and read state.
-- Admin area: manage users (role, delete) and rooms.
-- Installable Progressive Web App with an offline page.
-- Behind the app: HTTPS everywhere, ModSecurity WAF, HashiCorp Vault for secrets, ELK for logs, Prometheus + Grafana for metrics, everything started with one command.
+**Key features:**
+- Email/password authentication + Google OAuth 2.0, JWT access tokens, rotating `HttpOnly` refresh cookies.
+- User profiles with custom avatar upload (default initials avatar), friends list with live online status, and direct messages.
+- Public/private rooms with member limits, friend invitations, per-room roles (`OWNER`, `MODERATOR`, `MEMBER`), real-time chat, typing indicators, and presence.
+- On-demand shared Firefox browser per room streamed via WebRTC with role-based control hand-off.
+- Global Admin dashboard (`/admin`) to manage users (username, display name, role, deletion) and rooms.
+- Installable Progressive Web App (PWA) with offline support and legal pages (Privacy Policy & Terms of Service).
+- HTTPS everywhere via Nginx + OWASP ModSecurity WAF, HashiCorp Vault for secrets, and Prometheus + Grafana monitoring.
 
 ## Instructions
 
 ### Prerequisites
-
-| Tool | Version | Why |
-|---|---|---|
-| Linux host | any recent distribution | Tested on Ubuntu; the Neko media ports need a real network interface |
-| Docker Engine | 24+ (rootful or rootless) | Runs every service |
-| Docker Compose | v2 (`docker compose`) | Orchestration |
-| GNU Make, Bash, curl, OpenSSL | any | `make` targets, local certificate, smoke tests |
-| Google Chrome | latest stable | The supported browser |
-| Free disk | ~8 GB | Images (the Neko Firefox image alone is ~2 GB) |
-
-Free local ports: `8080`, `8443` (app), `3001`, `5601`, `9090` (admin consoles), UDP/TCP `55000–55099` (browser video).
+- Linux host with Docker, Docker Compose v2, Make, Bash, curl, OpenSSL, and Chrome.
+- Free ports: `8080`, `8443`, `3001`, `5601`, `9090`, UDP/TCP `55000–55099`.
 
 ### Configuration (`.env`)
-
-- `make` creates `.env` from `.env.example` on the first run. `.env` is ignored by Git.
-- Application secrets (JWT key, service tokens, database URL) are **not** in `.env`: Vault generates or stores them on the first start.
-- Optional settings in `.env`:
-  - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: enable "Sign in with Google". Leave `GOOGLE_REDIRECT_URI` unset; the default `https://localhost:8443/api/auth/google/callback` is correct. The Google account used to sign in must be allowed in the Google Cloud console (test user) while the OAuth app is in testing mode.
-  - `NEKO_WEBRTC_NAT1TO1`: leave empty. `make` then uses this machine's LAN address for the browser video. Set it only to force an address (a server's public IP, for example).
-  - `ADMIN_BOOTSTRAP_EMAIL`: whoever registers with this email becomes a global admin.
+- `make` creates `.env` from `.env.example` (gitignored). App secrets (`JWT_SECRET`, `ORCHESTRATOR_API_TOKEN`, `DATABASE_URL`) are loaded from **HashiCorp Vault**.
+- Optional `.env` keys: `ADMIN_BOOTSTRAP_EMAIL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEKO_WEBRTC_NAT1TO1`.
 
 ### Run
-
 ```bash
-make            # build and start everything (first run: several minutes)
-make test       # smoke tests: app, API, WebSocket, Vault, ELK, monitoring
-make admin      # optional: create a local admin account (see scripts/create-local-admin.mjs)
-make logs       # follow the logs
-make down       # stop (data is kept)
-make re         # stop, delete all data, start fresh
+make        # build and start
+make down   # stop (keep data)
+make re     # reset volumes and rebuild
 ```
 
-Then open:
-
-| URL | What |
-|---|---|
-| https://localhost:8443 | SyncSpace (the certificate is self-signed: accept it once) |
-| https://localhost:3001 | Grafana (`GRAFANA_USER` / `GRAFANA_PASSWORD` from `.env`) |
-| https://localhost:5601 | Kibana (`elastic` / `ELASTIC_PASSWORD` from `.env`) |
-| https://localhost:9090 | Prometheus |
-
-Plain `http://localhost:8080` redirects to HTTPS. More: [`README-devops.md`](README-devops.md), [`docs/troubleshooting.md`](docs/troubleshooting.md).
+App: **`https://localhost:8443`** · Grafana: **`https://localhost:3001`** · Prometheus: **`https://localhost:9090`**.
 
 ## Team Information
 
-<!-- TODO (team): confirm who holds PO, PM and Tech Lead. Each line below lists the domain each person owns, taken from the work distribution and the Git history. -->
-
-| Member | Login | Role(s) | Responsibilities |
+| Member | 42 Login | Role | Responsibilities |
 |---|---|---|---|
-| Yasser Benzidiya | ybenzidi | Developer (Frontend) · TODO (team): PO / PM / Tech Lead? | React/TypeScript app: pages, routing, chat UI, profiles, friends, admin area, design system, PWA, client-side live state |
-| Hamza Hammouch | `<login-hamza>` | Developer (Streaming) · TODO (team) | Orchestrator service: Neko container lifecycle through the Docker Engine API, sessions, ports, browser control |
-| Anass El Boussaili | `<login-anass>` | Developer (Backend) · TODO (team) | NestJS backend: database schema, Prisma, REST API, WebSocket gateway (chat, cursors, presence), Redis pub/sub |
-| Ayman Abourizq | `<login-ayman>` | Developer (Identity) · TODO (team) | Auth service: passwords, JWT, refresh rotation, RBAC, Google OAuth; HashiCorp Vault |
-| Mohammed Abid | mohabid | Developer (DevOps & security) · TODO (team) | Docker Compose, Nginx + TLS + ModSecurity, ELK, Prometheus/Grafana, Docker socket hardening, docs |
+| Hamza Hammouch | `hhammouc` | **Product Owner (PO)**, Developer | Product vision, Neko orchestrator microservice, Docker Engine API lifecycle & WebRTC browser control |
+| Mohammed Abid | `mohabid` | **Project Manager (PM)**, Developer | Project coordination, Docker Compose, Nginx TLS + ModSecurity WAF, Prometheus/Grafana, socket proxy |
+| Yasser Benzidiya | `ybenzidi` | **Tech Lead**, Developer | Technical architecture, React/TypeScript frontend, design system, PWA, legal pages, Neko client & live UI state |
+| Anass El Boussaili | `aelbouss` | **Developer** | NestJS core backend, Prisma ORM & PostgreSQL `public` schema, rooms/friends/DMs, WebSocket gateways, Redis pub/sub |
+| Ayman Abourizq | `aabouriz` | **Developer** | Fastify auth microservice (`auth` schema, Argon2id, JWT, refresh rotation, RBAC, Google OAuth) & HashiCorp Vault (`services/vault`) |
 
 ## Project Management
 
-- **Work split by domain**: five owners (frontend, streaming, backend, identity, DevOps), so merges rarely touch the same files.
-- **Git workflow**: one branch per feature (`feature/*`, `fix/*`), merged into `develop` through GitHub pull requests; `main` holds the reviewed state.
-- **Communication**: Discord for daily coordination and hand-offs.
-- TODO (team): meeting rhythm (weekly sync?), task tracking tool (GitHub Issues / Projects, Trello…), how reviews were assigned.
+- **Organization:** Domain-based ownership across five areas (frontend, backend, auth/vault, streaming orchestrator, DevOps) to minimize merge conflicts.
+- **Workflow & Reviews:** Feature branches (`feature/*`, `fix/*`) merged into `develop` via GitHub Pull Requests reviewed by affected domain owners; `main` holds the validated release state.
+- **Tools & Communication:** GitHub (branches, PRs, CI) for tracking and reviews; **Discord** for daily coordination and milestone sync meetings.
 
 ## Technical Stack
 
-| Layer | Technology | Why |
+| Layer | Technologies | Justification |
 |---|---|---|
-| Frontend | React 19, TypeScript, React Router, Vite, Tailwind CSS 4 | Component model and ecosystem; Tailwind for a consistent, responsive design system |
-| Shared browser client | `@m1k1o/neko` client library | Proven WebRTC client for Neko; we focused our effort on orchestration, roles and integration |
-| Backend API | NestJS 12 (TypeScript), `ws` WebSockets | Modules, guards and DTO validation; one gateway for room events |
-| Auth service | Fastify 5, `@fastify/jwt`, Argon2id, Swagger | Small, fast service with a single responsibility |
-| Orchestrator | NestJS + dockerode | Starts and stops one Neko Firefox container per room |
-| Database | PostgreSQL 17 | Relational data (users, rooms, members, friendships, messages) with strong constraints and transactions |
-| ORM | Prisma 6 (backend); SQL migrations (auth schema) | Typed queries and versioned migrations |
-| Cache / bus | Redis 8 | Pub/sub so room events reach every backend instance |
-| Gateway | Nginx + OWASP ModSecurity CRS | TLS termination, WAF, rate limiting, single entry point |
-| Secrets | HashiCorp Vault 1.21 (server mode) | Secrets encrypted at rest, one read-only token per service |
-| Logs | Elasticsearch, Logstash, Kibana, Filebeat 8.11 | Central logs, retention and archive policies, dashboards |
-| Metrics | Prometheus, Grafana, node-exporter, cAdvisor, postgres-exporter | Metrics, alert rules, dashboards |
-
-**Major choices**
-
-- **Microservices** (auth, backend, orchestrator) so identity, room logic and container control can fail and scale separately, and the Docker API is reachable from one small service only.
-- **Neko in containers** instead of screen sharing: every room gets a clean, isolated browser that no member's machine has to run.
-- **Vault instead of `.env` secrets**: the services read their secrets at start-up with their own token; nothing secret sits in container environments.
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, `@m1k1o/neko` | Fast SPA development, type safety, reusable design system, proven Neko WebRTC client |
+| Backend & Real-Time | NestJS 12 (TypeScript), `ws` WebSockets, Redis 8 | Structured modules/guards/DTOs; Redis pub/sub scales room & DM WebSockets across instances |
+| Auth & Secrets | Fastify 5 (Node 22), `@fastify/jwt`, Argon2id, HashiCorp Vault 1.21 | Lightweight dedicated identity service isolated from app logic; encrypted secrets injected into RAM only |
+| Orchestrator | NestJS, `dockerode`, `docker-socket-proxy` | Isolates Docker Engine API access to container lifecycle endpoints inside one small service |
+| Database & ORM | PostgreSQL 17, Prisma 6 (`public` schema), SQL migrations (`auth` schema) | Strong relational constraints, transactions, and strict schema separation between auth and app data |
+| Gateway & Monitoring | Nginx + OWASP ModSecurity CRS, Prometheus, Grafana, exporters | Single HTTPS entry point, WAF blocking, login rate limiting, metrics & alerts |
 
 ## Database Schema
 
-PostgreSQL holds two schemas.
+PostgreSQL 17 uses two isolated schemas: **`auth`** (`services/auth`) and **`public`** (`services/backend` via Prisma).
 
-**`auth` schema** (auth service, SQL migrations)
-
-| Table | Key fields | Relations |
+| Schema & Table | Key Fields & Types | Relations / Notes |
 |---|---|---|
-| `users` | `id` UUID PK, `username` unique, `email` unique, `password_hash` (Argon2id, null for Google-only accounts), `display_name`, `global_role` (`USER` / `ADMIN`) | |
-| `refresh_tokens` | `id`, `user_id`, `token_hash` (SHA-256, unique), `expires_at`, `revoked_at` | → `users` (cascade) |
-| `oauth_accounts` | `id`, `user_id`, `provider`, `provider_user_id`, `email` | → `users` (cascade), unique per provider account |
-
-**`public` schema** (backend, Prisma)
-
-```mermaid
-erDiagram
-    users ||--o{ room_members : "is member"
-    rooms ||--o{ room_members : has
-    rooms ||--o| room_neko_sessions : "browser session"
-    rooms ||--o{ messages : contains
-    users ||--o{ messages : sends
-    users ||--o{ friendships : "requests / receives"
-    rooms ||--o{ room_invitations : has
-    users ||--o{ room_invitations : "sends / receives"
-    users ||--o{ direct_messages : "sends / receives"
-```
-
-| Table | Key fields |
-|---|---|
-| `users` | `id` UUID (same id as `auth.users`, synced on each verified request), `username`, `email`, `display_name`, `avatar` |
-| `rooms` | `id`, `name`, `description`, `is_private`, `max_members` |
-| `room_members` | `room_id` + `user_id` unique, `role` (`OWNER` / `MODERATOR` / `MEMBER`), `joined_at` |
-| `room_neko_sessions` | `room_id` PK, `session_id` unique, `http_port`, `udp_port`, owner/viewer passwords |
-| `messages` | `id`, `room_id`, `sender_id`, `content`, `created_at` (indexed by room and time) |
-| `friendships` | `requester_id` + `addressee_id` unique, `status` (`PENDING` / `ACCEPTED` / `BLOCKED`) |
-| `room_invitations` | PK (`room_id`, `recipient_id`), `sender_id`, `seen_at` |
-| `direct_messages` | `id`, `sender_id`, `recipient_id`, `content`, `created_at`, `read_at` |
+| `auth.users` | `id` UUID PK, `username` VARCHAR(64) unique, `email` VARCHAR(255) unique, `password_hash` TEXT (nullable for OAuth), `display_name`, `global_role` ENUM(`USER`,`ADMIN`) | Source of truth for identity & roles |
+| `auth.refresh_tokens` | `id` UUID PK, `user_id` UUID FK, `token_hash` CHAR(64) unique, `expires_at`, `revoked_at` | `ON DELETE CASCADE` → `auth.users` |
+| `auth.oauth_accounts` | `id` UUID PK, `user_id` UUID FK, `provider`, `provider_user_id`, `email` | Unique `(provider, provider_user_id)`, cascade delete |
+| `public.users` | `id` UUID PK (mirrors `auth.users.id`), `username`, `email`, `display_name`, `avatar` | Auto-synced on verified requests |
+| `public.deleted_users` | `id` UUID PK, `deleted_at` | Secondary lockout guard for deleted accounts |
+| `public.rooms` | `id` UUID PK, `name`, `description`, `is_private` BOOLEAN, `max_members` INT | Owns members, messages, invites & Neko session |
+| `public.room_members` | `id` UUID PK, `room_id` FK, `user_id` FK, `role` ENUM(`OWNER`,`MODERATOR`,`MEMBER`) | Unique `(room_id, user_id)` |
+| `public.room_neko_sessions` | `room_id` PK/FK, `session_id` INT unique, `http_port`, `udp_port`, `owner_password`, `viewer_password` | 1:1 with `rooms` |
+| `public.messages` | `id` UUID PK, `room_id` FK, `sender_id` FK, `content`, `created_at` | Indexed by `(room_id, created_at)` |
+| `public.friendships` | `id` UUID PK, `requester_id` FK, `addressee_id` FK, `status` ENUM(`PENDING`,`ACCEPTED`,`BLOCKED`) | Unique `(requester_id, addressee_id)` |
+| `public.room_invitations` | PK `(room_id, recipient_id)`, `sender_id` FK, `seen_at` | Links friends to private/public rooms |
+| `public.direct_messages` | `id` UUID PK, `sender_id` FK, `recipient_id` FK, `content`, `created_at`, `read_at` | Private 1:1 chat with read receipts |
 
 ## Features List
 
-| Feature | Description | Member(s) |
+| Feature | Functionality | Member(s) |
 |---|---|---|
-| Accounts | Register, sign in, sign out, session refresh with rotation; validated in the browser and on the server | Ayman (auth), Yasser (UI) |
-| Google sign-in | OAuth 2.0 authorization-code flow with a state cookie | Ayman, Yasser |
-| Profiles | Edit display name and avatar (JPEG/PNG/WebP, resized in the browser), initials as default avatar, view other users' profiles | Yasser, Anass |
-| Friends | Search users, send/accept/remove requests, block, online status | Anass, Yasser |
-| Rooms | Create, join, leave, private rooms, member limit, invitations, owner/moderator/member roles | Anass, Yasser |
-| Shared browser | One Neko Firefox per room, started on demand, WebRTC stream, control hand-off by role | Hamza (orchestrator), Yasser (client), Anass (API) |
-| Room chat & presence | Messages, typing indicator, live cursors, who is online in the room | Anass, Yasser |
-| Direct messages | Private conversations, unread count, read state | Anass, Yasser |
-| Admin area | List users, change global role, delete users; list and delete rooms | Ayman, Anass, Yasser |
-| PWA | Installable app, service worker, offline banner | Yasser |
-| Legal pages | Privacy Policy and Terms of Service, linked in the footer | Yasser |
-| Gateway & security | HTTPS only, ModSecurity WAF, login rate limit, Docker socket proxy | Mohammed |
-| Secrets | Vault in server mode, auto-unseal, per-service tokens | Ayman, Mohammed |
-| Observability | ELK logs with retention and snapshots, Prometheus metrics, alert rules, Grafana dashboards | Mohammed |
+| Authentication & Sessions | Register, login, logout, JWT access tokens, rotating `HttpOnly; Secure; SameSite=Strict` refresh cookies | `aabouriz`, `ybenzidi` |
+| Google OAuth 2.0 | Authorization-code login with `SameSite=Lax` CSRF `state` cookie and verified-email linking | `aabouriz`, `ybenzidi` |
+| Profiles & Avatars | Edit display name, upload resized avatar image (initials fallback), view user profiles | `ybenzidi`, `aelbouss` |
+| Friends & Presence | Search users, send/accept/decline/remove friendships, live app-wide online status | `aelbouss`, `ybenzidi` |
+| Rooms & Room RBAC | Create/edit/delete public & private rooms, member limits, friend invites, `OWNER`/`MODERATOR`/`MEMBER` roles | `aelbouss`, `ybenzidi` |
+| Shared Virtual Browser | On-demand Neko Firefox container per room, WebRTC streaming, owner-managed control hand-off | `hhammouc`, `ybenzidi`, `aelbouss` |
+| Real-Time Chat & DMs | Live WebSocket room chat, typing indicators, presence, and private direct messages with unread counts | `aelbouss`, `ybenzidi` |
+| Global Admin Dashboard | Manage users (edit username/display name/global role, delete) and delete rooms at `/admin` | `aabouriz`, `aelbouss`, `ybenzidi` |
+| PWA & Legal Pages | Installable manifest, service worker, offline banner, Privacy Policy & Terms of Service | `ybenzidi` |
+| Gateway, Secrets & Metrics | HTTPS Nginx + ModSecurity WAF, login rate limiting, HashiCorp Vault, Prometheus + Grafana | `mohabid`, `aabouriz` |
 
 ## Modules
 
-Target: 14 points + 5 bonus. Claimed: **24 points**.
+Mandatory target: **14 pts** · Bonus cap: **5 pts** (19 pts max) · Claimed: **22 pts**.
 
-| # | Module | Type | Pts | How it is implemented | Member(s) |
+| # | Module | Type | Pts | Justification & Implementation | Member(s) |
 |---|---|---|---|---|---|
-| 1 | Web: frontend + backend frameworks | Major | 2 | React on the frontend; NestJS (backend, orchestrator) and Fastify (auth) on the backend | Yasser, Anass, Ayman, Hamza |
-| 2 | Web: real-time features (WebSockets) | Major | 2 | NestJS `ws` gateway at `/ws/rooms/<id>`: chat, typing, cursors, presence; reconnects on drop; Redis pub/sub broadcasts across instances | Anass, Yasser |
-| 3 | Web: users interact with other users | Major | 2 | Room chat and direct messages, profile view, friends (add, remove, list) | Anass, Yasser |
-| 4 | Web: ORM | Minor | 1 | Prisma schema and migrations for the backend database | Anass |
-| 5 | Web: PWA | Minor | 1 | Web manifest, service worker caching the app shell, offline banner, installable | Yasser |
-| 6 | Web: custom design system | Minor | 1 | 13 reusable components (Button, IconButton, TextField, Card, Badge, Avatar, StatusDot, Tabs, Menu, PopUp, Toast, Skeleton, Logo) with a palette, typography and icons, shown at `/design-system` | Yasser |
-| 7 | User management: standard user management | Major | 2 | Profile edit, avatar upload with default avatar, friends with online status, profile pages | Yasser, Anass, Ayman |
-| 8 | User management: remote authentication (OAuth 2.0) | Minor | 1 | Google OAuth 2.0 in the auth service, accounts linked in `auth.oauth_accounts` | Ayman |
-| 9 | User management: advanced permissions | Major | 2 | Global roles (`ADMIN`, `USER`) with an admin area (view, edit role, delete users; delete rooms) and room roles (`OWNER`, `MODERATOR`, `MEMBER`) that change what each user sees and may do | Ayman, Anass, Yasser |
-| 10 | Cybersecurity: WAF/ModSecurity + Vault | Major | 2 | OWASP CRS in blocking mode in front of the app (PATCH/DELETE allowed, JSON audit log to ELK); Vault in server mode, encrypted storage, auto-unseal, one read-only token per service, audit log | Mohammed, Ayman |
-| 11 | DevOps: ELK log management | Major | 2 | Filebeat + Logstash → Elasticsearch, index retention and nightly snapshots (90-day archive), Kibana dashboards, password-protected access | Mohammed |
-| 12 | DevOps: Prometheus + Grafana monitoring | Major | 2 | Exporters (node, cAdvisor, PostgreSQL), alert rules in `infra/prometheus/alerts.yml`, provisioned Grafana dashboards, Grafana login, HTTPS-only access | Mohammed |
-| 13 | DevOps: backend as microservices | Major | 2 | `auth` (identity), `backend` (rooms, social, real time), `orchestrator` (containers), each with one responsibility, talking over REST (`/internal/verify`, session API) | Anass, Ayman, Hamza |
-| 14 | Module of choice: shared virtual browser | Major | 2 | See the justification below | Hamza, Yasser, Anass, Mohammed |
-| | **Total** | | **24** | | |
+| 1 | Web: Frontend & backend frameworks | Major | 2 | React 19 SPA; NestJS (`backend`, `orchestrator`) and Fastify (`auth`) | `ybenzidi`, `aelbouss`, `aabouriz`, `hhammouc` |
+| 2 | Web: Real-time features (WebSockets) | Major | 2 | `ws` gateways (`/ws/rooms/:id`, `/ws/direct-messages`) with reconnection & Redis pub/sub fan-out | `aelbouss`, `ybenzidi` |
+| 3 | Web: User interaction | Major | 2 | Room chat, private direct messages, user profiles, friend requests & friends list | `aelbouss`, `ybenzidi` |
+| 4 | Web: ORM | Minor | 1 | Prisma 6 typed queries and versioned migrations in `services/backend` | `aelbouss` |
+| 5 | Web: PWA | Minor | 1 | Web app manifest, service worker app-shell caching, installable & offline banner | `ybenzidi` |
+| 6 | Web: Custom design system | Minor | 1 | 13 reusable UI components with shared tokens/typography showcased at `/design-system` | `ybenzidi` |
+| 7 | User Management: Standard user management | Major | 2 | Profile editing, avatar upload with default fallback, friends with live online status, profile pages | `ybenzidi`, `aelbouss`, `aabouriz` |
+| 8 | User Management: Remote authentication (OAuth 2.0) | Minor | 1 | Google OAuth 2.0 authorization-code flow linked via `auth.oauth_accounts` | `aabouriz`, `ybenzidi` |
+| 9 | User Management: Advanced permissions (RBAC) | Major | 2 | Dual-layer RBAC: global `ADMIN`/`USER` CRUD (`/admin`, `/api/rbac/*`) + room `OWNER`/`MODERATOR`/`MEMBER` roles | `aabouriz`, `aelbouss`, `ybenzidi` |
+| 10 | Cybersecurity: WAF/ModSecurity + Vault | Major | 2 | OWASP ModSecurity CRS blocking mode on Nginx + HashiCorp Vault server mode (encrypted storage, per-service read-only policies, audit log, RAM secret injection) | `mohabid`, `aabouriz` |
+| 11 | DevOps: Prometheus + Grafana monitoring | Major | 2 | Node/cAdvisor/PostgreSQL exporters, alert rules (`infra/prometheus/alerts.yml`), provisioned HTTPS Grafana dashboards | `mohabid` |
+| 12 | DevOps: Backend as microservices | Major | 2 | Three single-responsibility services (`auth`, `backend`, `orchestrator`) communicating over internal REST APIs | `aelbouss`, `aabouriz`, `hhammouc` |
+| 13 | Module of choice: Shared virtual browser | Major | 2 | Core feature (see justification below) | `hhammouc`, `ybenzidi`, `aelbouss`, `mohabid` |
+| | **Total** | | **22** | | |
 
-### Module of choice: shared virtual browser per room (Major, 2 pts)
-
-- **Why we chose it**: watching or browsing together is the whole point of SyncSpace. A shared browser running on the server lets everyone see exactly the same page with no installs, and it works for any website.
-- **Technical challenges**:
-  - Creating, tracking and removing one isolated Firefox container per room through the **Docker Engine API**, reached only through a socket proxy that allows container endpoints and nothing else.
-  - Giving every session its own media port and an Nginx path (`/neko/<id>/`) resolved per request, so containers can come and go without reloading the gateway.
-  - Streaming over **WebRTC** (UDP with TCP fallback) and finding the address browsers can reach (automatic LAN address detection).
-  - Mapping SyncSpace room roles to browser control: only the owner (or whoever they hand control to) drives the mouse and keyboard; direct control-change calls to Neko are blocked at the gateway.
-  - Removing the container inside the same database transaction that deletes a room, so no browser outlives its room.
-- **Value**: it is the core feature; chat, presence and roles are built around it.
-- **Why Major**: it combines container orchestration, real-time media, networking and security isolation across three services (orchestrator, backend, gateway) plus the client, well beyond the effort of a minor module.
+**Module of choice justification (Shared virtual browser — Major, 2 pts):**  
+Spawning an isolated, interactive Firefox container per room is SyncSpace's core purpose. It qualifies as a Major module because it integrates Docker Engine API orchestration behind a restricted socket proxy (`orchestrator`), dynamic Nginx reverse proxying (`/neko/<id>/`), WebRTC media streaming with automatic LAN IP detection, HMAC-authenticated role-based control hand-off, and guaranteed container cleanup on room deletion across four services.
 
 ## Individual Contributions
 
-<!-- TODO (team): each member expands their own entry, especially "Challenges". -->
-
-- **Yasser Benzidiya (ybenzidi)**: the whole React app (pages, routing, auth screens, friends, messages, rooms, admin area), the design system, the PWA, the legal pages, client-side real-time state, the Neko client integration, and the notification badge for friend requests. Challenges: TODO (team).
-- **Hamza Hammouch**: the orchestrator service (Neko sessions on the Docker API, per-session ports, browser control, health), and its backend integration. Challenges: TODO (team).
-- **Anass El Boussaili**: the backend (Prisma schema and migrations, users, rooms with roles and limits, friendships, invitations, direct messages, WebSocket gateway, presence, Redis event bus). Challenges: TODO (team).
-- **Ayman Abourizq**: the auth service (Argon2id hashing, JWT access tokens, refresh-token rotation, RBAC routes, Google OAuth) and the Vault service (`services/vault`). Challenges: TODO (team).
-- **Mohammed Abid (mohabid)**: Docker Compose and the single-command start, Nginx with TLS, ModSecurity and rate limiting, Vault server mode and auto-unseal, ELK, Prometheus and Grafana, Docker socket hardening, documentation. Challenges met along the way include Vault sealing itself on restarts (solved with an auto-unseal loop), WebRTC video failing on `127.0.0.1` (solved with LAN address detection), and the WAF blocking monitoring queries (solved by keeping the full WAF on the public app and serving the admin consoles on separate HTTPS ports).
+- **Hamza Hammouch (`hhammouc` — PO):** Built `services/orchestrator` (Docker Engine API Neko lifecycle, port allocation, session recovery, browser control) and defined product requirements. *Challenges:* Managing Neko containers safely behind `docker-socket-proxy` and preventing orphaned containers on room deletion or restarts.
+- **Mohammed Abid (`mohabid` — PM):** Built Docker Compose orchestration, single-command `Makefile`, Nginx TLS + ModSecurity WAF + rate limiting, Prometheus/Grafana stack, and socket hardening. *Challenges:* Fixing WebRTC media on LAN IPs (instead of `127.0.0.1`), isolating admin dashboards so WAF rules don't false-positive on PromQL, and coordinating delivery.
+- **Yasser Benzidiya (`ybenzidi` — Tech Lead):** Built the entire React/TypeScript frontend (all pages, `/admin`, custom design system, PWA, legal pages, Neko WebRTC UI, real-time reducers) and led cross-service integration. *Challenges:* Keeping live WebSocket state consistent across rooms/DMs, responsive Neko streaming layout, and seamless token refresh/session recovery.
+- **Anass El Boussaili (`aelbouss` — Developer):** Built `services/backend` (Prisma schema/migrations, users/avatars, rooms/roles/invites, friends/presence, direct messages, WebSocket gateways, Redis event bus). *Challenges:* Fanning out events across replicas with Redis pub/sub, app-wide friend online tracking, and transactional room limits/ownership transfers.
+- **Ayman Abourizq (`aabouriz` — Developer):** Built `services/auth` (Argon2id + timing shield, JWT, SHA-256 refresh rotation, live DB `/internal/verify`, Global RBAC CRUD, Google OAuth 2.0) and `services/vault` (server-mode config, auto-init/unseal script, least-privilege policies, RAM secret loader). *Challenges:* Preventing stale JWT privileges on demotion/deletion, CSRF/verified-email OAuth security, and rootless Docker Vault compatibility (`disable_mlock`).
 
 ## Resources
 
-**Documentation**
-
-- React: https://react.dev · NestJS: https://docs.nestjs.com · Fastify: https://fastify.dev/docs
-- Prisma: https://www.prisma.io/docs · PostgreSQL: https://www.postgresql.org/docs
-- Neko: https://neko.m1k1o.net · Docker Engine API: https://docs.docker.com/engine/api
-- WebRTC: https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API
-- OWASP ModSecurity CRS: https://coreruleset.org/docs · HashiCorp Vault: https://developer.hashicorp.com/vault/docs
-- Elastic Stack: https://www.elastic.co/guide · Prometheus: https://prometheus.io/docs · Grafana: https://grafana.com/docs
-- OAuth 2.0 (RFC 6749): https://datatracker.ietf.org/doc/html/rfc6749 · Google OAuth: https://developers.google.com/identity/protocols/oauth2
-- Project docs: [`docs/architecture.md`](docs/architecture.md), [`docs/security.md`](docs/security.md), [`docs/networking.md`](docs/networking.md), [`docs/frontend-api.md`](docs/frontend-api.md)
-
-**How AI was used**
-
-- TODO (team): each member adds the tasks they used AI for (for example code review, tests, boilerplate) and the parts of the project concerned.
-
-## Known Limitations
-
-- Sign in with Google works only for accounts allowed in the Google Cloud console while the OAuth app is in testing mode.
-- The shared browser's video uses UDP/TCP ports `55000–55099` directly, not through Nginx; firewalls between the user and the server must allow them.
-- The local TLS certificate is self-signed; browsers ask to accept it once.
+- **Documentation:** [React](https://react.dev) · [NestJS](https://docs.nestjs.com) · [Fastify](https://fastify.dev/docs) · [Prisma](https://www.prisma.io/docs) · [PostgreSQL](https://www.postgresql.org/docs) · [Neko](https://neko.m1k1o.net) · [OWASP ModSecurity CRS](https://coreruleset.org/docs) · [HashiCorp Vault](https://developer.hashicorp.com/vault/docs) · [Prometheus](https://prometheus.io/docs) · [Grafana](https://grafana.com/docs) · [OAuth 2.0 RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749)
+- **How AI was used:** AI assistants were used for debugging Docker/Nginx/WebRTC issues, reviewing security edge cases (OAuth, Vault, RBAC), writing tests, and drafting documentation. Every change was reviewed and tested by its owner.

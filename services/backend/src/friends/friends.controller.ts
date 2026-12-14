@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -15,6 +16,8 @@ import { SendFriendRequestDto } from './dto/send-friend-request.dto.js';
 import { AuthGuard } from '../common/guards/auth.guard.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
+
+const SEARCH_MAX_LENGTH = 100;
 
 @Controller('friends')
 @UseGuards(AuthGuard)
@@ -42,8 +45,11 @@ export class FriendsController {
   @Get('search')
   async searchUsers(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('q') query = '',
+    @Query('q') query: unknown = '',
   ) {
+    if (typeof query !== 'string' || query.length > SEARCH_MAX_LENGTH) {
+      throw new BadRequestException(`q must be one search of at most ${SEARCH_MAX_LENGTH} characters`);
+    }
     return this.friendsService.searchUsers(query, user.sub);
   }
 

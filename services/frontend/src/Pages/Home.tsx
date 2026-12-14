@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { UserRound } from "lucide-react";
 import AppNav from "../components/AppNav";
+import LegalFooter from "../components/LegalFooter";
 import Avatar from "../components/Avatar";
 import { TextField } from "../components/TextField";
 import Button from "../components/Button";
@@ -61,7 +62,7 @@ function Home() {
   const cover = shown.cover ?? DEFAULT_COVER;
 
   function startEditing() {
-    setDraft(account);
+    setDraft({ ...account });
     setError("");
   }
 
@@ -126,7 +127,9 @@ function Home() {
                     <h1 className="truncate text-[28px] font-medium leading-tight tracking-[-0.01em] text-secondary md:text-[32px]">
                       {account.name}
                     </h1>
-                    <p className="mt-1 truncate text-muted-foreground">{account.email}</p>
+                    <p className="mt-1 truncate text-muted-foreground">
+                      {account.username ? `@${account.username} - ${account.email}` : account.email}
+                    </p>
                   </div>
 
                   {draft ? (
@@ -154,6 +157,7 @@ function Home() {
                       id="edit-display-name"
                       label="Display name"
                       maxLength={100}
+                      hint="Shown to everyone across SyncSpace"
                       value={draft.name}
                       onChange={(name) => setDraft({ ...draft, name })}
                     />
@@ -179,6 +183,7 @@ function Home() {
 
         <RoomActions />
       </main>
+      <LegalFooter />
 
       <Toast message={toast} onDone={() => setToast("")} />
     </div>

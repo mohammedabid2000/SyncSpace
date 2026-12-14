@@ -11,13 +11,11 @@ import type { AuthenticatedUser } from '../common/types/authenticated-user.type.
 export class DirectMessagesController {
   constructor(private readonly directMessages: DirectMessagesService) {}
 
-  /** The signed-in user's conversations, most recent first, with unread counts. */
   @Get()
   async listConversations(@CurrentUser() user: AuthenticatedUser) {
     return this.directMessages.conversations(user.sub);
   }
 
-  /** Read the conversation with `username`; marks their messages as read. */
   @Get(':username')
   async read(
     @CurrentUser() user: AuthenticatedUser,
@@ -27,7 +25,6 @@ export class DirectMessagesController {
     return this.directMessages.read(user.sub, username, query);
   }
 
-  /** Send a direct message to `username` (must be an accepted friend). */
   @Post(':username')
   async send(
     @CurrentUser() user: AuthenticatedUser,

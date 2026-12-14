@@ -32,11 +32,13 @@ createRoot(document.getElementById('root')!).render(
         <AuthProvider>
           <OfflineBanner />
           <Routes>
+            {/* Open to everyone, admins included: the legal pages must stay reachable. */}
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/design-system" element={<DesignSystem />} />
+
             <Route element={<RedirectAdmin />}>
               <Route path="/" element={<App />} />
-              <Route path="/privacy" element={<Privacy />} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/design-system" element={<DesignSystem />} />
               <Route path="*" element={<NotFound />} />
             </Route>
 

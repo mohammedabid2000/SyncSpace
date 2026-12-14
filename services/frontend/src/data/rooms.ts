@@ -25,14 +25,14 @@ function toRoom(room: ApiRoom): Room {
     description: room.description,
     visibility: room.isPrivate ? "private" : "public",
     hostId: owner?.userId,
-    hostName: owner?.user?.displayName || owner?.user?.username || "",
+    hostName: owner?.user?.displayName?.trim() || owner?.user?.username || "",
     participantCount: room._count?.members ?? 0,
     maxMembers: room.maxMembers,
     browserStarted: room.browserStarted ?? false,
     members: room.members?.map((member) => ({
       userId: member.userId,
       username: member.user?.username,
-      name: member.user?.displayName || member.user?.username || "",
+      name: member.user?.displayName?.trim() || member.user?.username || "",
       role: member.role,
     })),
     createdAt: Date.parse(room.createdAt),
@@ -128,7 +128,6 @@ export function giveBrowserControl(roomId: string, userId: string, onlyIfVacant 
   });
 }
 
-/** "starting": the room's browser container is still booting; ask again shortly. */
 export type NekoConnection =
   | { status: "starting" }
   | { status?: undefined; path: string; role: "owner" | "viewer"; password?: string; token?: string };

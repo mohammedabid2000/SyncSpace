@@ -1,5 +1,6 @@
 import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
 import { FriendsController } from './friends.controller.js';
 import { FriendsService } from './friends.service.js';
 import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
@@ -42,7 +43,6 @@ describe('FriendsController', () => {
           provide: FriendsService,
           useValue: service,
         },
-        // AuthGuard's dependency; the guard itself is not exercised here.
         { provide: UserProfileSyncService, useValue: { sync: vi.fn() } },
       ],
     }).compile();
@@ -98,5 +98,11 @@ describe('FriendsController', () => {
     const res = await controller.searchUsers(mockUser, 'bo');
     expect(service.searchUsers).toHaveBeenCalledWith('bo', mockUser.sub);
     expect(res).toHaveLength(1);
+  });
+
+  it('searchUsers rejects a repeated or overlong query instead of crashing', async () => {
+    await expect(controller.searchUsers(mockUser, ['a', 'b'])).rejects.toThrow(BadRequestException);
+    await expect(controller.searchUsers(mockUser, 'x'.repeat(101))).rejects.toThrow(BadRequestException);
+    expect(service.searchUsers).not.toHaveBeenCalled();
   });
 });
