@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -18,7 +19,7 @@ import { NekoControlClient } from './neko-control.client.js';
 import { OrchestratorClient } from './orchestrator.client.js';
 
 @Injectable()
-export class RoomsService {
+export class RoomsService implements OnModuleInit {
   private readonly logger = new Logger(RoomsService.name);
 
   constructor(
@@ -27,6 +28,14 @@ export class RoomsService {
     @Optional() private readonly presence?: PresenceService,
     @Optional() private readonly neko?: NekoControlClient,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    try {
+      await this.removeOwnerlessRooms();
+    } catch (error) {
+      this.logger.warn(`Could not clean up ownerless rooms on startup: ${String(error)}`);
+    }
+  }
 
   async create(user: AuthenticatedUser, data: CreateRoomDto) {
     const userId = user.sub;
@@ -230,6 +239,21 @@ export class RoomsService {
     }, { timeout: 60_000 });
     this.presence?.broadcast(id, { kind: 'room-closed' });
     return room;
+  }
+
+  async removeOwnerlessRooms(): Promise<void> {
+    const rooms = await this.prisma.room.findMany({
+      where: { members: { none: { role: RoomRole.OWNER } } },
+      select: { id: true },
+    });
+    for (const { id } of rooms) {
+      try {
+        await this.remove(id);
+      } catch (error) {
+        if (error instanceof NotFoundException) continue;
+        this.logger.warn(`Could not delete ownerless room ${id}: ${String(error)}`);
+      }
+    }
   }
 
   async inviteFriend(roomId: string, senderId: string, recipientId: string) {

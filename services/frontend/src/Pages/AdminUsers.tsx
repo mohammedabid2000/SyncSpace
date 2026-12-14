@@ -31,6 +31,7 @@ const usersPath = "/rbac/admin/users";
 export default function AdminDashboard() {
   const account = useAccount();
   const { refreshAccount } = useAuth();
+  const [roomsVersion, setRoomsVersion] = useState(0);
   if (account.globalRole !== "ADMIN") return <Navigate to="/home" replace />;
   return (
     <>
@@ -38,8 +39,12 @@ export default function AdminDashboard() {
       <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">
         <h1 className="text-[32px] font-medium text-secondary">Admin dashboard</h1>
         <div className="mt-6 grid gap-8">
-          <RoomOverview />
-          <UserManagement accountId={account.id} refreshAccount={refreshAccount} />
+          <RoomOverview refreshKey={roomsVersion} />
+          <UserManagement
+            accountId={account.id}
+            refreshAccount={refreshAccount}
+            onUserDeleted={() => setRoomsVersion((value) => value + 1)}
+          />
         </div>
       </main>
       <LegalFooter />
@@ -47,7 +52,7 @@ export default function AdminDashboard() {
   );
 }
 
-function RoomOverview() {
+function RoomOverview({ refreshKey = 0 }: { refreshKey?: number }) {
   const [rooms, setRooms] = useState<AdminRoom[] | null>(null);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState<AdminRoom | null>(null);
@@ -76,7 +81,7 @@ function RoomOverview() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [deleting]);
+  }, [deleting, refreshKey]);
 
   async function removeRoom() {
     if (!deleting || busy) return;
@@ -149,7 +154,7 @@ function RoomOverview() {
   );
 }
 
-function UserManagement({ accountId, refreshAccount }: { accountId?: string; refreshAccount?: () => Promise<unknown> }) {
+function UserManagement({ accountId, refreshAccount, onUserDeleted }: { accountId?: string; refreshAccount?: () => Promise<unknown>; onUserDeleted?: () => void }) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<AdminUser | null>(null);
@@ -229,6 +234,7 @@ function UserManagement({ accountId, refreshAccount }: { accountId?: string; ref
       await api(`${usersPath}/${deleting.id}`, { method: "DELETE" });
       await api(`/users/${deleting.id}`, { method: "DELETE" }).catch(() => null);
       setUsers((previous) => previous?.filter((entry) => entry.id !== deleting.id) ?? null);
+      onUserDeleted?.();
       setDeleting(null);
     } catch (error) {
       setActionError(errorMessage(error, "Could not delete the user."));

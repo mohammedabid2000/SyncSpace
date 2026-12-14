@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { UserProfileSyncService } from '../common/auth/user-profile-sync.service.js';
 import { PresenceService } from '../realtime/presence.service.js';
 import { DirectMessagesGateway } from '../direct-messages/direct-messages.gateway.js';
+import { RoomsService } from '../rooms/rooms.service.js';
 import { CreateUserDto } from './dto/create_user.dto.js';
 import { UpdateUserDto } from './dto/update_user.dto.js';
 
@@ -28,6 +29,7 @@ export class UsersService implements OnModuleInit {
     @Optional() private readonly profiles?: UserProfileSyncService,
     @Optional() private readonly presence?: PresenceService,
     @Optional() private readonly dmGateway?: DirectMessagesGateway,
+    @Optional() private readonly rooms?: RoomsService,
   ) {}
 
   onModuleInit(): void {
@@ -217,6 +219,7 @@ export class UsersService implements OnModuleInit {
     ]);
     this.profiles?.invalidate(id);
     this.presence?.disconnectUser(id);
+    await this.rooms?.removeOwnerlessRooms();
     return removed;
   }
 }
