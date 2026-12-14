@@ -1,4 +1,6 @@
 .env
+# Database dumps (make db-backup): real user data.
+backups/
 node_modules
 
 READ.md

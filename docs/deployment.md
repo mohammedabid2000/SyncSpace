@@ -30,7 +30,7 @@ Open <https://localhost:8443> and accept the self-signed certificate.
 
 The first start creates every database and index, so allow 5 to 10 minutes on a busy machine. The healthchecks give slow services up to 2 minutes (Postgres, the Node services) and 3 minutes (Elasticsearch) before counting a failure. If `make up` still stops with `dependency failed to start: container ... is unhealthy`, run `make up` again: it continues where it stopped.
 
-The other `changeme_*` values (Elasticsearch, Kibana, Logstash, Grafana, the monitoring role) and the PostgreSQL password are not generated: most are stored in a volume on first start, so changing them later needs extra steps. Set them before the first `make` on a server.
+The other `changeme_*` values (Elasticsearch, Kibana, Logstash, Grafana, Prometheus, the monitoring role) and the PostgreSQL password are not generated: most are stored in a volume on first start, so changing them later needs extra steps. Set them before the first `make` on a server.
 
 ## Make targets
 
@@ -43,10 +43,12 @@ The other `changeme_*` values (Elasticsearch, Kibana, Logstash, Grafana, the mon
 | `make re` | `down -v` then rebuild. **Deletes all volumes**: database, logs, Elasticsearch data. |
 | `make ps` | Container status. |
 | `make logs SERVICES="backend nginx"` | Follow logs of the services you name. |
-| `make test` | HTTPS gateway, WAF-protected pages, `/api/`, `/api/auth/` and `/ws/` routes, orchestrator and Vault health, Elasticsearch, the snapshot policy, the Kibana dashboards, and the Postgres exporter (`pg_up 1` with its read-only role). |
+| `make test` | HTTPS gateway, WAF-protected pages, `/api/`, `/api/auth/` and `/ws/` routes, orchestrator and Vault health, Elasticsearch, the snapshot policy, the Kibana dashboards, the Postgres exporter (`pg_up 1` with its read-only role), and the admin consoles (Grafana, Kibana, Prometheus's login). |
 | `make config` | Validate `docker-compose.yml` with the env file. |
 | `make psql` | Interactive SQL shell inside the Postgres container. |
 | `make db-test` | One-line database connection check. |
+| `make db-backup` | Dump the database to `backups/syncspace-<date>.dump` (ignored by Git, readable by you only). Keeps the newest 14. |
+| `make db-restore-check` | Restore the newest dump into a temporary database, compare every table's row count with the live one, then drop it. The live database is not touched. |
 | `make update-db` | Apply a changed `POSTGRES_PASSWORD` without deleting data. |
 | `make certs FORCE=1` | Rotate the local certificate, then recreate nginx. |
 

@@ -88,3 +88,29 @@ than interpolated into SQL or printed in shell commands.
 This is a credential update, not a schema migration, database rename or import of
 new application data. Those require migrations or a separate explicit import.
 Deleting/replacing the data volume would reset the database rather than update it.
+
+## Backups
+
+```sh
+make db-backup          # backups/syncspace-<date>.dump, the newest 14 are kept
+make db-restore-check   # proves the newest dump restores (temporary database)
+```
+
+`pg_dump` runs inside the postgres container and writes the whole database
+(the `auth` and `public` schemas) in its compressed custom format. The file is
+written under a temporary name and renamed only when complete. `backups/` is
+ignored by Git and readable by its owner only: it holds real user data, so copy
+the dumps to another machine for real protection. To keep a different number,
+run `make db-backup KEEP=30` (any `KEEP`/`BACKUP_DIR` in the environment works).
+
+To restore a dump over the live database (this **replaces** its data), stop the
+services that write to it, restore, then start everything again:
+
+```sh
+docker compose --env-file .env stop auth backend
+docker compose --env-file .env exec -T postgres \
+  sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction' \
+  < backups/syncspace-<date>.dump
+make up
+```
+
