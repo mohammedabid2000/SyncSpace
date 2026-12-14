@@ -106,6 +106,16 @@ server {
 
     PROXY_SSL_CONFIG
 
+    # Browser security headers on every answer, errors included ("always").
+    # nosniff: a file is only used as the type it was sent as. Referrer: other
+    # sites only see the origin, never the path. Frames: no other site can
+    # embed SyncSpace (clickjacking). A location with its own add_header does
+    # not inherit these. HSTS waits for a trusted certificate, and a
+    # Content-Security-Policy needs the list of the frontend's sources.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+
     location / {
         client_max_body_size 0;
 
@@ -307,6 +317,12 @@ server {
     error_page 497 =301 https://$host:$server_port$request_uri;
 
     location / {
+        # Prometheus has no login of its own. The user and password come from
+        # PROMETHEUS_USER and PROMETHEUS_PASSWORD (40-prometheus-htpasswd.sh);
+        # with no password set, every request is refused.
+        auth_basic "Prometheus";
+        auth_basic_user_file /etc/nginx/prometheus.htpasswd;
+
         resolver 127.0.0.11 valid=10s ipv6=off;
         set $prometheus_upstream http://prometheus:9090;
         proxy_pass $prometheus_upstream;

@@ -91,6 +91,10 @@ services:
       SSL_CERT_FILE: /etc/nginx/conf/server.crt
       SSL_CERT_KEY_FILE: /etc/nginx/conf/server.key
       SSL_OCSP_STAPLING: "off"
+      # Login for https://localhost:9090 (Prometheus has none of its own).
+      # Empty password: every request to that port is refused.
+      PROMETHEUS_USER: ${PROMETHEUS_USER:-admin}
+      PROMETHEUS_PASSWORD: ${PROMETHEUS_PASSWORD:-}
     volumes:
       - ./infra/nginx/certs/server.crt:/etc/nginx/conf/server.crt:ro
       - ./infra/nginx/certs/server.key:/etc/nginx/conf/server.key:ro
@@ -188,6 +192,7 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     networks:
       - redis
+    logging: *gelf-logging
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -257,7 +262,7 @@ services:
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=true
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme_elastic_password}
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:?Set ELASTIC_PASSWORD in your environment file}
       - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
       # Where snapshot repositories may live (logstash-init registers one).
       - path.repo=/usr/share/elasticsearch/snapshots
@@ -267,7 +272,7 @@ services:
     networks:
       - backend
     healthcheck:
-      test: ["CMD-SHELL", "curl -s -u elastic:${ELASTIC_PASSWORD:-changeme_elastic_password} http://localhost:9200/_cluster/health | grep -q green"]
+      test: ["CMD-SHELL", "curl -s -u \"elastic:$$ELASTIC_PASSWORD\" http://localhost:9200/_cluster/health | grep -q green"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -280,8 +285,8 @@ services:
     restart: "no"
     entrypoint: ["/usr/share/kibana/node/bin/node", "/usr/local/bin/logstash-init.cjs"]
     environment:
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
-      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?Set ELASTIC_PASSWORD in your environment file}
+      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:?Set LOGSTASH_ES_PASSWORD in your environment file}
     volumes:
       - ./infra/elk/logstash/init.cjs:/usr/local/bin/logstash-init.cjs:ro
       - ./infra/elk/elasticsearch/ilm-policy.json:/usr/local/share/ilm-policy.json:ro
@@ -301,7 +306,7 @@ services:
       # Two pipelines: gateway (Filebeat) and app (GELF from Docker).
       - ./infra/elk/logstash/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
     environment:
-      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:-changeme_logstash_password}
+      LOGSTASH_ES_PASSWORD: ${LOGSTASH_ES_PASSWORD:?Set LOGSTASH_ES_PASSWORD in your environment file}
       LS_JAVA_OPTS: -Xms256m -Xmx256m
       PIPELINE_WORKERS: "1"
       # The image enables X-Pack monitoring, which polls Elasticsearch without
@@ -342,8 +347,8 @@ services:
     entrypoint: ["/usr/share/kibana/node/bin/node", "/usr/local/bin/kibana-init.cjs"]
     environment:
       ELASTICSEARCH_URL: http://elasticsearch:9200
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
-      KIBANA_PASSWORD: ${KIBANA_PASSWORD:-changeme_kibana_password}
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?Set ELASTIC_PASSWORD in your environment file}
+      KIBANA_PASSWORD: ${KIBANA_PASSWORD:?Set KIBANA_PASSWORD in your environment file}
     volumes:
       - ./infra/elk/kibana/init.cjs:/usr/local/bin/kibana-init.cjs:ro
     depends_on:
@@ -360,7 +365,7 @@ services:
     environment:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
       - ELASTICSEARCH_USERNAME=kibana_system
-      - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:-changeme_kibana_password}
+      - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:?Set KIBANA_PASSWORD in your environment file}
       # No usage data sent to Elastic, and no banner asking about it.
       - TELEMETRY_OPTIN=false
       - TELEMETRY_ALLOWCHANGINGOPTINSTATUS=false
@@ -380,7 +385,7 @@ services:
     entrypoint: ["/usr/share/kibana/node/bin/node", "--no-warnings", "/usr/local/bin/kibana-dashboards.cjs"]
     environment:
       KIBANA_URL: http://kibana:5601
-      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-changeme_elastic_password}
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?Set ELASTIC_PASSWORD in your environment file}
     volumes:
       - ./infra/elk/kibana/dashboards.cjs:/usr/local/bin/kibana-dashboards.cjs:ro
       - ./infra/elk/kibana/dashboards.ndjson:/usr/local/share/kibana-dashboards.ndjson:ro
@@ -414,7 +419,7 @@ services:
     restart: unless-stopped
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-changeme_grafana_password}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in your environment file}
       - GF_USERS_ALLOW_SIGN_UP=false
       # Reached through nginx only: https://localhost:3001
       - GF_SERVER_ROOT_URL=https://localhost:3001/
