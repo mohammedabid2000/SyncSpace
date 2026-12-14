@@ -1,0 +1,1780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SyncSpace — Auth & HashiCorp Vault Interactive Visualizer</title>
+<style>
+  :root {
+    --bg: #080d1a;
+    --bg2: #0d1528;
+    --card: rgba(17, 25, 45, 0.88);
+    --card-hi: rgba(24, 36, 64, 0.94);
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #22d3ee;
+    --violet: #a78bfa;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --sky: #38bdf8;
+    --glow-cyan: 0 0 22px rgba(34, 211, 238, 0.22);
+    --glow-violet: 0 0 22px rgba(167, 139, 250, 0.24);
+    --glow-emerald: 0 0 22px rgba(52, 211, 153, 0.22);
+    --glow-rose: 0 0 22px rgba(251, 113, 133, 0.28);
+    --glow-amber: 0 0 22px rgba(251, 191, 36, 0.24);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(34, 211, 238, 0.12), transparent 60%),
+      radial-gradient(800px 500px at 88% 0%, rgba(167, 139, 250, 0.12), transparent 60%),
+      radial-gradient(700px 450px at 50% 110%, rgba(52, 211, 153, 0.08), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.55;
+  }
+
+  /* Header & Tabs */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    backdrop-filter: blur(14px);
+    background: rgba(8, 13, 26, 0.84);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+  }
+  .header-inner {
+    max-width: 1320px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-orb {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(34,211,238,0.22), rgba(167,139,250,0.28));
+    border: 1px solid rgba(34, 211, 238, 0.5);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    color: var(--cyan);
+    box-shadow: var(--glow-cyan);
+    font-family: var(--mono);
+  }
+  .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand p { font-size: 12px; color: var(--muted); }
+
+  nav.tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tab-btn {
+    background: rgba(15, 23, 42, 0.8);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .tab-btn:hover {
+    color: var(--text);
+    border-color: rgba(34, 211, 238, 0.4);
+  }
+  .tab-btn.active {
+    color: #06101f;
+    background: linear-gradient(135deg, var(--cyan), var(--violet));
+    border-color: transparent;
+    box-shadow: var(--glow-cyan);
+  }
+  .tab-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    opacity: 0.78;
+  }
+
+  main {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 24px 24px 64px;
+  }
+
+  .panel { display: none; animation: fadeIn 0.24s ease; }
+  .panel.active { display: block; }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Reusable UI */
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .section-head h2 {
+    font-size: 23px;
+    font-weight: 700;
+    background: linear-gradient(90deg, var(--cyan), var(--violet));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .section-head p { color: var(--muted); font-size: 14px; max-width: 760px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    backdrop-filter: blur(8px);
+  }
+  .card-title {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+  .grid-even { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 960px) {
+    .grid-2, .grid-even, .grid-3 { grid-template-columns: 1fr; }
+  }
+
+  .btn {
+    background: rgba(30, 41, 59, 0.85);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+  .btn.cyan { border-color: rgba(34,211,238,0.5); color: var(--cyan); background: rgba(34,211,238,0.09); }
+  .btn.cyan:hover, .btn.cyan.active { background: rgba(34,211,238,0.22); box-shadow: var(--glow-cyan); }
+  .btn.violet { border-color: rgba(167,139,250,0.5); color: var(--violet); background: rgba(167,139,250,0.09); }
+  .btn.violet:hover, .btn.violet.active { background: rgba(167,139,250,0.22); box-shadow: var(--glow-violet); }
+  .btn.emerald { border-color: rgba(52,211,153,0.5); color: var(--emerald); background: rgba(52,211,153,0.09); }
+  .btn.emerald:hover, .btn.emerald.active { background: rgba(52,211,153,0.22); box-shadow: var(--glow-emerald); }
+  .btn.amber { border-color: rgba(251,191,36,0.5); color: var(--amber); background: rgba(251,191,36,0.09); }
+  .btn.amber:hover, .btn.amber.active { background: rgba(251,191,36,0.22); box-shadow: var(--glow-amber); }
+  .btn.rose { border-color: rgba(251,113,133,0.55); color: var(--rose); background: rgba(251,113,133,0.1); }
+  .btn.rose:hover, .btn.rose.active { background: rgba(251,113,133,0.24); box-shadow: var(--glow-rose); }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--mono);
+    border: 1px solid var(--border);
+  }
+  .pill.cyan { color: var(--cyan); border-color: rgba(34,211,238,0.45); background: rgba(34,211,238,0.1); }
+  .pill.violet { color: var(--violet); border-color: rgba(167,139,250,0.45); background: rgba(167,139,250,0.1); }
+  .pill.emerald { color: var(--emerald); border-color: rgba(52,211,153,0.45); background: rgba(52,211,153,0.1); }
+  .pill.amber { color: var(--amber); border-color: rgba(251,191,36,0.45); background: rgba(251,191,36,0.1); }
+  .pill.rose { color: var(--rose); border-color: rgba(251,113,133,0.45); background: rgba(251,113,133,0.12); }
+
+  pre.code {
+    background: #060b16;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 12px;
+    padding: 13px 15px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: #cbd5e1;
+    overflow-x: auto;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .hl-cyan { color: var(--cyan); font-weight: 600; }
+  .hl-violet { color: var(--violet); font-weight: 600; }
+  .hl-emerald { color: var(--emerald); font-weight: 600; }
+  .hl-amber { color: var(--amber); font-weight: 600; }
+  .hl-rose { color: var(--rose); font-weight: 600; }
+
+  /* Architecture Interactive Map */
+  .arch-stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    padding: 14px;
+    border-radius: 14px;
+    background: rgba(6, 11, 22, 0.72);
+    border: 1px solid var(--border);
+  }
+  .zone {
+    border: 1px dashed rgba(148, 163, 184, 0.22);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .zone-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+  }
+  .arch-node {
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 12px;
+    cursor: pointer;
+    transition: all 0.22s ease;
+    text-align: left;
+    color: var(--text);
+  }
+  .arch-node:hover { border-color: var(--cyan); transform: translateY(-2px); }
+  .arch-node.selected { border-color: var(--cyan); box-shadow: var(--glow-cyan); background: rgba(34, 211, 238, 0.1); }
+  .arch-node.lit-cyan { border-color: var(--cyan); box-shadow: 0 0 24px rgba(34,211,238,0.45); background: rgba(34,211,238,0.14); }
+  .arch-node.lit-emerald { border-color: var(--emerald); box-shadow: 0 0 24px rgba(52,211,153,0.45); background: rgba(52,211,153,0.14); }
+  .arch-node.lit-violet { border-color: var(--violet); box-shadow: 0 0 24px rgba(167,139,250,0.45); background: rgba(167,139,250,0.14); }
+  .arch-node.lit-rose { border-color: var(--rose); box-shadow: 0 0 26px rgba(251,113,133,0.55); background: rgba(251,113,133,0.16); animation: pulseRose 0.7s ease 2; }
+  @keyframes pulseRose {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.03); }
+  }
+  .arch-node h4 { font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .arch-node small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; font-family: var(--mono); }
+
+  /* Route List */
+  .route-item {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 14px;
+    background: rgba(15, 23, 42, 0.75);
+    cursor: pointer;
+    transition: all 0.18s ease;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .route-item:hover { border-color: rgba(34,211,238,0.45); }
+  .route-item.active { border-color: var(--cyan); background: rgba(34,211,238,0.1); box-shadow: var(--glow-cyan); }
+  .method {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 6px;
+    min-width: 62px;
+    text-align: center;
+  }
+  .m-GET { background: rgba(34,211,238,0.16); color: var(--cyan); border: 1px solid rgba(34,211,238,0.4); }
+  .m-POST { background: rgba(52,211,153,0.16); color: var(--emerald); border: 1px solid rgba(52,211,153,0.4); }
+  .m-PATCH { background: rgba(251,191,36,0.16); color: var(--amber); border: 1px solid rgba(251,191,36,0.4); }
+  .m-DELETE { background: rgba(251,113,133,0.16); color: var(--rose); border: 1px solid rgba(251,113,133,0.4); }
+
+  /* OAuth 7-Hop Visual Stage */
+  .hop-bar {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 820px) { .hop-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .hop-pill {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 9px 8px;
+    cursor: pointer;
+    text-align: center;
+    color: var(--muted);
+    transition: all 0.2s ease;
+  }
+  .hop-pill:hover { border-color: var(--cyan); color: var(--text); }
+  .hop-pill.active {
+    background: rgba(34,211,238,0.15);
+    border-color: var(--cyan);
+    color: var(--text);
+    box-shadow: var(--glow-cyan);
+  }
+  .hop-pill.done { border-color: rgba(52,211,153,0.45); color: var(--emerald); }
+  .hop-pill strong { display: block; font-family: var(--mono); font-size: 12px; }
+  .hop-pill span { font-size: 11px; }
+
+  .actors-stage {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 14px 0;
+  }
+  @media (max-width: 820px) { .actors-stage { grid-template-columns: repeat(2, 1fr); } }
+  .actor-box {
+    border-radius: 14px;
+    padding: 14px;
+    background: rgba(11, 18, 34, 0.9);
+    border: 1px solid var(--border);
+    text-align: center;
+    transition: all 0.25s ease;
+    position: relative;
+  }
+  .actor-box.active-src {
+    border-color: var(--cyan);
+    box-shadow: var(--glow-cyan);
+    background: rgba(34,211,238,0.12);
+  }
+  .actor-box.active-dst {
+    border-color: var(--violet);
+    box-shadow: var(--glow-violet);
+    background: rgba(167,139,250,0.12);
+  }
+  .actor-box.active-attack {
+    border-color: var(--rose);
+    box-shadow: var(--glow-rose);
+    background: rgba(251,113,133,0.14);
+  }
+  .actor-box.asleep { opacity: 0.42; border-style: dashed; }
+  .actor-icon { font-size: 24px; margin-bottom: 6px; }
+  .actor-box h4 { font-size: 14px; font-weight: 700; }
+  .actor-box p { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .actor-badge {
+    margin-top: 8px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    display: inline-block;
+    background: rgba(148,163,184,0.12);
+    color: var(--muted);
+  }
+
+  .beam-banner {
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin: 12px 0;
+    font-family: var(--mono);
+    font-size: 13px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid rgba(34,211,238,0.45);
+    background: linear-gradient(90deg, rgba(34,211,238,0.14), rgba(167,139,250,0.14));
+  }
+  .beam-banner.private {
+    border-color: rgba(167,139,250,0.6);
+    background: linear-gradient(90deg, rgba(167,139,250,0.18), rgba(52,211,153,0.14));
+  }
+  .beam-banner.danger {
+    border-color: rgba(251,113,133,0.7);
+    background: linear-gradient(90deg, rgba(251,113,133,0.22), rgba(251,191,36,0.12));
+  }
+
+  .radar-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 9px;
+    margin-top: 12px;
+  }
+  .radar-item {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 11px;
+    background: rgba(6, 11, 22, 0.72);
+    transition: all 0.2s ease;
+  }
+  .radar-item.hot-cyan { border-color: var(--cyan); background: rgba(34,211,238,0.1); }
+  .radar-item.hot-violet { border-color: var(--violet); background: rgba(167,139,250,0.12); }
+  .radar-item.hot-amber { border-color: var(--amber); background: rgba(251,191,36,0.12); }
+  .radar-item.hot-emerald { border-color: var(--emerald); background: rgba(52,211,153,0.12); }
+  .radar-item.hot-rose { border-color: var(--rose); background: rgba(251,113,133,0.14); }
+  .radar-item code { font-family: var(--mono); font-size: 11.5px; font-weight: 700; display: block; }
+  .radar-item span { font-size: 11px; color: var(--muted); }
+
+  /* Vault Visual Safe */
+  .safe-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 960px) { .safe-grid { grid-template-columns: 1fr; } }
+  .vault-door {
+    border-radius: 16px;
+    padding: 18px;
+    border: 2px solid rgba(251,191,36,0.55);
+    background: radial-gradient(circle at top right, rgba(251,191,36,0.12), rgba(10,16,30,0.95));
+    transition: all 0.3s ease;
+  }
+  .vault-door.unsealed {
+    border-color: rgba(52,211,153,0.65);
+    background: radial-gradient(circle at top right, rgba(52,211,153,0.14), rgba(10,16,30,0.95));
+    box-shadow: var(--glow-emerald);
+  }
+  .vault-door.attacked {
+    border-color: var(--rose);
+    box-shadow: var(--glow-rose);
+  }
+  .drawer {
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 10px 12px;
+    margin-top: 9px;
+    background: rgba(6, 11, 22, 0.78);
+    transition: all 0.25s ease;
+  }
+  .drawer.open { border-color: rgba(34,211,238,0.45); }
+  .drawer.denied { border-color: var(--rose); background: rgba(251,113,133,0.14); }
+  .drawer-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 12px; font-weight: 700; }
+  .drawer-keys { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .proc-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .proc-box {
+    border-radius: 12px;
+    padding: 11px 13px;
+    border: 1px solid var(--border);
+    background: rgba(6, 11, 22, 0.8);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .proc-box.indent { margin-left: 24px; border-left: 3px solid var(--cyan); }
+  .proc-box.safe-zero { border-color: rgba(52,211,153,0.45); }
+  .proc-box.has-secrets { border-color: rgba(167,139,250,0.65); box-shadow: var(--glow-violet); }
+
+  .audit-log {
+    background: #050912;
+    border: 1px solid rgba(148,163,184,0.2);
+    border-radius: 12px;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    max-height: 210px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .audit-entry { padding: 6px 8px; border-radius: 7px; background: rgba(15,23,42,0.7); border-left: 3px solid var(--emerald); }
+  .audit-entry.err { border-left-color: var(--rose); background: rgba(251,113,133,0.1); }
+
+  /* Schema & Commands */
+  .schema-table {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    background: rgba(10, 16, 30, 0.9);
+    transition: all 0.25s ease;
+  }
+  .schema-table.cascaded { border-color: var(--rose); box-shadow: var(--glow-rose); }
+  .schema-hdr {
+    padding: 11px 14px;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    background: rgba(34,211,238,0.1);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+  }
+  .schema-row {
+    padding: 7px 14px;
+    border-bottom: 1px solid rgba(148,163,184,0.08);
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .schema-row:last-child { border-bottom: none; }
+  .schema-row span:last-child { color: var(--muted); text-align: right; }
+
+  .cmd-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    background: rgba(10, 16, 30, 0.85);
+  }
+  .cmd-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .callout {
+    border-radius: 12px;
+    padding: 12px 14px;
+    border: 1px solid rgba(34,211,238,0.35);
+    background: rgba(34,211,238,0.07);
+    font-size: 13.5px;
+    margin-top: 12px;
+  }
+  .callout.violet { border-color: rgba(167,139,250,0.4); background: rgba(167,139,250,0.08); }
+  .callout.emerald { border-color: rgba(52,211,153,0.4); background: rgba(52,211,153,0.08); }
+  .callout.rose { border-color: rgba(251,113,133,0.45); background: rgba(251,113,133,0.09); }
+  .callout.amber { border-color: rgba(251,191,36,0.45); background: rgba(251,191,36,0.08); }
+
+  .kbd {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: rgba(15,23,42,0.9);
+    color: var(--cyan);
+  }
+  .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mt-12 { margin-top: 12px; }
+  .mt-16 { margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-orb">D4</div>
+      <div>
+        <h1>SyncSpace — Identity, OAuth 2.0 &amp; Vault Visualizer</h1>
+        <p>Developer 4 (aabouriz) Interactive Defense Deck · Shortcuts: <span class="kbd">1</span>–<span class="kbd">6</span> tabs · <span class="kbd">←</span><span class="kbd">→</span> OAuth hops</p>
+      </div>
+    </div>
+    <nav class="tabs" id="nav-tabs">
+      <button class="tab-btn active" data-tab="arch"><span class="tab-num">1</span>Network Map</button>
+      <button class="tab-btn" data-tab="routes"><span class="tab-num">2</span>All 12 Routes &amp; RBAC</button>
+      <button class="tab-btn" data-tab="tokens"><span class="tab-num">3</span>JWT, Cookies &amp; Argon2</button>
+      <button class="tab-btn" data-tab="oauth"><span class="tab-num">4</span>Google OAuth (7 Hops)</button>
+      <button class="tab-btn" data-tab="vault"><span class="tab-num">5</span>HashiCorp Vault Safe</button>
+      <button class="tab-btn" data-tab="db"><span class="tab-num">6</span>DB Schema &amp; Live Demos</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <!-- ==================== TAB 1: ARCHITECTURE & NETWORKS ==================== -->
+  <section class="panel active" id="tab-arch">
+    <div class="section-head">
+      <div>
+        <h2>1. Interactive System &amp; Docker Network Isolation</h2>
+        <p>Click any container to inspect its ports, Docker networks, and exact defense talking points — or run a live traffic simulation below.</p>
+      </div>
+      <div class="row-wrap">
+        <button class="btn cyan" onclick="simArch('login')">Simulate Login</button>
+        <button class="btn emerald" onclick="simArch('verify')">Simulate /internal/verify</button>
+        <button class="btn violet" onclick="simArch('vault')">Simulate Vault Boot</button>
+        <button class="btn rose" onclick="simArch('attack')">Simulate Hacker on /internal</button>
+        <button class="btn amber" onclick="simArch('neko')">Simulate Neko Isolation</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">
+          <span>Docker Network Topology</span>
+          <span id="arch-sim-status" class="pill cyan">Click any box or simulation button</span>
+        </div>
+        <div class="arch-stage">
+          <div class="zone">
+            <div class="zone-label">Public Edge (127.0.0.1)</div>
+            <button class="arch-node" id="node-browser" onclick="selectNode('browser')">
+              <h4>Chrome Browser <span class="pill cyan">HTTPS</span></h4>
+              <small>https://localhost:8443</small>
+            </button>
+            <button class="arch-node" id="node-nginx" onclick="selectNode('nginx')">
+              <h4>syncspace-nginx <span class="pill emerald">WAF + TLS</span></h4>
+              <small>127.0.0.1:8443 · ModSecurity</small>
+              <small>/api/auth/* · /api/rbac/* · /api/*</small>
+            </button>
+            <button class="arch-node" id="node-google" onclick="selectNode('google')">
+              <h4>Google OAuth2 <span class="pill amber">External</span></h4>
+              <small>accounts.google.com</small>
+              <small>oauth2.googleapis.com</small>
+            </button>
+          </div>
+
+          <div class="zone">
+            <div class="zone-label">App Services (backend net)</div>
+            <button class="arch-node selected" id="node-auth" onclick="selectNode('auth')">
+              <h4>syncspace-auth <span class="pill cyan">YOURS</span></h4>
+              <small>Fastify 5 · :4000 (NO host port!)</small>
+              <small>nets: database, backend, vault</small>
+            </button>
+            <button class="arch-node" id="node-backend" onclick="selectNode('backend')">
+              <h4>syncspace-backend <span class="pill">Dev 3</span></h4>
+              <small>NestJS 12 · :3000</small>
+              <small>Calls POST auth:4000/internal/verify</small>
+            </button>
+            <button class="arch-node" id="node-neko" onclick="selectNode('neko')">
+              <h4>Neko Firefox <span class="pill amber">neko net</span></h4>
+              <small>Isolated browser container</small>
+              <small>CANNOT reach auth, vault, DB!</small>
+            </button>
+          </div>
+
+          <div class="zone">
+            <div class="zone-label">internal: true (NO Internet / NO Ports)</div>
+            <button class="arch-node" id="node-pg" onclick="selectNode('pg')">
+              <h4>PostgreSQL 17 <span class="pill emerald">database</span></h4>
+              <small>auth schema (YOURS)</small>
+              <small>public schema (Dev 3 Prisma)</small>
+            </button>
+            <button class="arch-node" id="node-vault" onclick="selectNode('vault')">
+              <h4>syncspace-vault <span class="pill violet">YOURS</span></h4>
+              <small>Server Mode · :8200 (internal)</small>
+              <small>AES-256-GCM · KV v2 · Audit Log</small>
+            </button>
+            <button class="arch-node" id="node-vinit" onclick="selectNode('vinit')">
+              <h4>vault-init <span class="pill violet">One-Shot</span></h4>
+              <small>Runs services/vault/init.sh</small>
+              <small>Unseals, seeds, exits 0!</small>
+            </button>
+          </div>
+        </div>
+        <div id="arch-sim-desc" class="callout mt-12">
+          Tip: Notice <strong>syncspace-auth</strong> has <strong>NO published host port</strong> in <code>docker-compose.yml</code>. Nginx exposes only <code>/api/auth/*</code> and <code>/api/rbac/*</code> — never <code>/internal/verify</code> or <code>/docs</code>!
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Node Inspector</span>
+          <span id="node-badge" class="pill cyan">syncspace-auth</span>
+        </div>
+        <div id="node-details"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: ALL 12 ROUTES & RBAC ==================== -->
+  <section class="panel" id="tab-routes">
+    <div class="section-head">
+      <div>
+        <h2>2. All 12 Auth Routes &amp; Interactive RBAC Guard Simulator</h2>
+        <p>Every endpoint in <code>services/auth/src/routes/</code>. Click any route to inspect its exact guards, SQL query, and security story.</p>
+      </div>
+      <div class="row-wrap" id="route-filters">
+        <button class="btn cyan active" data-cat="all">All (12)</button>
+        <button class="btn" data-cat="auth">Auth (5)</button>
+        <button class="btn" data-cat="oauth">OAuth (2)</button>
+        <button class="btn" data-cat="rbac">RBAC Admin (3)</button>
+        <button class="btn" data-cat="internal">Internal (1)</button>
+        <button class="btn" data-cat="health">Health (1)</button>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span>Endpoint Explorer</span><span class="pill cyan">Fastify 5 + AJV strict</span></div>
+        <div id="route-list" style="display:flex;flex-direction:column;gap:8px;max-height:520px;overflow-y:auto;"></div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card" id="route-inspector"></div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Interactive RBAC &amp; Anti-Lockout Simulator</span>
+            <span class="pill violet">hooks/auth.js + routes/rbac.js</span>
+          </div>
+          <div style="display:grid;gap:10px;">
+            <div class="row-wrap">
+              <span style="font-size:12px;color:var(--muted);min-width:95px;">Caller JWT:</span>
+              <button class="btn" data-role="none" onclick="setRbacRole('none')">No / Forged JWT</button>
+              <button class="btn" data-role="USER" onclick="setRbacRole('USER')">Normal USER</button>
+              <button class="btn" data-role="DEMOTED" onclick="setRbacRole('DEMOTED')">Stale Admin (Demoted!)</button>
+              <button class="btn cyan active" data-role="ADMIN" onclick="setRbacRole('ADMIN')">Live ADMIN</button>
+            </div>
+            <div class="row-wrap">
+              <span style="font-size:12px;color:var(--muted);min-width:95px;">Admin Action:</span>
+              <button class="btn active" data-act="list" onclick="setRbacAct('list')">GET users</button>
+              <button class="btn" data-act="promote" onclick="setRbacAct('promote')">PATCH promote Bob</button>
+              <button class="btn" data-act="selfDemote" onclick="setRbacAct('selfDemote')">PATCH demote self</button>
+              <button class="btn" data-act="lastAdmin" onclick="setRbacAct('lastAdmin')">DELETE last admin</button>
+              <button class="btn" data-act="delUser" onclick="setRbacAct('delUser')">DELETE Bob</button>
+            </div>
+            <div id="rbac-result"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: JWT, COOKIES & ARGON2 ==================== -->
+  <section class="panel" id="tab-tokens">
+    <div class="section-head">
+      <div>
+        <h2>3. Passwords (Argon2id), Dual-Token Sessions &amp; Cookie Lab</h2>
+        <p>Walk through why we combine a <strong>15m RAM JWT</strong> with a <strong>7d HttpOnly Rotating Refresh Cookie</strong> — and why <code>refresh_token</code> is <code>Strict</code> while <code>oauth_state</code> is <code>Lax</code>!</p>
+      </div>
+    </div>
+
+    <div class="grid-even">
+      <div class="card">
+        <div class="card-title">
+          <span>Interactive Session Lifecycle</span>
+          <span class="pill emerald">Click each phase</span>
+        </div>
+        <div class="row-wrap" id="token-step-btns">
+          <button class="btn cyan active" onclick="showTokenPhase(0)">1. Register (Argon2id)</button>
+          <button class="btn emerald" onclick="showTokenPhase(1)">2. Login + Timing Shield</button>
+          <button class="btn violet" onclick="showTokenPhase(2)">3. F5 Refresh Rotation</button>
+          <button class="btn rose" onclick="showTokenPhase(3)">4. Hacker Replays Old Cookie</button>
+          <button class="btn amber" onclick="showTokenPhase(4)">5. Logout + /internal/verify</button>
+        </div>
+        <div id="token-phase-body" class="mt-16"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Interactive SameSite Cookie Lab</span>
+          <span class="pill amber">Strict vs Lax — Never Forget!</span>
+        </div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">Test how Chrome treats our two cookies under real cross-site vs same-site scenarios:</p>
+        <div class="row-wrap" id="cookie-sim-btns">
+          <button class="btn cyan active" data-cookie="oauth-lax" onclick="simCookie('oauth-lax')">Google Redirect + Lax (OUR CODE)</button>
+          <button class="btn rose" data-cookie="oauth-strict" onclick="simCookie('oauth-strict')">What if oauth_state was Strict?</button>
+          <button class="btn emerald" data-cookie="refresh-strict" onclick="simCookie('refresh-strict')">React /refresh + Strict (OUR CODE)</button>
+          <button class="btn rose" data-cookie="evil-csrf" onclick="simCookie('evil-csrf')">evil.com Hidden POST Attack</button>
+        </div>
+        <div id="cookie-sim-out" class="mt-16"></div>
+
+        <div class="mt-16" style="border-top:1px solid var(--border);padding-top:14px;">
+          <div class="card-title"><span>Why Argon2id vs SHA-256?</span><span class="pill cyan">hashing.js</span></div>
+          <div class="grid-even" style="gap:10px;">
+            <div class="callout" style="margin-top:0;">
+              <strong class="hl-cyan">Passwords → Argon2id</strong><br/>
+              Human passwords are weak &amp; guessable → we WANT it slow &amp; memory-hard (<code>64 MiB</code>, <code>timeCost: 3</code>, <code>parallelism: 4</code>). Dummy hash runs even when user is missing or <code>password_hash = NULL</code>!
+            </div>
+            <div class="callout violet" style="margin-top:0;">
+              <strong class="hl-violet">Refresh Tokens → SHA-256</strong><br/>
+              Generated from <code>crypto.randomBytes(64)</code> (<strong>512 bits</strong> of entropy — uncrackable by brute force!). Fast SHA-256 saves RAM while keeping leaked DB hashes useless!
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: GOOGLE OAUTH 7 HOPS ==================== -->
+  <section class="panel" id="tab-oauth">
+    <div class="section-head">
+      <div>
+        <h2>4. Google OAuth 2.0 — Interactive 7-Hop Tracer</h2>
+        <p>Step through every single hop from clicking <em>"Continue with Google"</em> to landing on <code>/home</code> — watching where <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>oauth_state</code>, <code>code</code>, <code>ya29...</code>, and <code>refresh_token</code> live at each millisecond!</p>
+      </div>
+      <div class="row-wrap">
+        <button class="btn" onclick="stepHop(-1)">← Prev</button>
+        <button class="btn cyan" onclick="stepHop(1)">Next Hop →</button>
+        <button class="btn emerald" id="autoplay-btn" onclick="toggleAutoPlay()">▶ Auto-Play</button>
+        <button class="btn rose" onclick="triggerOAuthAttack('csrf')">⚡ Eve CSRF Attack</button>
+        <button class="btn rose" onclick="triggerOAuthAttack('unverified')">⚡ Unverified Email</button>
+      </div>
+    </div>
+
+    <div class="hop-bar" id="hop-bar"></div>
+
+    <div class="card">
+      <div class="actors-stage">
+        <div class="actor-box" id="act-chrome">
+          <div class="actor-icon">🌐</div>
+          <h4>Alice's Chrome</h4>
+          <p>React SPA + Cookie Jar</p>
+          <div class="actor-badge" id="badge-chrome">Idle</div>
+        </div>
+        <div class="actor-box" id="act-auth">
+          <div class="actor-icon">🛡️</div>
+          <h4>syncspace-auth</h4>
+          <p>Fastify :4000 (Docker)</p>
+          <div class="actor-badge" id="badge-auth">Idle</div>
+        </div>
+        <div class="actor-box" id="act-google">
+          <div class="actor-icon">🔑</div>
+          <h4>Google Servers</h4>
+          <p>accounts / oauth2 / userinfo</p>
+          <div class="actor-badge" id="badge-google">Idle</div>
+        </div>
+        <div class="actor-box" id="act-db">
+          <div class="actor-icon">🗄️</div>
+          <h4>PostgreSQL (auth)</h4>
+          <p>users · oauth_accounts · refresh</p>
+          <div class="actor-badge" id="badge-db">Idle</div>
+        </div>
+      </div>
+
+      <div id="oauth-beam" class="beam-banner"></div>
+
+      <div class="grid-2 mt-12">
+        <div>
+          <div class="card-title"><span id="oauth-step-title">Hop Detail</span><span id="oauth-road-pill" class="pill cyan">Road 1</span></div>
+          <div id="oauth-explain" style="font-size:14px;color:var(--text);"></div>
+          <div id="oauth-hop6-branches" style="display:none;" class="mt-12">
+            <div class="row-wrap" style="margin-bottom:8px;">
+              <button class="btn cyan active" onclick="showHop6Branch(0)">SQL #1: Returning Google User</button>
+              <button class="btn amber" onclick="showHop6Branch(1)">SQL #2: Existing Email (Link!)</button>
+              <button class="btn emerald" onclick="showHop6Branch(2)">SQL #3: Brand-New (NULL pw)</button>
+            </div>
+            <pre class="code" id="hop6-sql"></pre>
+          </div>
+          <div class="callout amber mt-12" id="oauth-defense-tip"></div>
+        </div>
+        <div>
+          <div class="card-title"><span>Exact HTTP Packet / Data In Flight</span><span class="pill violet">routes/oauth.js</span></div>
+          <pre class="code" id="oauth-packet"></pre>
+        </div>
+      </div>
+
+      <div class="mt-16" style="border-top:1px solid var(--border);padding-top:12px;">
+        <div class="card-title"><span>Live Secret &amp; Token Location Radar</span><span class="pill amber">Never confuse Google's ya29 vs SyncSpace's JWT!</span></div>
+        <div class="radar-grid" id="oauth-radar"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 5: HASHICORP VAULT SAFE ==================== -->
+  <section class="panel" id="tab-vault">
+    <div class="section-head">
+      <div>
+        <h2>5. HashiCorp Vault (<code>services/vault/</code>) — Live Interactive Safe</h2>
+        <p>Operate your real Vault lifecycle step-by-step: boot sealed → run <code>init.sh</code> → spawn <code>load-secrets.mjs</code> → hack it from <code>backend</code> → watch the audit camera catch you → restart and watch it auto-seal!</p>
+      </div>
+      <div class="row-wrap">
+        <button class="btn amber" onclick="vaultAction('boot')">1. Boot Sealed</button>
+        <button class="btn emerald" onclick="vaultAction('init')">2. Run vault-init</button>
+        <button class="btn cyan" onclick="vaultAction('spawn')">3. Boot auth (load-secrets)</button>
+        <button class="btn rose" onclick="vaultAction('hack')">4. ⚡ Hacked Backend Steals JWT!</button>
+        <button class="btn rose" onclick="vaultAction('overwrite')">5. ⚡ Auth Tries to Write!</button>
+        <button class="btn violet" onclick="vaultAction('restart')">6. Restart Vault (Auto-Seal)</button>
+      </div>
+    </div>
+
+    <div class="safe-grid">
+      <!-- Left: Vault Safe & Drawers -->
+      <div class="vault-door" id="vault-door">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div>
+            <h3 style="font-size:18px;font-weight:700;">syncspace-vault (:8200)</h3>
+            <small style="color:var(--muted);font-family:var(--mono);">Server Mode · /vault/file (AES-256-GCM) · internal 'vault' net · disable_mlock=true</small>
+          </div>
+          <span id="vault-seal-badge" class="pill amber">LOCKED (SEALED)</span>
+        </div>
+
+        <div class="grid-even mt-12" style="gap:10px;">
+          <div class="proc-box" id="vault-ram-box">
+            <strong class="hl-amber">Vault RAM (Master Key)</strong><br/>
+            <span id="vault-ram-text">EMPTY — RAM wiped! Cannot decrypt /vault/file!</span>
+          </div>
+          <div class="proc-box" id="vault-init-box">
+            <strong class="hl-violet">vault_init Volume (/vault/init/keys)</strong><br/>
+            <span id="vault-init-text">Mounted ONLY by short-lived vault-init (NO 24/7 unseal loop!)</span>
+          </div>
+        </div>
+
+        <div class="mt-12">
+          <div class="card-title" style="margin-bottom:6px;">
+            <span>KV v2 Encrypted Drawers (Policy path uses /data/!)</span>
+            <span class="pill violet">Least Privilege</span>
+          </div>
+          <div class="drawer" id="drawer-auth">
+            <div class="drawer-head">
+              <span class="hl-cyan">secret/data/auth</span>
+              <span id="d-auth-state" class="pill">SEALED</span>
+            </div>
+            <div class="drawer-keys">
+              <span class="pill cyan">JWT_SECRET</span>
+              <span class="pill cyan">DATABASE_URL</span>
+              <span class="pill">ADMIN_BOOTSTRAP_EMAIL</span>
+              <span class="pill amber">GOOGLE_CLIENT_ID</span>
+              <span class="pill amber">GOOGLE_CLIENT_SECRET</span>
+              <span class="pill amber">GOOGLE_REDIRECT_URI</span>
+            </div>
+          </div>
+          <div class="drawer" id="drawer-backend">
+            <div class="drawer-head">
+              <span class="hl-emerald">secret/data/backend</span>
+              <span id="d-backend-state" class="pill">SEALED</span>
+            </div>
+            <div class="drawer-keys">
+              <span class="pill emerald">DATABASE_URL</span>
+              <span class="pill emerald">ORCHESTRATOR_API_TOKEN</span>
+              <span class="pill rose">NO JWT_SECRET!</span>
+            </div>
+          </div>
+          <div class="drawer" id="drawer-orch">
+            <div class="drawer-head">
+              <span class="hl-violet">secret/data/orchestrator</span>
+              <span id="d-orch-state" class="pill">SEALED</span>
+            </div>
+            <div class="drawer-keys">
+              <span class="pill violet">ORCHESTRATOR_API_TOKEN</span>
+              <span class="pill rose">NO DB / NO JWT!</span>
+            </div>
+          </div>
+        </div>
+        <div id="vault-narration" class="callout amber mt-12">
+          Click <strong>1 → 6</strong> above to watch every single step of your <code>services/vault/</code> microservice live!
+        </div>
+      </div>
+
+      <!-- Right: Process Tree + Security Camera -->
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div class="card">
+          <div class="card-title">
+            <span>The <code>minishell</code> Process Tree (<code>load-secrets.mjs</code>)</span>
+            <span class="pill cyan">fork() + execve()</span>
+          </div>
+          <div class="proc-tree">
+            <div class="proc-box safe-zero">
+              <strong class="hl-emerald">Docker Container Base Env (<code>docker inspect</code> &amp; <code>docker exec auth env</code>)</strong><br/>
+              NODE_ENV=production · PORT=4000 · VAULT_SECRET_PATH=secret/data/auth · COOKIE_PATH=/api/auth<br/>
+              <span class="hl-emerald">✓ ZERO JWT_SECRET · ✓ ZERO DATABASE_URL · ✓ ZERO GOOGLE_CLIENT_SECRET!</span>
+            </div>
+            <div class="proc-box" id="proc-pid1">
+              <strong class="hl-cyan">PID 1: node /vault/load-secrets.mjs node src/server.js</strong><br/>
+              <span id="proc-pid1-text">Waiting for vault-init to exit 0 (depends_on: service_completed_successfully)...</span>
+            </div>
+            <div class="proc-box indent" id="proc-child">
+              <strong class="hl-violet">Child PID: node src/server.js (spawned with private RAM envp)</strong><br/>
+              <span id="proc-child-text">Not started yet. Click "3. Boot auth" above!</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Vault Security Camera (<code>/vault/logs/audit.log</code>)</span>
+            <span class="pill emerald">HMAC-SHA256 Hashed</span>
+          </div>
+          <div class="audit-log" id="audit-log">
+            <div class="audit-entry">[boot] syncspace-vault started on http://0.0.0.0:8200 (Sealed: true)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Vault Tiny-Detail Memory Cards -->
+    <div class="grid-3 mt-16">
+      <div class="card">
+        <div class="card-title"><span>Why <code>/data/</code> in Policy &amp; URL?</span><span class="pill violet">KV v2</span></div>
+        <p style="font-size:13px;color:var(--muted);">KV v2 splits every drawer into <code class="hl-cyan">secret/data/&lt;svc&gt;</code> (actual secret values) and <code class="hl-amber">secret/metadata/&lt;svc&gt;</code> (versions &amp; destroy). Policies &amp; HTTP calls MUST include <code>/data/</code> — and the JSON nests under <code>body.data.data</code>!</p>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Why <code>chown 1000:1000</code> &amp; <code>0400</code>?</span><span class="pill cyan">Permissions</span></div>
+        <p style="font-size:13px;color:var(--muted);"><code>services/auth/Dockerfile</code> runs as non-root <code class="hl-cyan">USER node</code> (UID 1000). <code>vault-init</code> sets owner <code>1000:1000</code> and mode <code>0400</code> (owner read-only), and Docker mounts each service's token volume <code>:ro</code> at <code>/run/vault/token</code>.</p>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Why <code>disable_mlock</code> &amp; No <code>vault-unseal</code>?</span><span class="pill amber">42 Defense Gold</span></div>
+        <p style="font-size:13px;color:var(--muted);">42's rootless Docker caps <code>RLIMIT_MEMLOCK</code> so <code>mlock()</code> fails with <code>ENOMEM</code> → <code>disable_mlock = true</code> fixes startup while keeping AES-256-GCM disk encryption. No 24/7 <code>vault-unseal</code> loop means <strong>zero running containers</strong> keep <code>vault_init</code> (Root Token + Unseal Key) mounted!</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 6: DB SCHEMA & LIVE DEMO DECK ==================== -->
+  <section class="panel" id="tab-db">
+    <div class="section-head">
+      <div>
+        <h2>6. Isolated <code>auth</code> Schema &amp; Live 30-Second Evaluation Commands</h2>
+        <p>Click <strong>Simulate Admin Deletes User</strong> to visualize <code>ON DELETE CASCADE</code>, or copy any live proof command straight into your terminal tomorrow!</p>
+      </div>
+      <div class="row-wrap">
+        <button class="btn rose" onclick="simCascade(true)">⚡ Simulate DELETE FROM auth.users</button>
+        <button class="btn emerald" onclick="simCascade(false)">↺ Restore User</button>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="schema-table" id="tbl-users">
+        <div class="schema-hdr"><span class="hl-cyan">auth.users</span><span class="pill cyan" id="st-users">ACTIVE</span></div>
+        <div class="schema-row"><span>id</span><span>UUID PK (gen_random_uuid)</span></div>
+        <div class="schema-row"><span>username</span><span>VARCHAR(64) UNIQUE</span></div>
+        <div class="schema-row"><span>email</span><span>VARCHAR(255) UNIQUE (lower)</span></div>
+        <div class="schema-row"><span>password_hash</span><span>TEXT (Argon2id / NULL OAuth)</span></div>
+        <div class="schema-row"><span>display_name</span><span>VARCHAR(100)</span></div>
+        <div class="schema-row"><span>global_role</span><span>ENUM('USER','ADMIN')</span></div>
+      </div>
+
+      <div class="schema-table" id="tbl-refresh">
+        <div class="schema-hdr"><span class="hl-violet">auth.refresh_tokens</span><span class="pill violet" id="st-refresh">FK CASCADE</span></div>
+        <div class="schema-row"><span>id</span><span>UUID PK</span></div>
+        <div class="schema-row"><span>user_id</span><span>FK → auth.users (CASCADE)</span></div>
+        <div class="schema-row"><span>token_hash</span><span>CHAR(64) UNIQUE (SHA-256)</span></div>
+        <div class="schema-row"><span>expires_at</span><span>TIMESTAMPTZ (7 days)</span></div>
+        <div class="schema-row"><span>revoked_at</span><span>TIMESTAMPTZ (NULL=active)</span></div>
+        <div class="schema-row"><span>INDEX</span><span>idx_refresh_tokens_user_id</span></div>
+      </div>
+
+      <div class="schema-table" id="tbl-oauth">
+        <div class="schema-hdr"><span class="hl-amber">auth.oauth_accounts</span><span class="pill amber" id="st-oauth">FK CASCADE</span></div>
+        <div class="schema-row"><span>id</span><span>UUID PK</span></div>
+        <div class="schema-row"><span>user_id</span><span>FK → auth.users (CASCADE)</span></div>
+        <div class="schema-row"><span>provider</span><span>VARCHAR(32) ('google')</span></div>
+        <div class="schema-row"><span>provider_user_id</span><span>VARCHAR(255) (Google sub)</span></div>
+        <div class="schema-row"><span>UNIQUE</span><span>(provider, provider_user_id)</span></div>
+        <div class="schema-row"><span>INDEX</span><span>idx_oauth_accounts_user_id</span></div>
+      </div>
+    </div>
+
+    <div id="cascade-note" class="callout emerald mt-12">
+      PostgreSQL schema <strong><code>auth</code></strong> is 100% isolated from Dev 3's Prisma <strong><code>public</code></strong> schema — zero migration conflicts and credentials stay completely separated from app tables.
+    </div>
+
+    <div class="card mt-16">
+      <div class="card-title"><span>Live 30-Second Evaluation Demo Commands (Click Copy!)</span><span class="pill emerald">Evaluator Jaw-Droppers</span></div>
+      <div class="grid-even" id="cmd-deck"></div>
+    </div>
+  </section>
+
+</main>
+
+<script>
+// ===================== TAB NAVIGATION =====================
+const tabBtns = document.querySelectorAll('.tab-btn');
+const panels = document.querySelectorAll('.panel');
+function switchTab(id) {
+  tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  panels.forEach(p => p.classList.toggle('active', p.id === `tab-${id}`));
+}
+tabBtns.forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const map = { '1':'arch', '2':'routes', '3':'tokens', '4':'oauth', '5':'vault', '6':'db' };
+  if (map[e.key]) switchTab(map[e.key]);
+  if (document.getElementById('tab-oauth').classList.contains('active')) {
+    if (e.key === 'ArrowRight') stepHop(1);
+    if (e.key === 'ArrowLeft') stepHop(-1);
+  }
+});
+
+// ===================== TAB 1: ARCHITECTURE =====================
+const NODE_INFO = {
+  browser: {
+    badge: 'Chrome Client', color: 'cyan',
+    title: 'User Browser (React 19 SPA)',
+    bullets: [
+      'Talks ONLY over HTTPS to https://localhost:8443.',
+      'Stores 15m Access JWT ONLY in JS RAM (never localStorage -> protects against persistent XSS!).',
+      'Stores refresh_token in HttpOnly, Secure, SameSite=Strict, Path=/api/auth cookie (invisible to JS!).'
+    ],
+    say: '"Browsers never touch auth, Vault, or PostgreSQL directly. Every external call goes through HTTPS Nginx."'
+  },
+  nginx: {
+    badge: 'Edge Gateway', color: 'emerald',
+    title: 'syncspace-nginx (TLS + OWASP ModSecurity WAF)',
+    bullets: [
+      'Binds strictly to 127.0.0.1:8443 (HTTPS) and 127.0.0.1:8080 (301 redirect to HTTPS).',
+      'Rate-limits POST /api/auth/login & /register to 20 req/min (burst 10 -> 429 Too Many Requests).',
+      'Proxies /api/auth/* -> auth:4000/auth/* and /api/rbac/* -> auth:4000/rbac/*.',
+      'NEVER exposes auth /internal/verify or /docs to the outside world!'
+    ],
+    say: '"Nginx terminates TLS, runs ModSecurity CRS in blocking mode, stops brute force with 429, and hides internal routes."'
+  },
+  google: {
+    badge: 'OAuth 2.0 / OIDC', color: 'amber',
+    title: 'Google Identity Servers',
+    bullets: [
+      'accounts.google.com: Alice enters her Google password ONLY here (SyncSpace never sees it).',
+      'oauth2.googleapis.com/token: Private Hop 4 back-channel trading code + GOOGLE_CLIENT_SECRET.',
+      'openidconnect.googleapis.com/v1/userinfo: Private Hop 5 call returning sub, email, email_verified, name.'
+    ],
+    say: '"Google sends only a 60-second code through Chrome. The Client Secret only ever travels server-to-server."'
+  },
+  auth: {
+    badge: 'YOUR Microservice', color: 'cyan',
+    title: 'syncspace-auth (Node 22 + Fastify 5)',
+    bullets: [
+      'Port 4000 inside Docker — ZERO published host ports!',
+      'Networks: database (Postgres auth schema), backend (Nginx + Dev 3 + outbound HTTPS for Google), vault (Vault safe).',
+      'Entrypoint: node /vault/load-secrets.mjs -> spawns node src/server.js as non-root USER node (UID 1000).',
+      'Owns passwords (Argon2id), JWT HS256, rotating refresh cookies, Global RBAC, and Google OAuth 2.0.'
+    ],
+    say: '"Single-responsibility identity microservice with strict AJV validation, live DB RBAC checks, and zero secrets in docker inspect."'
+  },
+  backend: {
+    badge: 'Dev 3 NestJS', color: 'emerald',
+    title: 'syncspace-backend (:3000)',
+    bullets: [
+      'Calls POST http://auth:4000/internal/verify on every HTTP request and WebSocket handshake.',
+      'NEVER holds JWT_SECRET! Even if hacked, its Vault token gets 403 trying to read secret/data/auth.',
+      'Owns Layer 2 RBAC (Room OWNER/MODERATOR/MEMBER), rooms, friends, DMs, and Redis pub/sub.'
+    ],
+    say: '"Backend delegates token verification to auth over the private backend network and cannot forge JWTs."'
+  },
+  neko: {
+    badge: 'Isolated Browser', color: 'amber',
+    title: 'Neko Firefox Container (Per Room)',
+    bullets: [
+      'Attached ONLY to the syncspace-neko Docker network.',
+      'Cannot reach syncspace-auth, syncspace-vault, PostgreSQL, or Redis!',
+      'Controlled via HMAC-signed tokens from backend -> Neko API.'
+    ],
+    say: '"Each room browser is isolated on the neko network and has zero route to auth, Vault, or PostgreSQL."'
+  },
+  pg: {
+    badge: 'internal: true', color: 'emerald',
+    title: 'PostgreSQL 17 (Isolated database Network)',
+    bullets: [
+      'No host port and internal: true (zero internet route).',
+      'auth schema (YOURS): auth.users, auth.refresh_tokens, auth.oauth_accounts.',
+      'public schema (Dev 3 Prisma): users, rooms, room_members, friendships, messages, direct_messages.'
+    ],
+    say: '"Auth credentials live in an isolated auth schema with parameterized $1 SQL queries — zero SQL injection."'
+  },
+  vault: {
+    badge: 'YOUR Safe', color: 'violet',
+    title: 'syncspace-vault (HashiCorp Vault 1.21)',
+    bullets: [
+      'Server Mode (config.hcl): AES-256-GCM encrypted files in vault_data, NO -dev mode!',
+      'Isolated on internal: true vault network — NO host port, NO browser UI (ui = false).',
+      'Starts SEALED after every restart; logs every read and 403 denial to /vault/logs/audit.log.'
+    ],
+    say: '"Vault encrypts all app secrets at rest, enforces per-service read-only KV v2 policies, and audits every request."'
+  },
+  vinit: {
+    badge: 'One-Shot Job', color: 'violet',
+    title: 'vault-init (services/vault/init.sh)',
+    bullets: [
+      'Runs ONCE on make up (restart: "no") and exits 0!',
+      'ONLY container mounting vault_init volume (UNSEAL_KEY + ROOT_TOKEN) — no 24/7 container holds root credentials!',
+      'Initializes (1st run), unseals, generates 256-bit JWT_SECRET & ORCH_TOKEN once, fills 3 drawers, mints 3 chmod 0400 tokens.'
+    ],
+    say: '"Once vault-init exits, zero running containers hold the unseal key or root token."'
+  }
+};
+
+function selectNode(id) {
+  document.querySelectorAll('.arch-node').forEach(n => n.classList.remove('selected'));
+  const el = document.getElementById('node-' + id);
+  if (el) el.classList.add('selected');
+  const d = NODE_INFO[id];
+  const badge = document.getElementById('node-badge');
+  badge.className = 'pill ' + d.color;
+  badge.textContent = d.badge;
+  document.getElementById('node-details').innerHTML = `
+    <h3 style="font-size:17px;margin-bottom:10px;">${d.title}</h3>
+    <ul style="padding-left:18px;display:flex;flex-direction:column;gap:7px;font-size:13.5px;color:#cbd5e1;">
+      ${d.bullets.map(b => `<li>${b}</li>`).join('')}
+    </ul>
+    <div class="callout ${d.color} mt-12"><strong>15-Second Defense Line:</strong><br/>${d.say}</div>
+  `;
+}
+
+function clearArchLights() {
+  document.querySelectorAll('.arch-node').forEach(n => n.classList.remove('lit-cyan','lit-emerald','lit-violet','lit-rose'));
+}
+
+function simArch(mode) {
+  clearArchLights();
+  const st = document.getElementById('arch-sim-status');
+  const desc = document.getElementById('arch-sim-desc');
+  if (mode === 'login') {
+    ['browser','nginx','auth','pg'].forEach((id, i) => setTimeout(() => document.getElementById('node-'+id).classList.add('lit-cyan'), i * 220));
+    st.className = 'pill cyan'; st.textContent = '200 OK — Login Flow';
+    desc.className = 'callout mt-12';
+    desc.innerHTML = '<strong>HTTPS Login:</strong> Chrome → Nginx (TLS + WAF + 20r/m rate limit) → <code>auth:4000/auth/login</code> → Postgres <code>auth.users</code> (Argon2id verify) + saves SHA-256 refresh hash → returns 15m JWT + <code>SameSite=Strict</code> cookie!';
+  } else if (mode === 'verify') {
+    ['browser','nginx','backend','auth','pg'].forEach((id, i) => setTimeout(() => document.getElementById('node-'+id).classList.add('lit-emerald'), i * 200));
+    st.className = 'pill emerald'; st.textContent = '200 OK — Live DB Verify';
+    desc.className = 'callout emerald mt-12';
+    desc.innerHTML = '<strong>Microservice Auth:</strong> Chrome sends JWT to <code>/api/rooms</code> → Backend <code>AuthGuard</code> calls <code>POST http://auth:4000/internal/verify</code> → Auth verifies HS256 AND queries live <code>auth.users</code> (zero 15m stale role/delete bug!).';
+  } else if (mode === 'vault') {
+    ['vinit','vault','auth','backend'].forEach((id, i) => setTimeout(() => document.getElementById('node-'+id).classList.add('lit-violet'), i * 220));
+    st.className = 'pill violet'; st.textContent = 'Boot — Secrets Injected to RAM';
+    desc.className = 'callout violet mt-12';
+    desc.innerHTML = '<strong>Vault Boot:</strong> <code>vault-init</code> unseals Vault, writes 3 drawers + 3 <code>0400</code> tokens, and exits 0 → <code>load-secrets.mjs</code> fetches ONLY each service\'s drawer into RAM via <code>spawn()</code>!';
+  } else if (mode === 'attack') {
+    document.getElementById('node-browser').classList.add('lit-rose');
+    setTimeout(() => document.getElementById('node-nginx').classList.add('lit-rose'), 220);
+    st.className = 'pill rose'; st.textContent = 'BLOCKED AT NGINX!';
+    desc.className = 'callout rose mt-12';
+    desc.innerHTML = '<strong>External Attack on <code>/internal/verify</code> or <code>/docs</code>:</strong> Nginx ONLY forwards <code>/api/auth/*</code> → <code>auth:4000/auth/*</code> and <code>/api/rbac/*</code> → <code>auth:4000/rbac/*</code>. Port 4000 has no host port — attacker NEVER reaches internal routes!';
+  } else if (mode === 'neko') {
+    document.getElementById('node-neko').classList.add('lit-rose');
+    setTimeout(() => {
+      document.getElementById('node-auth').classList.add('lit-emerald');
+      document.getElementById('node-vault').classList.add('lit-emerald');
+      document.getElementById('node-pg').classList.add('lit-emerald');
+    }, 240);
+    st.className = 'pill amber'; st.textContent = 'Network Isolated!';
+    desc.className = 'callout amber mt-12';
+    desc.innerHTML = '<strong>Neko Network Boundary:</strong> Room Firefox sits ONLY on <code>syncspace-neko</code>. It has zero route to <code>syncspace-auth</code>, <code>syncspace-vault</code>, or <code>PostgreSQL</code>!';
+  }
+}
+selectNode('auth');
+
+// ===================== TAB 2: ALL 12 ROUTES & RBAC =====================
+const ROUTES = [
+  { cat:'auth', method:'POST', path:'/auth/register', pub:'/api/auth/register', guards:'Nginx 20r/m + AJV strict', status:'201 / 400 / 409',
+    summary:'Create new account with Argon2id password hash & optional ADMIN bootstrap.',
+    sql:`INSERT INTO auth.users (username, email, password_hash, display_name, global_role)\nVALUES ($1, $2, $3, $4, $5) RETURNING id, username, email, display_name, global_role, created_at`,
+    notes:'AJV removeAdditional:false rejects extra/mass-assignment fields like globalRole:"ADMIN"! Email lowercased & trimmed. SQL code 23505 -> 409 Conflict.' },
+  { cat:'auth', method:'POST', path:'/auth/login', pub:'/api/auth/login', guards:'Nginx 20r/m + Timing Shield', status:'200 / 401',
+    summary:'Verify username/email + password; return 15m JWT + 7d Strict HttpOnly refresh cookie.',
+    sql:`SELECT id, username, email, password_hash, display_name, global_role, created_at\nFROM auth.users WHERE username = $1 OR email = LOWER($1) LIMIT 1`,
+    notes:'If user not found OR password_hash IS NULL (Google-only account), verifyPassword() STILL runs a dummy Argon2id hash so timing is identical -> stops user enumeration!' },
+  { cat:'auth', method:'POST', path:'/auth/refresh', pub:'/api/auth/refresh', guards:'HttpOnly refresh_token cookie', status:'200 / 401',
+    summary:'Atomically revoke old refresh hash, issue fresh 15m JWT + rotated 7d cookie.',
+    sql:`UPDATE auth.refresh_tokens SET revoked_at = NOW()\nWHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()\nRETURNING user_id`,
+    notes:'Single-statement atomic UPDATE prevents race-condition replay! If 0 rows updated (expired or stolen replay), clears cookie and returns 401.' },
+  { cat:'auth', method:'POST', path:'/auth/logout', pub:'/api/auth/logout', guards:'HttpOnly refresh_token cookie', status:'200',
+    summary:'Revoke refresh token hash in PostgreSQL and clear browser cookie.',
+    sql:`UPDATE auth.refresh_tokens SET revoked_at = NOW()\nWHERE token_hash = $1 AND revoked_at IS NULL`,
+    notes:'clearCookie() passes the exact same { httpOnly, secure, sameSite:"strict", path:"/api/auth" } options so Chrome deletes the right cookie.' },
+  { cat:'auth', method:'GET', path:'/auth/me', pub:'/api/auth/me', guards:'fastify.authenticate (JWT)', status:'200 / 401',
+    summary:'Return live profile of the authenticated user from auth.users.',
+    sql:`SELECT id, username, email, display_name, global_role, created_at\nFROM auth.users WHERE id = $1`,
+    notes:'Reads from DB (not just JWT) so deleted users immediately receive 401.' },
+  { cat:'oauth', method:'GET', path:'/auth/google', pub:'/api/auth/google', guards:'config.googleEnabled (503 if off)', status:'302 / 503',
+    summary:'Hop 1: generate 32-byte random state, set Lax cookie (5m), 302 redirect to Google.',
+    sql:'(No DB query — state is stored ONLY in Alice\'s HttpOnly SameSite=Lax cookie!)',
+    notes:'URL carries client_id, redirect_uri, response_type=code, scope="openid email profile", state, prompt=select_account. NEVER includes GOOGLE_CLIENT_SECRET!' },
+  { cat:'oauth', method:'GET', path:'/auth/google/callback', pub:'/api/auth/google/callback', guards:'timingSafeEqual(state) + email_verified', status:'302 / 400 / 403 / 502',
+    summary:'Hops 3–7: verify state, trade code server-to-server, verify email, upsert user, issue refresh cookie, 302 /home.',
+    sql:`1) SELECT user_id FROM auth.oauth_accounts WHERE provider='google' AND provider_user_id=$1\n2) SELECT id FROM auth.users WHERE email=$1\n3) INSERT INTO auth.users (..., password_hash=NULL) + INSERT INTO auth.oauth_accounts`,
+    notes:'Burns oauth_state cookie immediately. Uses crypto.timingSafeEqual() against timing attacks. Refuses email_verified !== true (403). Zero tokens ever appear in /home URL!' },
+  { cat:'rbac', method:'GET', path:'/rbac/admin/users', pub:'/api/rbac/admin/users', guards:'authenticate + requireAdmin', status:'200 / 401 / 403',
+    summary:'List every user and global role for the Admin Dashboard (/admin).',
+    sql:`SELECT id, username, email, display_name, global_role, created_at\nFROM auth.users ORDER BY created_at DESC`,
+    notes:'requireAdmin checks LIVE global_role in PostgreSQL, never trusting stale JWT claims!' },
+  { cat:'rbac', method:'PATCH', path:'/rbac/admin/users/:userId', pub:'/api/rbac/admin/users/:userId', guards:'authenticate + requireAdmin + anti-lockout', status:'200 / 400 / 404 / 409',
+    summary:'Update username, displayName, or globalRole (USER/ADMIN).',
+    sql:`UPDATE auth.users SET username = COALESCE($1, username),\n  display_name = COALESCE($2, display_name),\n  global_role = COALESCE($3, global_role), updated_at = NOW()\nWHERE id = $4 RETURNING ...`,
+    notes:'COALESCE keeps unspecified fields intact. Blocks self-demotion (400) and demoting the last remaining ADMIN (400). Validates UUID param.' },
+  { cat:'rbac', method:'DELETE', path:'/rbac/admin/users/:userId', pub:'/api/rbac/admin/users/:userId', guards:'authenticate + requireAdmin + anti-lockout', status:'200 / 400 / 404',
+    summary:'Delete user account and cascade-revoke all refresh sessions & OAuth links.',
+    sql:`DELETE FROM auth.users WHERE id = $1`,
+    notes:'Blocks self-deletion (400) and deleting the last remaining ADMIN (400). ON DELETE CASCADE wipes auth.refresh_tokens & auth.oauth_accounts automatically.' },
+  { cat:'internal', method:'POST', path:'/internal/verify', pub:'BLOCKED (Docker backend net only)', guards:'HS256 verify + LIVE auth.users lookup', status:'200 / 401',
+    summary:'Microservice JWT verification for Dev 3 Backend (AuthGuard & WebSockets).',
+    sql:`SELECT id, username, email, global_role FROM auth.users WHERE id = $1`,
+    notes:'Verifies HS256 signature FIRST, then queries live auth.users and returns fresh user.id, user.username, user.email, user.global_role -> zero stale-JWT delay on delete/demote/rename!' },
+  { cat:'health', method:'GET', path:'/health', pub:'BLOCKED (Docker healthcheck)', guards:'None (container localhost)', status:'200 / 503',
+    summary:'Checks Fastify process and PostgreSQL pool connectivity.',
+    sql:`SELECT 1`,
+    notes:'Used by docker-compose.yml healthcheck before Nginx starts forwarding traffic.' }
+];
+
+let currentCat = 'all';
+let selectedRouteIdx = 0;
+
+function renderRoutes() {
+  const list = document.getElementById('route-list');
+  const filtered = ROUTES.map((r, i) => ({ ...r, idx: i })).filter(r => currentCat === 'all' || r.cat === currentCat);
+  list.innerHTML = filtered.map(r => `
+    <div class="route-item ${r.idx === selectedRouteIdx ? 'active' : ''}" onclick="selectRoute(${r.idx})">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <span class="method m-${r.method}">${r.method}</span>
+        <code style="font-family:var(--mono);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.path}</code>
+      </div>
+      <span class="pill ${r.cat==='rbac'?'violet':r.cat==='oauth'?'amber':r.cat==='internal'?'rose':'cyan'}">${r.status.split(' ')[0]}</span>
+    </div>
+  `).join('');
+  showRouteInspector();
+}
+
+function selectRoute(idx) { selectedRouteIdx = idx; renderRoutes(); }
+
+function showRouteInspector() {
+  const r = ROUTES[selectedRouteIdx];
+  document.getElementById('route-inspector').innerHTML = `
+    <div class="card-title"><span>Route Inspector</span><span class="pill cyan">${r.status}</span></div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <span class="method m-${r.method}">${r.method}</span>
+      <code style="font-family:var(--mono);font-size:15px;font-weight:700;">${r.path}</code>
+    </div>
+    <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
+      <strong>External Nginx URL:</strong> <code class="hl-cyan">${r.pub}</code><br/>
+      <strong>Guards:</strong> <span class="hl-violet">${r.guards}</span>
+    </div>
+    <p style="font-size:13.5px;margin-bottom:10px;">${r.summary}</p>
+    <pre class="code">${r.sql}</pre>
+    <div class="callout mt-12"><strong>Defense Highlight:</strong> ${r.notes}</div>
+  `;
+}
+
+document.querySelectorAll('#route-filters button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#route-filters button').forEach(b => b.classList.remove('active','cyan'));
+    btn.classList.add('active','cyan');
+    currentCat = btn.dataset.cat;
+    const first = ROUTES.findIndex(r => currentCat === 'all' || r.cat === currentCat);
+    if (first >= 0) selectedRouteIdx = first;
+    renderRoutes();
+  });
+});
+
+let rbacRole = 'ADMIN', rbacAct = 'list';
+function setRbacRole(r) {
+  rbacRole = r;
+  document.querySelectorAll('[data-role]').forEach(b => b.classList.toggle('active', b.dataset.role === r));
+  document.querySelectorAll('[data-role]').forEach(b => b.classList.toggle('cyan', b.dataset.role === r));
+  evalRbac();
+}
+function setRbacAct(a) {
+  rbacAct = a;
+  document.querySelectorAll('[data-act]').forEach(b => b.classList.toggle('active', b.dataset.act === a));
+  document.querySelectorAll('[data-act]').forEach(b => b.classList.toggle('violet', b.dataset.act === a));
+  evalRbac();
+}
+function evalRbac() {
+  const out = document.getElementById('rbac-result');
+  if (rbacRole === 'none') {
+    out.innerHTML = `<div class="callout rose" style="margin-top:0;"><strong>401 Unauthorized</strong> — Blocked at <code>preHandler #1 (fastify.authenticate)</code>: missing or forged HS256 JWT signature. Never touches DB!</div>`;
+    return;
+  }
+  if (rbacRole === 'USER') {
+    out.innerHTML = `<div class="callout rose" style="margin-top:0;"><strong>403 Forbidden</strong> — Passed JWT check, blocked at <code>preHandler #2 (fastify.requireAdmin)</code>: live DB query returned <code>global_role = 'USER'</code>.</div>`;
+    return;
+  }
+  if (rbacRole === 'DEMOTED') {
+    out.innerHTML = `<div class="callout rose" style="margin-top:0;"><strong>403 Forbidden (Stale JWT Defeated!)</strong> — Token still says <code>role: 'ADMIN'</code>, BUT <code>requireAdmin</code> queried <code>SELECT global_role FROM auth.users</code> and saw <code>'USER'</code> → blocked IMMEDIATELY!</div>`;
+    return;
+  }
+  if (rbacAct === 'selfDemote') {
+    out.innerHTML = `<div class="callout amber" style="margin-top:0;"><strong>400 Bad Request</strong> — Blocked by Anti-Lockout Guard: <code>if (userId === request.user.sub && newRole === 'USER')</code> → "Admins cannot demote their own account".</div>`;
+  } else if (rbacAct === 'lastAdmin') {
+    out.innerHTML = `<div class="callout amber" style="margin-top:0;"><strong>400 Bad Request</strong> — Blocked by Last-Admin Guard: <code>countAdmins(fastify.db) <= 1</code> → "Cannot delete the last remaining admin".</div>`;
+  } else if (rbacAct === 'delUser') {
+    out.innerHTML = `<div class="callout emerald" style="margin-top:0;"><strong>200 OK</strong> — <code>DELETE FROM auth.users</code> cascades to <code>refresh_tokens</code> &amp; <code>oauth_accounts</code>, AND <code>/internal/verify</code> instantly rejects Bob's active JWT with <code>401</code>!</div>`;
+  } else if (rbacAct === 'promote') {
+    out.innerHTML = `<div class="callout emerald" style="margin-top:0;"><strong>200 OK</strong> — <code>UPDATE auth.users SET global_role = COALESCE($3, global_role)</code> promotes Bob; <code>/internal/verify</code> sees his new role immediately!</div>`;
+  } else {
+    out.innerHTML = `<div class="callout emerald" style="margin-top:0;"><strong>200 OK</strong> — Passed <code>authenticate</code> + live <code>requireAdmin</code> → returns all users (never exposing <code>password_hash</code>).</div>`;
+  }
+}
+renderRoutes();
+evalRbac();
+
+// ===================== TAB 3: TOKENS & COOKIES =====================
+const TOKEN_PHASES = [
+  {
+    title: 'Phase 1: Registration (Argon2id + Strict AJV)',
+    color: 'cyan',
+    desc: 'User submits username, email, password. AJV rejects any extra field (like globalRole:"ADMIN"). Password is hashed with Argon2id (64 MiB RAM, timeCost 3, parallelism 4) — unique random salt built in automatically.',
+    code: `POST /api/auth/register\n{ "username": "alice", "email": "alice@sync.local", "password": "StrongPassword123!" }\n\n-> hashPassword() = "$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>"\n-> Stored in auth.users (201 Created, NEVER returns password_hash!)`
+  },
+  {
+    title: 'Phase 2: Login + Constant-Time Dummy Hash Shield',
+    color: 'emerald',
+    desc: 'If username/email is wrong OR password_hash is NULL (Google-only user), verifyPassword() STILL runs a dummy Argon2id verify so attackers cannot use response time to guess registered emails! On success, mints BOTH tokens.',
+    code: `1) Access JWT (15m, HS256) -> returned in JSON body -> React keeps in JS RAM ONLY!\n   Payload: { sub: uuid, username, email, role }\n\n2) Refresh Token (7d) -> crypto.randomBytes(64).toString('base64url')\n   DB stores ONLY: SHA-256(rawToken) in auth.refresh_tokens\n   Browser gets: Set-Cookie: refresh_token=<raw>; HttpOnly; Secure; SameSite=Strict; Path=/api/auth`
+  },
+  {
+    title: 'Phase 3: F5 Page Reload / 15-Min Expiry (Atomic Rotation!)',
+    color: 'violet',
+    desc: 'Pressing F5 wipes React JS RAM (Access JWT is gone!). React immediately calls POST /api/auth/refresh. Chrome automatically attaches the HttpOnly refresh_token cookie. Fastify burns the old hash in ONE atomic SQL UPDATE and issues a brand-new pair!',
+    code: `UPDATE auth.refresh_tokens\nSET revoked_at = NOW()\nWHERE token_hash = SHA256(cookie)\n  AND revoked_at IS NULL\n  AND expires_at > NOW()\nRETURNING user_id;\n\n-> 1 row burned! Issues NEW 15m JWT + NEW 7d refresh cookie (old cookie is now DEAD forever!)`
+  },
+  {
+    title: 'Phase 4: Hacker Replays a Stolen Old Refresh Cookie!',
+    color: 'rose',
+    desc: 'Because every /auth/refresh revokes the previous token atomically, if a hacker steals an already-used (or logged-out) cookie and replays it, the WHERE revoked_at IS NULL clause matches 0 rows!',
+    code: `POST /api/auth/refresh (Cookie: refresh_token=STOLEN_OLD_TOKEN)\n\n-> UPDATE ... WHERE token_hash = $1 AND revoked_at IS NULL -> 0 rows!\n-> Fastify runs reply.clearCookie('refresh_token', options)\n-> Returns 401 Unauthorized: { "error": "Invalid or expired refresh token" }`
+  },
+  {
+    title: 'Phase 5: Logout & Live /internal/verify',
+    color: 'amber',
+    desc: 'Logout sets revoked_at = NOW() in auth.refresh_tokens and clears the cookie with matching flags. Meanwhile, every backend call hits POST /internal/verify which checks HS256 AND live auth.users!',
+    code: `POST /api/auth/logout -> UPDATE auth.refresh_tokens SET revoked_at = NOW() + clearCookie\nPOST http://auth:4000/internal/verify -> jwt.verify() + SELECT id,username,email,global_role FROM auth.users`
+  }
+];
+
+function showTokenPhase(i) {
+  document.querySelectorAll('#token-step-btns button').forEach((b, idx) => b.classList.toggle('active', idx === i));
+  const p = TOKEN_PHASES[i];
+  document.getElementById('token-phase-body').innerHTML = `
+    <h4 style="font-size:15px;margin-bottom:6px;">${p.title}</h4>
+    <p style="font-size:13.5px;color:var(--muted);margin-bottom:10px;">${p.desc}</p>
+    <pre class="code">${p.code}</pre>
+  `;
+}
+showTokenPhase(0);
+
+function simCookie(mode) {
+  const out = document.getElementById('cookie-sim-out');
+  document.querySelectorAll('#cookie-sim-btns button').forEach(b => b.classList.toggle('active', b.dataset.cookie === mode));
+  if (mode === 'oauth-lax') {
+    out.innerHTML = `<div class="callout emerald" style="margin-top:0;"><strong>✓ WORKS! (oauth_state = SameSite=Lax)</strong><br/>In Hop 3, Google redirects Chrome's top-level URL bar via <code>GET</code> from <code>google.com</code> → <code>localhost:8443/api/auth/google/callback</code>. Chrome's Lax rules: <strong>1) GET method? YES. 2) Visible top-level navigation? YES.</strong> → Chrome attaches <code>Cookie: oauth_state=...</code> → <code>timingSafeEqual</code> passes!</div>`;
+  } else if (mode === 'oauth-strict') {
+    out.innerHTML = `<div class="callout rose" style="margin-top:0;"><strong>✗ CRASHES WITH 403! (If oauth_state were Strict)</strong><br/>Google → localhost is a <strong>cross-site</strong> jump! <code>SameSite=Strict</code> tells Chrome: "NEVER attach this cookie from another site, not even on a visible GET redirect!" → <code>request.cookies.oauth_state</code> is <code>undefined</code> → login crashes with <strong>403 Invalid OAuth state</strong>!</div>`;
+  } else if (mode === 'refresh-strict') {
+    out.innerHTML = `<div class="callout emerald" style="margin-top:0;"><strong>✓ WORKS &amp; MAX SECURITY! (refresh_token = SameSite=Strict)</strong><br/>Even after Google OAuth Hop 7 redirects to <code>/home</code>, React boots on <code>https://localhost:8443</code> FIRST (top-level site IS now localhost!), then fires <code>POST /api/auth/refresh</code> → 100% same-site → Chrome sends <code>refresh_token</code> cleanly with zero cross-site exposure!</div>`;
+  } else {
+    out.innerHTML = `<div class="callout rose" style="margin-top:0;"><strong>🛡️ BLOCKED! (evil.com CSRF Attack)</strong><br/>1) Hidden <code>POST</code> to <code>/api/auth/logout</code> or <code>/refresh</code>: blocked by <code>SameSite=Strict</code> (no cookie sent!).<br/>2) Visible <code>GET</code> redirect to <code>/api/auth/google/callback</code>: even though <code>Lax</code> attaches Alice's <code>oauth_state</code> cookie, <code>evil.com</code> CANNOT read that <code>HttpOnly</code> cookie to put a matching <code>?state=</code> in the URL → <strong>403 Forbidden!</strong></div>`;
+  }
+}
+simCookie('oauth-lax');
+
+// ===================== TAB 4: GOOGLE OAUTH 7 HOPS =====================
+const HOPS = [
+  {
+    num: 1, short: 'Click Google', title: 'HOP 1 — Alice Clicks "Continue with Google"',
+    road: 'Road 1: Public Browser Redirect', roadColor: 'cyan',
+    src: 'chrome', dst: 'auth', asleep: ['google','db'],
+    beam: 'Chrome --[GET /api/auth/google]--> syncspace-auth --[302 + Set-Cookie: oauth_state]--> Chrome',
+    beamClass: '',
+    explain: 'Yasser\'s <code>GoogleAuthOption.tsx</code> navigates Chrome to <code>/api/auth/google</code>. Your Fastify checks <code>googleEnabled</code>, creates a random 32-byte <code>state</code> (<code>k9Xp2...</code>), puts Copy #1 in Alice\'s <code>HttpOnly; Secure; SameSite=Lax</code> cookie (5 min), and puts Copy #2 in Google\'s redirect URL along with <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_REDIRECT_URI</code>.',
+    packet: `HTTP/1.1 302 Found\nSet-Cookie: oauth_state=k9Xp2...; Max-Age=300; Path=/api/auth; HttpOnly; Secure; SameSite=Lax\nLocation: https://accounts.google.com/o/oauth2/v2/auth?\n  client_id=GOOGLE_CLIENT_ID\n  &redirect_uri=https://localhost:8443/api/auth/google/callback\n  &response_type=code\n  &scope=openid%20email%20profile\n  &state=k9Xp2...\n  &prompt=select_account`,
+    tip: '<strong>Key Reminder:</strong> GOOGLE_CLIENT_SECRET is <strong>NEVER</strong> in this URL! Only public GOOGLE_CLIENT_ID is sent to Chrome.',
+    radar: { cid:'hot-cyan', csec:'', ruri:'hot-cyan', state:'hot-amber', code:'', ya29:'', refresh:'' }
+  },
+  {
+    num: 2, short: 'Google Login', title: 'HOP 2 — Alice Signs In On Google (YOUR Server Is Asleep!)',
+    road: 'Road 1: Chrome ↔ Google ONLY', roadColor: 'amber',
+    src: 'chrome', dst: 'google', asleep: ['auth','db'],
+    beam: 'Chrome --[Alice logs in on accounts.google.com]--> Google --[302 ?code=4/0Af...&state=k9Xp2]--> Chrome',
+    beamClass: '',
+    explain: 'Your <code>syncspace-auth</code> container is <strong>100% idle</strong> here! Alice types her Google password ONLY on Google. Google checks that <code>redirect_uri</code> matches our Google Cloud Console whitelist, generates a <strong>60-second single-use <code>code</code></strong>, and echoes our exact <code>state</code> back onto our callback URL.',
+    packet: `HTTP/1.1 302 Found\nLocation: https://localhost:8443/api/auth/google/callback\n  ?code=4/0AfJohX9...\n  &state=k9Xp2...`,
+    tip: '<strong>Why a 60s code instead of a token?</strong> Browser URLs leak into Chrome history, Nginx logs, and Referer headers. The code is useless without our hidden GOOGLE_CLIENT_SECRET!',
+    radar: { cid:'', csec:'', ruri:'hot-amber', state:'hot-amber', code:'hot-cyan', ya29:'', refresh:'' }
+  },
+  {
+    num: 3, short: 'Verify state', title: 'HOP 3 — Callback Arrives & Login-CSRF Security Gate',
+    road: 'Road 1: Cross-Site GET Arrival (Needs SameSite=Lax!)', roadColor: 'cyan',
+    src: 'chrome', dst: 'auth', asleep: ['google','db'],
+    beam: 'Chrome --[GET /api/auth/google/callback?code=...&state=k9Xp2 + Cookie: oauth_state=k9Xp2]--> syncspace-auth',
+    beamClass: '',
+    explain: 'Chrome lands back on our site and attaches <code>Cookie: oauth_state=k9Xp2</code> (only possible because it\'s <code>SameSite=Lax</code>!). Fastify IMMEDIATELY burns the cookie (<code>clearCookie</code>), handles <code>?error=access_denied</code> (Cancel → <code>/signin?oauth_error=cancelled</code>), and compares <code>query.state</code> vs <code>cookie.oauth_state</code> with <strong><code>crypto.timingSafeEqual()</code></strong>!',
+    packet: `GET /api/auth/google/callback?code=4/0Af...&state=k9Xp2... HTTP/1.1\nCookie: oauth_state=k9Xp2...\n\n// Fastify checks:\n1. reply.clearCookie('oauth_state', stateCookieOptions);\n2. if (error) -> 302 /signin?oauth_error=cancelled\n3. safeStateEqual(query.state, cookieState) // constant-time Buffer check -> else 403!`,
+    tip: '<strong>Why safeStateEqual checks length first?</strong> Node\'s crypto.timingSafeEqual() throws a RangeError crash if Buffer lengths differ!',
+    radar: { cid:'', csec:'', ruri:'', state:'hot-emerald', code:'hot-cyan', ya29:'', refresh:'' }
+  },
+  {
+    num: 4, short: 'Trade code', title: 'HOP 4 — Private Back-Channel #1 (Trade code + CLIENT_SECRET)',
+    road: 'Road 2: PRIVATE Server-to-Server (Hidden inside Docker!)', roadColor: 'violet',
+    src: 'auth', dst: 'google', asleep: ['db'],
+    beam: 'syncspace-auth ==[PRIVATE POST oauth2.googleapis.com/token (code + CLIENT_SECRET)]==> Google ==> { access_token: "ya29..." }',
+    beamClass: 'private',
+    explain: 'While Chrome briefly waits on Hop 3, your Docker container privately calls <code>POST https://oauth2.googleapis.com/token</code> over the <code>backend</code> network, sending <code>code</code> + <code>GOOGLE_CLIENT_ID</code> + <strong><code>GOOGLE_CLIENT_SECRET</code></strong> (pulled from Vault!) + <code>GOOGLE_REDIRECT_URI</code>. Google burns the one-time code and returns Google\'s temporary <code>ya29...</code> access token.',
+    packet: `POST https://oauth2.googleapis.com/token\nContent-Type: application/x-www-form-urlencoded\n\ncode=4/0AfJohX9...\n&client_id=GOOGLE_CLIENT_ID\n&client_secret=GOOGLE_CLIENT_SECRET   <-- NEVER touches Chrome!\n&redirect_uri=https://localhost:8443/api/auth/google/callback\n&grant_type=authorization_code\n\n// Google returns:\n{ "access_token": "ya29.a0Af...", "token_type": "Bearer" }`,
+    tip: '<strong>CRITICAL:</strong> "ya29.a0Af..." is GOOGLE\'s token — NOT a SyncSpace JWT! We use it ONCE in Hop 5 and throw it away!',
+    radar: { cid:'hot-violet', csec:'hot-violet', ruri:'hot-violet', state:'', code:'hot-amber', ya29:'hot-violet', refresh:'' }
+  },
+  {
+    num: 5, short: 'UserInfo', title: 'HOP 5 — Private Back-Channel #2 (Fetch & Verify Profile)',
+    road: 'Road 2: PRIVATE Server-to-Server (OIDC UserInfo)', roadColor: 'violet',
+    src: 'auth', dst: 'google', asleep: ['db'],
+    beam: 'syncspace-auth ==[GET openidconnect.googleapis.com/v1/userinfo (Bearer ya29...)]==> Google ==> { sub, email, email_verified: true }',
+    beamClass: 'private',
+    explain: 'Fastify calls Google\'s OpenID Connect UserInfo API using <code>Bearer ya29...</code>, receives Google\'s verified identity JSON, checks <strong><code>profile.emailVerified === true</code></strong> (refusing unverified non-Gmail accounts with <code>403</code>!), and discards Google\'s <code>ya29...</code> token immediately.',
+    packet: `GET https://openidconnect.googleapis.com/v1/userinfo\nAuthorization: Bearer ya29.a0Af...\n\n// Google returns:\n{\n  "sub": "109876543210987654321",   // Immutable Google Passport ID!\n  "email": "alice@gmail.com",\n  "email_verified": true,           // MUST be === true (else 403!)\n  "name": "Alice Smith"\n}`,
+    tip: '<strong>Why check email_verified?</strong> Google allows non-Gmail accounts (e.g. alice@yahoo.com) where email_verified can be false. Blocking false prevents Account Takeover!',
+    radar: { cid:'', csec:'', ruri:'', state:'', code:'', ya29:'hot-violet', refresh:'' }
+  },
+  {
+    num: 6, short: '3 SQL Checks', title: 'HOP 6 — PostgreSQL 3-Branch Lookup (Returning / Link / Create)',
+    road: 'Road 2: Private database Network (internal: true)', roadColor: 'emerald',
+    src: 'auth', dst: 'db', asleep: ['google'],
+    beam: 'syncspace-auth ==[SQL #1 provider_user_id -> SQL #2 email -> SQL #3 INSERT password_hash=NULL]==> PostgreSQL',
+    beamClass: 'private',
+    explain: 'We map Google\'s identity into a real SyncSpace UUID using 3 strict checks in order (click the 3 SQL branches below to inspect each exact query!):',
+    packet: `// Look up by IMMUTABLE Google sub FIRST (works even if email changes!)\n// Then link existing verified email, or create Google-only user (password_hash = NULL).\n// ON CONFLICT (provider, provider_user_id) DO NOTHING prevents double-click 23505 crashes!`,
+    tip: '<strong>Why lookup sub FIRST instead of email?</strong> A user\'s email can change later, but Google\'s numeric <code>sub</code> (<code>provider_user_id</code>) NEVER changes!',
+    radar: { cid:'', csec:'', ruri:'', state:'', code:'', ya29:'', refresh:'' }
+  },
+  {
+    num: 7, short: 'Cookie -> /home', title: 'HOP 7 — Mint SyncSpace Refresh Cookie & Redirect to /home!',
+    road: 'Road 1: Back to Chrome (ZERO Tokens in URL!)', roadColor: 'emerald',
+    src: 'auth', dst: 'chrome', asleep: ['google'],
+    beam: 'syncspace-auth --[302 /home + Set-Cookie: refresh_token (Strict!)]--> Chrome --[POST /api/auth/refresh]--> 15m SyncSpace JWT!',
+    beamClass: '',
+    explain: 'Reuses Task 3\'s <code>issueRefreshSession(fastify, reply, userId)</code>: stores <code>SHA-256(rawRefresh)</code> in <code>auth.refresh_tokens</code>, sets <code>Set-Cookie: refresh_token=...; HttpOnly; Secure; SameSite=Strict; Path=/api/auth</code>, and redirects Chrome to <code>/home</code>. React boots on <code>/home</code> and fires same-site <code>POST /api/auth/refresh</code> → receives Alice\'s <strong>15m SyncSpace Access JWT</strong> in RAM!',
+    packet: `HTTP/1.1 302 Found\nSet-Cookie: refresh_token=RAW_SYNC_64B...; Max-Age=604800; Path=/api/auth; HttpOnly; Secure; SameSite=Strict\nLocation: https://localhost:8443/home\n\n// 50ms later, React boots on /home:\nPOST https://localhost:8443/api/auth/refresh (Cookie auto-attached!)\n-> 200 OK { accessToken: "eyJhbGciOi...", user: { id, username, ... } }`,
+    tip: '<strong>Why SameSite=Strict STILL works here:</strong> Chrome always SAVES a Strict cookie from Hop 7, loads /home static HTML, and then React fires a SAME-SITE POST from localhost -> localhost!',
+    radar: { cid:'', csec:'', ruri:'', state:'', code:'', ya29:'', refresh:'hot-emerald' }
+  }
+];
+
+const HOP6_SQL = [
+  `-- BRANCH 1: Returning Google user (checked FIRST using permanent sub!)\nSELECT user_id FROM auth.oauth_accounts\nWHERE provider = 'google' AND provider_user_id = $1;\n-- -> FOUND! Returns existing SyncSpace userId immediately!`,
+  `-- BRANCH 2: First Google login for a user who registered with password earlier\nSELECT id FROM auth.users WHERE email = $1;\n-- -> FOUND! Link Google to their existing account:\nINSERT INTO auth.oauth_accounts (user_id, provider, provider_user_id, email)\nVALUES ($1, 'google', $2, $3)\nON CONFLICT (provider, provider_user_id) DO NOTHING;`,
+  `-- BRANCH 3: Brand-new SyncSpace user!\n-- 1) pickUniqueUsername() cleans email prefix -> a-z0-9_ (+ random 4 digits if taken)\n-- 2) global_role = 'ADMIN' if email === ADMIN_BOOTSTRAP_EMAIL else 'USER'\nINSERT INTO auth.users (username, email, password_hash, display_name, global_role)\nVALUES ($1, $2, NULL, $3, $4) RETURNING id;\n-- 3) INSERT INTO auth.oauth_accounts (newUserId, 'google', sub, email) ON CONFLICT DO NOTHING;`
+];
+
+const RADAR_META = [
+  { key:'cid', name:'GOOGLE_CLIENT_ID', desc:'Public ID (Hops 1 & 4)' },
+  { key:'csec', name:'GOOGLE_CLIENT_SECRET', desc:'Vault ONLY -> Hop 4 ONLY!' },
+  { key:'ruri', name:'GOOGLE_REDIRECT_URI', desc:'Whitelist (Hops 1, 2, 4)' },
+  { key:'state', name:'oauth_state (Lax)', desc:'CSRF cookie (Hop 1 -> 3)' },
+  { key:'code', name:'code (60s ticket)', desc:'One-time (Hop 2 -> 4)' },
+  { key:'ya29', name:'Google ya29 token', desc:'Temp ONLY (Hop 4 -> 5)' },
+  { key:'refresh', name:'refresh_token (Strict)', desc:'SyncSpace 7d cookie (Hop 7)' }
+];
+
+let curHop = 0;
+let autoTimer = null;
+
+function renderHopBar() {
+  document.getElementById('hop-bar').innerHTML = HOPS.map((h, i) => `
+    <div class="hop-pill ${i === curHop ? 'active' : i < curHop ? 'done' : ''}" onclick="goHop(${i})">
+      <strong>HOP ${h.num}</strong>
+      <span>${h.short}</span>
+    </div>
+  `).join('');
+}
+
+function goHop(i) {
+  curHop = (i + HOPS.length) % HOPS.length;
+  renderHopBar();
+  const h = HOPS[curHop];
+  ['chrome','auth','google','db'].forEach(a => {
+    const el = document.getElementById('act-'+a);
+    el.className = 'actor-box';
+    const b = document.getElementById('badge-'+a);
+    if (a === h.src) { el.classList.add('active-src'); b.textContent = 'SENDER'; }
+    else if (a === h.dst) { el.classList.add('active-dst'); b.textContent = 'RECEIVER'; }
+    else if (h.asleep.includes(a)) { el.classList.add('asleep'); b.textContent = 'Asleep / Idle'; }
+    else { b.textContent = 'Waiting'; }
+  });
+  const beam = document.getElementById('oauth-beam');
+  beam.className = 'beam-banner ' + h.beamClass;
+  beam.innerHTML = `<span>${h.beam}</span><span class="pill ${h.roadColor}">HOP ${h.num} / 7</span>`;
+  document.getElementById('oauth-step-title').textContent = h.title;
+  const rp = document.getElementById('oauth-road-pill');
+  rp.className = 'pill ' + h.roadColor; rp.textContent = h.road;
+  document.getElementById('oauth-explain').innerHTML = h.explain;
+  document.getElementById('oauth-packet').textContent = h.packet;
+  document.getElementById('oauth-defense-tip').className = 'callout amber mt-12';
+  document.getElementById('oauth-defense-tip').innerHTML = h.tip;
+  const b6 = document.getElementById('oauth-hop6-branches');
+  b6.style.display = h.num === 6 ? 'block' : 'none';
+  if (h.num === 6) showHop6Branch(0);
+
+  document.getElementById('oauth-radar').innerHTML = RADAR_META.map(m => `
+    <div class="radar-item ${h.radar[m.key] || ''}">
+      <code>${m.name}</code>
+      <span>${m.desc}</span>
+    </div>
+  `).join('');
+}
+
+function stepHop(d) { goHop(curHop + d); }
+function toggleAutoPlay() {
+  const btn = document.getElementById('autoplay-btn');
+  if (autoTimer) {
+    clearInterval(autoTimer); autoTimer = null; btn.textContent = '▶ Auto-Play';
+  } else {
+    btn.textContent = '⏸ Pause';
+    autoTimer = setInterval(() => stepHop(1), 3200);
+  }
+}
+function showHop6Branch(idx) {
+  document.querySelectorAll('#oauth-hop6-branches button').forEach((b, i) => b.classList.toggle('active', i === idx));
+  document.getElementById('hop6-sql').textContent = HOP6_SQL[idx];
+}
+
+function triggerOAuthAttack(type) {
+  if (autoTimer) toggleAutoPlay();
+  ['chrome','auth','google','db'].forEach(a => {
+    document.getElementById('act-'+a).className = 'actor-box asleep';
+    document.getElementById('badge-'+a).textContent = 'Idle';
+  });
+  const beam = document.getElementById('oauth-beam');
+  beam.className = 'beam-banner danger';
+  document.getElementById('oauth-hop6-branches').style.display = 'none';
+  if (type === 'csrf') {
+    curHop = 2; renderHopBar();
+    document.getElementById('act-chrome').className = 'actor-box active-attack';
+    document.getElementById('badge-chrome').textContent = 'EVE TRAP LINK!';
+    document.getElementById('act-auth').className = 'actor-box active-dst';
+    document.getElementById('badge-auth').textContent = '403 BLOCKED!';
+    beam.innerHTML = `<span>⚡ HACKER EVE sends ?code=EVE_CODE&state=EVE_STATE to Alice -> Alice has NO matching oauth_state cookie!</span><span class="pill rose">403 FORBIDDEN</span>`;
+    document.getElementById('oauth-step-title').textContent = 'ATTACK BLOCKED AT HOP 3 — Login CSRF Defeated!';
+    document.getElementById('oauth-explain').innerHTML = 'Eve tried to trick Alice into clicking Eve\'s callback URL so Alice would be silently logged into <strong>Eve\'s SyncSpace account</strong>. Because Alice never ran Hop 1, her Chrome has NO matching <code>oauth_state</code> cookie → <code>safeStateEqual()</code> returns <code>false</code> → <strong>403 Forbidden!</strong> Fastify NEVER even calls Google!';
+    document.getElementById('oauth-packet').textContent = `GET /api/auth/google/callback?code=EVE_CODE&state=EVE_STATE\nCookie: (none!)\n\n-> safeStateEqual("EVE_STATE", undefined) === false\n-> HTTP/1.1 403 Forbidden\n{ "error": "Invalid or missing OAuth state" }`;
+    document.getElementById('oauth-defense-tip').className = 'callout rose mt-12';
+    document.getElementById('oauth-defense-tip').innerHTML = '<strong>Why cookie storage is safe:</strong> Eve cannot read OR write cookies inside Alice\'s Chrome!';
+  } else {
+    curHop = 4; renderHopBar();
+    document.getElementById('act-google').className = 'actor-box active-attack';
+    document.getElementById('badge-google').textContent = 'email_verified: false';
+    document.getElementById('act-auth').className = 'actor-box active-dst';
+    document.getElementById('badge-auth').textContent = '403 BLOCKED!';
+    beam.innerHTML = `<span>⚡ ATTACKER uses unverified non-Gmail Google account ("alice@yahoo.com", email_verified: false)</span><span class="pill rose">403 FORBIDDEN</span>`;
+    document.getElementById('oauth-step-title').textContent = 'ATTACK BLOCKED AT HOP 5 — Account Takeover Defeated!';
+    document.getElementById('oauth-explain').innerHTML = 'Without checking <code>profile.emailVerified === true</code>, Hop 6 SQL #2 would link the attacker\'s Google ID straight onto real Alice\'s existing password account! Your Hop 5 gate blocks it with <strong>403 Forbidden</strong>.';
+    document.getElementById('oauth-packet').textContent = `// Google /v1/userinfo returned:\n{ "sub": "99999", "email": "alice@yahoo.com", "email_verified": false }\n\nif (!profile.googleSub || !profile.email || !profile.emailVerified) {\n  return reply.code(403).send({ error: "Google account email must be verified" });\n}`;
+    document.getElementById('oauth-defense-tip').className = 'callout rose mt-12';
+    document.getElementById('oauth-defense-tip').innerHTML = '<strong>Defense Bonus:</strong> Also blocks pre-hijacking when creating brand-new accounts!';
+  }
+}
+goHop(0);
+
+// ===================== TAB 5: HASHICORP VAULT =====================
+let vaultState = 'sealed';
+function appendAudit(msg, isErr = false) {
+  const log = document.getElementById('audit-log');
+  const ts = new Date().toISOString().slice(11, 19);
+  const div = document.createElement('div');
+  div.className = 'audit-entry' + (isErr ? ' err' : '');
+  div.textContent = `[${ts}] ${msg}`;
+  log.prepend(div);
+}
+
+function vaultAction(act) {
+  const door = document.getElementById('vault-door');
+  const badge = document.getElementById('vault-seal-badge');
+  const ramText = document.getElementById('vault-ram-text');
+  const initText = document.getElementById('vault-init-text');
+  const nar = document.getElementById('vault-narration');
+  const pid1 = document.getElementById('proc-pid1');
+  const pid1Text = document.getElementById('proc-pid1-text');
+  const child = document.getElementById('proc-child');
+  const childText = document.getElementById('proc-child-text');
+
+  ['drawer-auth','drawer-backend','drawer-orch'].forEach(id => {
+    document.getElementById(id).classList.remove('denied');
+  });
+  door.classList.remove('attacked');
+
+  if (act === 'boot' || act === 'restart') {
+    vaultState = 'sealed';
+    door.classList.remove('unsealed');
+    badge.className = 'pill amber'; badge.textContent = 'LOCKED (SEALED — HTTP 503)';
+    ramText.innerHTML = '<span class="hl-amber">EMPTY!</span> RAM wiped -> Master Key vanished -> /vault/file ciphertext cannot be decrypted!';
+    initText.innerHTML = 'Holds encrypted keys in <code>vault_init</code> volume. No running container mounts it!';
+    ['d-auth-state','d-backend-state','d-orch-state'].forEach(id => {
+      const el = document.getElementById(id); el.className = 'pill amber'; el.textContent = 'SEALED (503)';
+    });
+    ['drawer-auth','drawer-backend','drawer-orch'].forEach(id => document.getElementById(id).classList.remove('open'));
+    nar.className = 'callout amber mt-12';
+    nar.innerHTML = act === 'restart'
+      ? '<strong>Auto-Seal Proven!</strong> Restarting Vault wiped its RAM Master Key immediately -> <code>vault status</code> returns <code>Sealed: true</code> (exit code 2). Run <code>make up</code> (or <code>vault-init</code>) to unseal!'
+      : '<strong>Step 1 (Server Mode Boot):</strong> Vault reads <code>services/vault/config.hcl</code>, opens port <code>8200</code> on private <code>vault</code> network, and ALWAYS wakes up <strong>SEALED</strong>!';
+    appendAudit(act === 'restart' ? 'RESTART -> RAM wiped -> Vault SEALED (exit code 2)' : 'BOOT -> Server Mode (/vault/file) -> Sealed: true');
+  } else if (act === 'init') {
+    vaultState = 'unsealed';
+    door.classList.add('unsealed');
+    badge.className = 'pill emerald'; badge.textContent = 'UNSEALED & HEALTHY (EXIT 0)';
+    ramText.innerHTML = '<span class="hl-emerald">MASTER KEY IN RAM!</span> UNSEAL_KEY unlocked <code>/vault/file/core/keyring</code>!';
+    initText.innerHTML = '<span class="hl-emerald">vault-init EXITED 0!</span> Root token &amp; Unseal Key are GONE from all running containers!';
+    ['d-auth-state','d-backend-state','d-orch-state'].forEach(id => {
+      const el = document.getElementById(id); el.className = 'pill emerald'; el.textContent = 'READY (read-only policy)';
+    });
+    ['drawer-auth','drawer-backend','drawer-orch'].forEach(id => document.getElementById(id).classList.add('open'));
+    nar.className = 'callout emerald mt-12';
+    nar.innerHTML = '<strong>Step 2 (<code>services/vault/init.sh</code> completed &amp; exited 0!):</strong> Initialized (1st boot), unsealed Vault, enabled <code>kv-v2</code> &amp; <code>audit.log</code>, generated persistent 256-bit <code>JWT_SECRET</code> &amp; <code>ORCH_TOKEN</code>, seeded 3 isolated drawers, created 3 read-only orphan tokens (<code>chown 1000:1000</code>, <code>chmod 0400</code>), and EXITED!';
+    appendAudit('vault-init: unsealed -> enabled kv-v2 + audit -> seeded 3 drawers -> minted 3 read-only 0400 tokens -> EXITED 0');
+  } else if (act === 'spawn') {
+    if (vaultState !== 'unsealed') { vaultAction('init'); }
+    pid1.style.borderColor = 'var(--cyan)';
+    pid1Text.innerHTML = '1) readFileSync("/run/vault/token") (:ro, 0400)<br/>2) GET http://vault:8200/v1/secret/data/auth (X-Vault-Token)<br/>3) Console prints ONLY: <span class="hl-cyan">[vault] loaded 6 secrets from secret/data/auth</span>';
+    child.classList.add('has-secrets');
+    childText.innerHTML = '<span class="hl-emerald">RUNNING!</span> Spawned with <code>env: { ...process.env, ...secrets }</code> in private RAM ONLY! Forwards SIGTERM/SIGINT cleanly!';
+    nar.className = 'callout mt-12';
+    nar.innerHTML = '<strong>Step 3 (The <code>minishell</code> Magic!):</strong> <code>docker inspect syncspace-auth</code> AND <code>docker compose exec auth env</code> BOTH show <strong>ZERO secrets</strong> — yet <code>src/config.js</code> reads <code>process.env.JWT_SECRET</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> cleanly!';
+    appendAudit('ALLOW 200 | display_name="auth" | path="secret/data/auth" | token="hmac-sha256:9f3a..."');
+  } else if (act === 'hack') {
+    if (vaultState !== 'unsealed') { vaultAction('init'); }
+    door.classList.add('attacked');
+    document.getElementById('drawer-auth').classList.add('denied');
+    document.getElementById('d-auth-state').className = 'pill rose';
+    document.getElementById('d-auth-state').textContent = '403 DENIED TO BACKEND!';
+    nar.className = 'callout rose mt-12';
+    nar.innerHTML = '<strong>⚡ HACK CRUSHED (403 Forbidden)!</strong> Compromised <code>syncspace-backend</code> read its own <code>/run/vault/token</code> and called <code>GET /v1/secret/data/auth</code> to steal <code>JWT_SECRET</code>. Vault checked policy <code>backend</code> (allows ONLY <code>secret/data/backend</code>) → <strong>403 permission denied</strong> + logged in <code>/vault/logs/audit.log</code>!';
+    appendAudit('DENY 403 | display_name="backend" | path="secret/data/auth" | error="permission denied" | token="hmac-sha256:4c1b..."', true);
+  } else if (act === 'overwrite') {
+    if (vaultState !== 'unsealed') { vaultAction('init'); }
+    door.classList.add('attacked');
+    document.getElementById('drawer-auth').classList.add('denied');
+    document.getElementById('d-auth-state').className = 'pill rose';
+    document.getElementById('d-auth-state').textContent = '403 READ-ONLY!';
+    nar.className = 'callout rose mt-12';
+    nar.innerHTML = '<strong>⚡ WRITE BLOCKED (403 Forbidden)!</strong> Even <code>syncspace-auth</code> itself CANNOT overwrite or delete <code>secret/data/auth</code> because its policy grants ONLY <code>capabilities = ["read"]</code>!';
+    appendAudit('DENY 403 | display_name="auth" | POST "secret/data/auth" | error="permission denied (read-only)"', true);
+  }
+}
+
+// ===================== TAB 6: SCHEMA & LIVE COMMANDS =====================
+function simCascade(del) {
+  ['tbl-users','tbl-refresh','tbl-oauth'].forEach(id => document.getElementById(id).classList.toggle('cascaded', del));
+  document.getElementById('st-users').textContent = del ? 'DELETED!' : 'ACTIVE';
+  document.getElementById('st-users').className = del ? 'pill rose' : 'pill cyan';
+  document.getElementById('st-refresh').textContent = del ? 'CASCADE WIPED!' : 'FK CASCADE';
+  document.getElementById('st-refresh').className = del ? 'pill rose' : 'pill violet';
+  document.getElementById('st-oauth').textContent = del ? 'CASCADE WIPED!' : 'FK CASCADE';
+  document.getElementById('st-oauth').className = del ? 'pill rose' : 'pill amber';
+  const note = document.getElementById('cascade-note');
+  note.className = del ? 'callout rose mt-12' : 'callout emerald mt-12';
+  note.innerHTML = del
+    ? '<strong>Instant Global Lockout:</strong> 1) <code>DELETE FROM auth.users</code> automatically cascades &amp; deletes ALL refresh sessions and OAuth links. 2) <code>POST /internal/verify</code> queries <code>auth.users</code> live → any active 15m JWT immediately returns <strong>401 Unauthorized</strong>!'
+    : 'PostgreSQL schema <strong><code>auth</code></strong> is 100% isolated from Dev 3\'s Prisma <strong><code>public</code></strong> schema — zero migration conflicts and credentials stay completely separated from app tables.';
+}
+
+const DEMO_CMDS = [
+  { title: '1. Prove ZERO Secrets in docker inspect & docker exec env',
+    cmd: `docker inspect syncspace-auth --format '{{json .Config.Env}}' | tr ',' '\\n'\ndocker compose exec auth env` },
+  { title: '2. Prove PID 1 (load-secrets) -> Child (server.js) + chmod 0400',
+    cmd: `docker compose exec auth ps -o pid,ppid,user,args\ndocker compose exec auth ls -la /run/vault/token` },
+  { title: '3. LIVE HACK LAB: Backend tries to steal Auth JWT_SECRET (403!)',
+    cmd: `docker compose exec backend node -e 'import("node:fs").then(async({readFileSync})=>{const t=readFileSync("/run/vault/token","utf8").trim();const r=await fetch("http://vault:8200/v1/secret/data/auth",{headers:{"X-Vault-Token":t}});console.log("HTTP:",r.status,await r.json())})'` },
+  { title: '4. Open Vault Security Camera (/vault/logs/audit.log)',
+    cmd: `docker compose exec vault sh -c 'tail -n 3 /vault/logs/audit.log'` },
+  { title: '5. Prove Vault Auto-Seals on Restart & Unseals via vault-init',
+    cmd: `docker compose restart vault && docker compose exec vault vault status || true\ndocker compose up -d vault-init && docker compose exec vault vault status` },
+  { title: '6. Prove Login CSRF Blocked at OAuth Hop 3 (403!)',
+    cmd: `curl -k -i "https://localhost:8443/api/auth/google/callback?code=fake&state=eve_forged"` }
+];
+
+document.getElementById('cmd-deck').innerHTML = DEMO_CMDS.map((c, i) => `
+  <div class="cmd-card">
+    <div class="cmd-top">
+      <strong style="font-size:13px;">${c.title}</strong>
+      <button class="btn cyan" style="padding:4px 10px;font-size:11.5px;" onclick="copyCmd(${i}, this)">Copy</button>
+    </div>
+    <pre class="code" style="font-size:11.5px;padding:9px 11px;">${c.cmd}</pre>
+  </div>
+`).join('');
+
+function copyCmd(i, btn) {
+  navigator.clipboard?.writeText(DEMO_CMDS[i].cmd);
+  btn.textContent = 'Copied!';
+  setTimeout(() => btn.textContent = 'Copy', 1400);
+}
+</script>
+</body>
+</html>
