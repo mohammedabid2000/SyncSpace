@@ -1,0 +1,730 @@
+################################################################################
+# SyncSpace — Complete API Attack, Security & Edge-Case Suite (test.rest)
+#
+# PURPOSE:
+#   Tests ONLY what CANNOT be done through the React UI!
+#   (Mass assignment, backend validation bypasses, timing attacks, JWT forgery,
+#    alg:none, refresh-cookie replay, post-logout replay, RBAC privilege
+#    escalation, anti-lockout API bypasses, 0-second stale-JWT revocation,
+#    OAuth Login-CSRF / crash probes / cancel / fake code, hidden internal
+#    routes, HTTP->HTTPS 301, and OWASP ModSecurity WAF blocks.)
+#
+# HOW TO USE (VS Code "REST Client" extension — humao.rest-client):
+#   1. Make sure SyncSpace is running (`make up`).
+#   2. Check `@adminEmail` below matches `ADMIN_BOOTSTRAP_EMAIL` in your `.env`.
+#   3. If you run this file a second time, just bump `@run = 01` -> `02`!
+#   4. Click "Send Request" on Section 0 first to auto-capture tokens & UUIDs.
+#   5. Then click any attack or edge-case test below — zero manual copy-paste!
+################################################################################
+
+@base = https://localhost:8443
+@httpBase = http://localhost:8080
+@run = 01
+
+# Must match ADMIN_BOOTSTRAP_EMAIL in your .env
+@adminEmail = admin@syncspace.local
+@adminPass = AdminPass123!
+@userPass = StrongPass123!
+
+# Auto-captured from Section 0 named requests
+@adminToken = {{loginAdmin.response.body.accessToken}}
+@adminId = {{loginAdmin.response.body.user.id}}
+@aliceToken = {{loginAlice.response.body.accessToken}}
+@aliceId = {{loginAlice.response.body.user.id}}
+@bobToken = {{loginBob.response.body.accessToken}}
+@bobId = {{loginBob.response.body.user.id}}
+@bobAdminToken = {{loginBobAsAdmin.response.body.accessToken}}
+
+# Optional manual pastes ONLY for Tests 27 (old cookie replay), 54 & 55 (valid state + bad code)
+@oldRefreshToken = PASTE_OLD_REFRESH_TOKEN_FROM_TEST_26A
+@oauthStateFrom49 = PASTE_STATE_PARAM_FROM_TEST_49_LOCATION_HEADER
+@googleOnlyEmail = PASTE_A_GOOGLE_ONLY_USER_EMAIL_IF_TESTED
+
+
+################################################################################
+# SECTION 0 — QUICK TOKEN SETUP (Run once so all attack tests below auto-fill!)
+################################################################################
+
+### 0A. Bootstrap Admin (201 Created, or 409 if admin already exists — both OK!)
+# @name registerAdmin
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "admin_rest",
+  "email": "{{adminEmail}}",
+  "password": "{{adminPass}}",
+  "displayName": "REST Admin"
+}
+
+### 0B. Login Admin -> auto-saves {{adminToken}} & {{adminId}} (Expected: 200)
+# @name loginAdmin
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "{{adminEmail}}",
+  "password": "{{adminPass}}"
+}
+
+### 0C. Create Test User Alice (role: USER) (Expected: 201)
+# @name registerAlice
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "alice_r{{run}}",
+  "email": "alice_r{{run}}@syncspace.local",
+  "password": "{{userPass}}",
+  "displayName": "Alice Test"
+}
+
+### 0D. Login Alice -> auto-saves {{aliceToken}} & {{aliceId}} (Expected: 200)
+# @name loginAlice
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "alice_r{{run}}",
+  "password": "{{userPass}}"
+}
+
+### 0E. Create Test User Bob (role: USER, NO displayName -> defaults to username!) (Expected: 201)
+# @name registerBob
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "bob_r{{run}}",
+  "email": "bob_r{{run}}@syncspace.local",
+  "password": "{{userPass}}"
+}
+
+### 0F. Login Bob -> auto-saves {{bobToken}} & {{bobId}} (Expected: 200)
+# @name loginBob
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "bob_r{{run}}",
+  "password": "{{userPass}}"
+}
+
+
+################################################################################
+# SECTION 1 — BYPASSING FRONTEND VALIDATION & MASS ASSIGNMENT (/api/auth/register)
+# (React UI hides globalRole and validates fields — here we attack the API directly!)
+################################################################################
+
+### 1. Mass Assignment #1: Inject globalRole = "ADMIN" on signup
+# Expected: 400 Bad Request ("body must NOT have additional properties")
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "hacker_role_{{run}}",
+  "email": "hacker_role_{{run}}@evil.com",
+  "password": "{{userPass}}",
+  "globalRole": "ADMIN"
+}
+
+### 2. Mass Assignment #2: Inject custom UUID id & password_hash on signup
+# Expected: 400 Bad Request ("body must NOT have additional properties")
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "username": "hacker_id_{{run}}",
+  "email": "hacker_id_{{run}}@evil.com",
+  "password": "{{userPass}}",
+  "password_hash": "fake"
+}
+
+### 3. Case-Insensitive Email Duplicate Bypass (UPPERCASE version of Alice's email)
+# Expected: 409 Conflict ("Username or email already exists")
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "alice_clone_{{run}}",
+  "email": "ALICE_R{{run}}@SYNCSPACE.LOCAL",
+  "password": "{{userPass}}"
+}
+
+### 4. Duplicate Username Bypass (exact Alice username, brand-new email)
+# Expected: 409 Conflict ("Username or email already exists")
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "alice_r{{run}}",
+  "email": "brand_new_{{run}}@syncspace.local",
+  "password": "{{userPass}}"
+}
+
+### 5. Username Regex Injection Bypass (spaces / punctuation violate ^[a-zA-Z0-9_]+$)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "bad-user name!",
+  "email": "regex_{{run}}@syncspace.local",
+  "password": "{{userPass}}"
+}
+
+### 6A. Username Too Short (2 chars < minLength 3)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "ab",
+  "email": "short_{{run}}@syncspace.local",
+  "password": "{{userPass}}"
+}
+
+### 6B. Username Too Long (33 chars > maxLength 32)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "email": "longuser_{{run}}@syncspace.local",
+  "password": "{{userPass}}"
+}
+
+### 7. Invalid Email Format Bypass
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "bademail_{{run}}",
+  "email": "definitely-not-an-email",
+  "password": "{{userPass}}"
+}
+
+### 8A. Password Too Short (7 chars < minLength 8)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "shortpw_{{run}}",
+  "email": "shortpw_{{run}}@syncspace.local",
+  "password": "1234567"
+}
+
+### 8B. Password Too Long — Argon2id DoS Shield (129 chars > maxLength 128)
+# Expected: 400 Bad Request (blocks huge password strings from hogging Argon2 RAM/CPU)
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "dospw_{{run}}",
+  "email": "dospw_{{run}}@syncspace.local",
+  "password": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+
+### 9A. Empty displayName ("") (< minLength 1)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "emptydn_{{run}}",
+  "email": "emptydn_{{run}}@syncspace.local",
+  "password": "{{userPass}}",
+  "displayName": ""
+}
+
+### 9B. Overlong displayName (101 chars > maxLength 100)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "longdn_{{run}}",
+  "email": "longdn_{{run}}@syncspace.local",
+  "password": "{{userPass}}",
+  "displayName": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}
+
+### 10. Empty JSON Body {} (Missing all required fields)
+# Expected: 400 Bad Request
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{}
+
+
+################################################################################
+# SECTION 2 — TIMING-ATTACK SHIELD & MALFORMED LOGIN BYPASSES (/api/auth/login)
+# (Compare response times in ms between Tests 11 and 12!)
+################################################################################
+
+### 11. Timing Proof A: EXISTING User + Wrong Password
+# Expected: 401 "Invalid credentials" — NOTE the response time in ms (~60-150ms)!
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "alice_r{{run}}@syncspace.local",
+  "password": "WrongPassword999!"
+}
+
+### 12. Timing Proof B: NONEXISTENT User (Same error & SAME ~60-150ms!)
+# Expected: 401 "Invalid credentials" — dummyHashPromise runs full Argon2id verify!
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "totally_nobody_99999@fake.local",
+  "password": "WrongPassword999!"
+}
+
+### 13. Google-Only User Password Login Attempt (password_hash IS NULL)
+# Expected: 401 "Invalid credentials" (same ~80ms dummy Argon2id shield, zero 500!)
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "{{googleOnlyEmail}}",
+  "password": "AnyPassword123!"
+}
+
+### 14. Missing Identifier (password only, no identifier/username/email)
+# Expected: 400 "Please provide username or email"
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "password": "{{userPass}}"
+}
+
+### 15. Whitespace-Only Identifier ("   ")
+# Expected: 400 "Please provide username or email"
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "     ",
+  "password": "{{userPass}}"
+}
+
+### 16. Extra / Unknown Field on Login (Mass-assignment probe)
+# Expected: 400 Bad Request ("body must NOT have additional properties")
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "alice_r{{run}}",
+  "password": "{{userPass}}",
+  "role": "ADMIN"
+}
+
+### 17. Oversized Password on Login (129 chars > maxLength 128)
+# Expected: 400 Bad Request
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "alice_r{{run}}",
+  "password": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+
+
+################################################################################
+# SECTION 3 — JWT FORGERY, TAMPERING & ALGORITHM CONFUSION ATTACKS
+# (The UI only sends real JWTs — here we attack JWT verification directly!)
+################################################################################
+
+### 18. Missing Authorization Header on /api/auth/me
+# Expected: 401 "Invalid or expired access token"
+GET {{base}}/api/auth/me
+
+### 19. Malformed Authorization Scheme ("Token" instead of "Bearer")
+# Expected: 401 "Invalid or expired access token"
+GET {{base}}/api/auth/me
+Authorization: Token {{aliceToken}}
+
+### 20. Tampered JWT (1 extra character appended to valid signature)
+# Expected: 401 "Invalid or expired access token"
+GET {{base}}/api/auth/me
+Authorization: Bearer {{aliceToken}}X
+
+### 21. JWT "alg": "none" Unsigned Admin Forgery Attack
+# Header: {"alg":"none","typ":"JWT"} | Payload: {"sub":"000...","role":"ADMIN"}
+# Expected: 401 (blocked by verify: { algorithms: ['HS256'] } in hooks/auth.js!)
+GET {{base}}/api/auth/me
+Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDAiLCJyb2xlIjoiQURNSU4ifQ.
+
+### 22. JWT Signed With Wrong Attacker Secret (valid HS256 format, wrong key)
+# Expected: 401 "Invalid or expired access token"
+GET {{base}}/api/auth/me
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDAiLCJ1c2VybmFtZSI6ImV2ZSIsInJvbGUiOiJBRE1JTiIsImlhdCI6MTcwMDAwMDAwMCwiZXhwIjoyMDAwMDAwMDAwfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+
+### 23. Forged JWT Against Dev 3 Backend (GET /api/rooms -> calls /internal/verify)
+# Expected: 401 Unauthorized (proves Backend AuthGuard rejects bad JWTs via auth!)
+GET {{base}}/api/rooms
+Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDAiLCJyb2xlIjoiQURNSU4ifQ.
+
+
+################################################################################
+# SECTION 4 — REFRESH COOKIE REPLAY, FORGERY & POST-LOGOUT ATTACKS
+# (HttpOnly cookies cannot be edited or replayed in Chrome UI — prove it here!)
+################################################################################
+
+### 24. Refresh With NO Cookie At All
+# Expected: 401 "Missing refresh token"
+# @no-cookie-jar
+POST {{base}}/api/auth/refresh
+Cookie:
+
+### 25. Refresh With Forged / Garbage Refresh Cookie
+# Expected: 401 "Invalid or expired refresh token" + Set-Cookie clearing cookie!
+# @no-cookie-jar
+POST {{base}}/api/auth/refresh
+Cookie: refresh_token=forged_attacker_garbage_token_1234567890
+
+### 26A. Step 1 of Replay Test: Login Alice (REST Client saves cookie in Cookie Jar!)
+# TIP: Copy the raw token after `refresh_token=` from Set-Cookie into `@oldRefreshToken` at top!
+# Expected: 200 + Set-Cookie: refresh_token=...; HttpOnly; Secure; SameSite=Strict; Path=/api/auth
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "alice_r{{run}}",
+  "password": "{{userPass}}"
+}
+
+### 26B. Step 2 of Replay Test: Rotate Cookie ONCE (burns old token, issues NEW cookie!)
+# Expected: 200 + brand-new accessToken + brand-new refresh_token in Set-Cookie!
+POST {{base}}/api/auth/refresh
+
+### 27. STOLEN / REPLAYED OLD COOKIE ATTACK!
+# Sends the OLD token from 26A (already burned by 26B's atomic SQL UPDATE!)
+# Expected: 401 "Invalid or expired refresh token" + Set-Cookie clears cookie!
+# @no-cookie-jar
+POST {{base}}/api/auth/refresh
+Cookie: refresh_token={{oldRefreshToken}}
+
+### 28A. Step 1 of Post-Logout Test: Logout Alice (burns active Cookie Jar token!)
+# Expected: 200 { "message": "Logged out" } + Set-Cookie clearing /api/auth cookie!
+POST {{base}}/api/auth/logout
+
+### 28B. Step 2 of Post-Logout Test: Try Refreshing Immediately After Logout!
+# Expected: 401 (cookie cleared AND DB row revoked_at = NOW()!)
+POST {{base}}/api/auth/refresh
+
+### 29. Idempotent Double-Logout With NO Cookie
+# Expected: 200 { "message": "Logged out" } (never crashes with 401 or 500!)
+# @no-cookie-jar
+POST {{base}}/api/auth/logout
+Cookie:
+
+
+################################################################################
+# SECTION 5 — GLOBAL RBAC: PRIVILEGE ESCALATION, ANTI-LOCKOUT & 0-SECOND REVOCATION
+# (UI hides /admin from users & disables self-delete — here we hit the API directly!)
+################################################################################
+
+### 30. Anonymous User Tries GET /api/rbac/admin/users (No JWT)
+# Expected: 401 "Invalid or expired access token"
+GET {{base}}/api/rbac/admin/users
+
+### 31. Privilege Escalation #1: Regular USER Calls GET /api/rbac/admin/users
+# Expected: 403 "Admin privileges required"
+GET {{base}}/api/rbac/admin/users
+Authorization: Bearer {{aliceToken}}
+
+### 32. Privilege Escalation #2: Regular USER Tries to Promote Self to ADMIN!
+# Expected: 403 "Admin privileges required"
+PATCH {{base}}/api/rbac/admin/users/{{aliceId}}
+Authorization: Bearer {{aliceToken}}
+Content-Type: application/json
+
+{
+  "globalRole": "ADMIN"
+}
+
+### 33. Privilege Escalation #3: Regular USER Tries to DELETE Bob!
+# Expected: 403 "Admin privileges required"
+DELETE {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{aliceToken}}
+
+### 34. ANTI-LOCKOUT BYPASS #1: Admin Tries to Demote THEMSELVES via Direct API
+# Expected: 400 "Admins cannot demote their own account"
+PATCH {{base}}/api/rbac/admin/users/{{adminId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "globalRole": "USER"
+}
+
+### 35. ANTI-LOCKOUT BYPASS #2: Admin Tries to DELETE THEMSELVES via Direct API
+# Expected: 400 "Admins cannot delete their own account"
+DELETE {{base}}/api/rbac/admin/users/{{adminId}}
+Authorization: Bearer {{adminToken}}
+
+### 36. Admin CAN Still Edit Their Own displayName (not demoting self!)
+# Expected: 200 OK
+PATCH {{base}}/api/rbac/admin/users/{{adminId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "displayName": "REST Admin Updated"
+}
+
+### 37. PATCH Malformed UUID (/users/not-a-uuid)
+# Expected: 400 Bad Request (AJV format:uuid stops Postgres 22P02 500 crash!)
+PATCH {{base}}/api/rbac/admin/users/not-a-valid-uuid
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "displayName": "Nope"
+}
+
+### 38. PATCH Empty Body {} (minProperties: 1 guard)
+# Expected: 400 Bad Request
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{}
+
+### 39. PATCH Forbidden Field ("email" or "password" — additionalProperties: false)
+# Expected: 400 Bad Request ("body must NOT have additional properties")
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "email": "hijacked@evil.com"
+}
+
+### 40. PATCH Invalid Role Enum ("SUPERADMIN")
+# Expected: 400 Bad Request
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "globalRole": "SUPERADMIN"
+}
+
+### 41. PATCH Whitespace-Only displayName ("   ") — COALESCE Preservation Proof!
+# Expected: 200 OK — displayName stays "bob_r01" (NOT overwritten with blank "")!
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "displayName": "     "
+}
+
+### 42. PATCH Duplicate Username Collision (rename Bob -> Alice's username)
+# Expected: 409 Conflict ("Username already exists")
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "username": "alice_r{{run}}"
+}
+
+### 43. PATCH Nonexistent Valid UUID
+# Expected: 404 "User not found"
+PATCH {{base}}/api/rbac/admin/users/00000000-0000-4000-8000-000000000000
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "displayName": "Ghost"
+}
+
+### 44. DELETE Malformed UUID
+# Expected: 400 Bad Request
+DELETE {{base}}/api/rbac/admin/users/not-a-valid-uuid
+Authorization: Bearer {{adminToken}}
+
+### 45. DELETE Nonexistent Valid UUID
+# Expected: 404 "User not found"
+DELETE {{base}}/api/rbac/admin/users/00000000-0000-4000-8000-000000000000
+Authorization: Bearer {{adminToken}}
+
+### 46A. 0-Second Stale-JWT Proof (Step 1): Promote Bob to ADMIN
+# Expected: 200 OK
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "globalRole": "ADMIN"
+}
+
+### 46B. 0-Second Stale-JWT Proof (Step 2): Login Bob -> JWT now claims role:"ADMIN"!
+# Expected: 200 OK (auto-saves {{bobAdminToken}})
+# @name loginBobAsAdmin
+# @no-cookie-jar
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{
+  "identifier": "bob_r{{run}}",
+  "password": "{{userPass}}"
+}
+
+### 46C. 0-Second Stale-JWT Proof (Step 3): Admin Demotes Bob Back to USER!
+# Expected: 200 OK
+PATCH {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "globalRole": "USER"
+}
+
+### 46D. 0-Second Stale-JWT Proof (Step 4): Bob Calls /admin With His Still-Valid "ADMIN" JWT!
+# Expected: 403 "Admin privileges required" IMMEDIATELY (zero 15-minute delay!)
+GET {{base}}/api/rbac/admin/users
+Authorization: Bearer {{bobAdminToken}}
+
+### 47A. 0-Second Deleted-User Lockout (Step 1): Admin Deletes Bob!
+# Expected: 200 { "message": "User deleted", "deletedUserId": "..." }
+DELETE {{base}}/api/rbac/admin/users/{{bobId}}
+Authorization: Bearer {{adminToken}}
+
+### 47B. 0-Second Deleted-User Lockout (Step 2): Deleted Bob Calls Auth (/api/auth/me)
+# Expected: 401 "User account no longer exists" (even though JWT has 14m left!)
+GET {{base}}/api/auth/me
+Authorization: Bearer {{bobToken}}
+
+### 47C. 0-Second Deleted-User Lockout (Step 3): Deleted Bob Calls Dev 3 Backend (/api/rooms)!
+# Expected: 401 Unauthorized (proves /internal/verify live auth.users lookup!)
+GET {{base}}/api/rooms
+Authorization: Bearer {{bobToken}}
+
+### 48. Cleanup: Delete Test User Alice (keeps DB clean after suite!)
+# Expected: 200 OK
+DELETE {{base}}/api/rbac/admin/users/{{aliceId}}
+Authorization: Bearer {{adminToken}}
+
+
+################################################################################
+# SECTION 6 — GOOGLE OAUTH 2.0: LOGIN-CSRF, CRASH PROBES, CANCEL & BROKEN CODE
+# (Impossible to test in normal browser UI!)
+################################################################################
+
+### 49. Inspect Raw Hop 1 Redirect & Cookie Flags (Does NOT follow redirect!)
+# Check Response Headers:
+#   - 302 Location: https://accounts.google.com/o/oauth2/v2/auth?... (NO client_secret!)
+#   - Set-Cookie: oauth_state=...; Max-Age=300; Path=/api/auth; HttpOnly; Secure; SameSite=Lax
+# (Optional: copy `state=...` from Location into `@oauthStateFrom49` at top for Tests 54 & 55!)
+# @name oauthHop1
+# @no-redirect
+GET {{base}}/api/auth/google
+
+### 50. Login-CSRF Attack #1: Eve's Forged Trap Link (NO oauth_state cookie!)
+# Expected: 403 "Invalid or missing OAuth state"
+# @no-cookie-jar
+GET {{base}}/api/auth/google/callback?code=eve_stolen_code&state=eve_forged_state
+Cookie:
+
+### 51. Login-CSRF Attack #2: Mismatched State + Different Buffer Lengths (timingSafeEqual Crash Proof!)
+# Expected: 403 "Invalid or missing OAuth state" (NEVER throws RangeError 500!)
+# @no-cookie-jar
+GET {{base}}/api/auth/google/callback?code=eve_code&state=short
+Cookie: oauth_state=much_longer_different_state_value_1234567890
+
+### 52. Type-Confusion Crash Probe: Duplicate ?state=a&state=b (Parsed as Array!)
+# Expected: 403 "Invalid or missing OAuth state" (safeStateEqual typeof guard stops TypeError!)
+# @no-cookie-jar
+GET {{base}}/api/auth/google/callback?code=fake&state=a&state=b
+Cookie: oauth_state=a
+
+### 53. User Clicks "Cancel" on Google (?error=access_denied)
+# Expected: 302 Location: https://localhost:8443/signin?oauth_error=cancelled + clears oauth_state!
+# @no-redirect
+# @no-cookie-jar
+GET {{base}}/api/auth/google/callback?error=access_denied
+
+### 54. Valid State + Missing "code" Parameter
+# Run Test 49 first (saves oauth_state in Cookie Jar) & paste `state=...` into `@oauthStateFrom49`!
+# Expected: 400 "Missing OAuth authorization code"
+GET {{base}}/api/auth/google/callback?state={{oauthStateFrom49}}
+
+### 55. Valid State + Fake/Expired "code" (Hop 4 Safe Error Handling Proof!)
+# Re-run Test 49 (since Test 54 burned the state cookie!), paste new `state` into `@oauthStateFrom49`!
+# Expected: 502 "Google authentication failed" (zero stack trace or secret leaked to browser!)
+GET {{base}}/api/auth/google/callback?state={{oauthStateFrom49}}&code=fake_expired_google_code
+
+
+################################################################################
+# SECTION 7 — HIDDEN INTERNAL ROUTES, HTTPS REDIRECT & OWASP MODSECURITY WAF
+# (Cannot be tested with normal UI buttons!)
+################################################################################
+
+### 56. Plain HTTP (:8080) Must Permanently Redirect (301) to HTTPS (:8443)
+# Expected: 301 Moved Permanently -> Location: https://localhost:8443/
+# @no-redirect
+GET {{httpBase}}/
+
+### 57. Direct Host Port 4000 Must Be UNREACHABLE (Zero Published Port on syncspace-auth!)
+# Expected: Connection Refused / ECONNREFUSED!
+GET http://localhost:4000/health
+
+### 58. External Probe on /internal/verify (Must NEVER Reach Auth!)
+# Expected: 404 / Not proxied to auth:4000/internal/verify!
+POST {{base}}/internal/verify
+Content-Type: application/json
+
+{
+  "token": "{{adminToken}}"
+}
+
+### 59. External Probe on /api/auth/internal/verify
+# Expected: 404 Not Found (Nginx strips /api/auth -> auth:4000/auth/internal/verify which does not exist!)
+POST {{base}}/api/auth/internal/verify
+Content-Type: application/json
+
+{
+  "token": "{{adminToken}}"
+}
+
+### 60. External Probe on Internal Swagger /docs (Must NOT Expose API Docs!)
+# Expected: Serves SPA fallback HTML (NOT Swagger UI!)
+GET {{base}}/docs
+
+### 61. OWASP ModSecurity WAF: XSS Payload in Query String
+# Expected: 403 Forbidden (blocked at Nginx before reaching Fastify!)
+GET {{base}}/api/auth/me?x=<script>alert(1)</script>
+
+### 62. OWASP ModSecurity WAF: SQL Injection Payload in Query String
+# Expected: 403 Forbidden (blocked at Nginx before reaching Fastify!)
+GET {{base}}/api/auth/me?id=1' OR '1'='1
+
+### 63. OWASP ModSecurity WAF: Path Traversal Payload
+# Expected: 403 Forbidden (blocked at Nginx before reaching Fastify!)
+GET {{base}}/api/auth/me?file=../../../../etc/passwd
+
+### 64. OWASP ModSecurity WAF: Disallowed HTTP Method (PUT)
+# Expected: 403 Forbidden (ALLOWED_METHODS only allows GET HEAD POST OPTIONS PATCH DELETE!)
+PUT {{base}}/api/auth/me
+Authorization: Bearer {{adminToken}}

@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SyncSpace — All Defense Tests (Postman + Terminal Playbook)</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --card: #111827;
+    --card-hi: #162033;
+    --border: #1f2d47;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --orange: #fb923c;
+    --violet: #a78bfa;
+    --rose: #fb7185;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.5;
+    padding-bottom: 60px;
+  }
+  .sticky-top {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(11, 17, 32, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .top-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  h1 {
+    font-size: 19px;
+    font-weight: 700;
+    color: #f8fafc;
+    letter-spacing: -0.01em;
+  }
+  h1 span { color: var(--cyan); }
+  .search-box {
+    flex: 1 1 300px;
+    max-width: 480px;
+    position: relative;
+  }
+  .search-box input {
+    width: 100%;
+    padding: 9px 14px;
+    border-radius: 10px;
+    border: 1px solid #2b3c5e;
+    background: #0f172a;
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+  }
+  .search-box input:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  }
+  .counter {
+    font-size: 13px;
+    color: var(--emerald);
+    font-family: var(--mono);
+    background: rgba(52, 211, 153, 0.1);
+    border: 1px solid rgba(52, 211, 153, 0.3);
+    padding: 5px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 11px;
+  }
+  .f-btn {
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .f-btn:hover { color: var(--text); border-color: #3b527d; }
+  .f-btn.active {
+    background: rgba(56, 189, 248, 0.15);
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+
+  main { padding: 20px; }
+
+  .prep-box {
+    background: linear-gradient(135deg, rgba(251, 146, 60, 0.1), rgba(56, 189, 248, 0.08));
+    border: 1px solid rgba(251, 146, 60, 0.35);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 20px;
+    font-size: 13.5px;
+  }
+  .prep-box strong { color: var(--orange); }
+  .prep-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .prep-item {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    color: #cbd5e1;
+  }
+  .prep-item code { color: var(--cyan); font-family: var(--mono); font-size: 12px; }
+
+  .cat-header {
+    margin: 26px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--cyan);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cat-header small { color: var(--muted); font-weight: 500; font-size: 12.5px; }
+
+  .test-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 15px 17px;
+    margin-bottom: 12px;
+    transition: border-color 0.15s;
+  }
+  .test-card:hover { border-color: #2f4369; }
+  .test-card.checked { opacity: 0.68; border-color: rgba(52, 211, 153, 0.4); }
+
+  .card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .card-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .chk {
+    width: 17px;
+    height: 17px;
+    margin-top: 3px;
+    accent-color: var(--emerald);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .t-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    margin-right: 6px;
+  }
+  .t-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #f8fafc;
+  }
+  .t-ask {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .b-postman { background: rgba(251, 146, 60, 0.15); color: var(--orange); border: 1px solid rgba(251, 146, 60, 0.4); }
+  .b-terminal { background: rgba(56, 189, 248, 0.14); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.4); }
+  .b-chrome { background: rgba(52, 211, 153, 0.14); color: var(--emerald); border: 1px solid rgba(52, 211, 153, 0.4); }
+  .b-postgres { background: rgba(167, 139, 250, 0.15); color: var(--violet); border: 1px solid rgba(167, 139, 250, 0.4); }
+
+  .pm-url-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #0a101f;
+    border: 1px solid #22304d;
+    border-radius: 8px;
+    padding: 7px 10px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .m-tag {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+  .m-GET { background: rgba(52, 211, 153, 0.18); color: var(--emerald); }
+  .m-POST { background: rgba(251, 191, 36, 0.18); color: var(--amber); }
+  .m-PATCH { background: rgba(167, 139, 250, 0.2); color: var(--violet); }
+  .m-DELETE { background: rgba(251, 113, 133, 0.2); color: var(--rose); }
+
+  .url-text {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: #e2e8f0;
+    word-break: break-all;
+    flex: 1;
+  }
+
+  .pm-meta {
+    font-size: 12.5px;
+    color: #cbd5e1;
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    background: rgba(30, 41, 59, 0.55);
+    border-radius: 7px;
+  }
+  .pm-meta strong { color: var(--amber); }
+  .pm-meta code { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+
+  .code-wrap {
+    position: relative;
+    margin-bottom: 9px;
+  }
+  pre {
+    background: #070c17;
+    border: 1px solid #1e2c47;
+    border-radius: 8px;
+    padding: 10px 72px 10px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: #dbeafe;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .copy-btn {
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .copy-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .copy-btn.abs {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+  }
+  .copy-btn.copied {
+    border-color: var(--emerald);
+    color: var(--emerald);
+    background: rgba(52, 211, 153, 0.12);
+  }
+
+  .steps-list {
+    margin: 0 0 9px 18px;
+    font-size: 13px;
+    color: #cbd5e1;
+  }
+  .steps-list li { margin-bottom: 4px; }
+  .steps-list code { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+
+  .result-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .expect {
+    background: rgba(52, 211, 153, 0.08);
+    border-left: 3px solid var(--emerald);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    color: #d1fae5;
+  }
+  .expect strong { color: var(--emerald); }
+  .say {
+    background: rgba(56, 189, 248, 0.08);
+    border-left: 3px solid var(--cyan);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    color: #e0f2fe;
+  }
+  .say strong { color: var(--cyan); }
+  .empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--muted);
+    font-size: 15px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="sticky-top">
+  <div class="wrap">
+    <div class="top-row">
+      <h1>SyncSpace <span>Defense Test Playbook</span> (Postman + Terminal)</h1>
+      <div class="search-box">
+        <input id="search" type="text" placeholder="Type any word: vault, 403, lockout, oauth, csrf, timing, refresh, waf..." autocomplete="off" />
+      </div>
+      <div class="counter" id="counter">0 / 0 checked</div>
+    </div>
+    <div class="filters" id="filters">
+      <button class="f-btn active" data-cat="all">All Tests</button>
+      <button class="f-btn" data-cat="register">1. Register &amp; Passwords</button>
+      <button class="f-btn" data-cat="login">2. Login, JWT &amp; Refresh</button>
+      <button class="f-btn" data-cat="rbac">3. Global RBAC &amp; Anti-Lockout</button>
+      <button class="f-btn" data-cat="internal">4. Internal Verify</button>
+      <button class="f-btn" data-cat="oauth">5. Google OAuth (7 Hops)</button>
+      <button class="f-btn" data-cat="vault">6. HashiCorp Vault</button>
+      <button class="f-btn" data-cat="edge">7. Nginx WAF, TLS &amp; Networks</button>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="prep-box">
+    <strong>2-Second Postman Setup (Do This Once Before Evaluation):</strong>
+    <div class="prep-grid">
+      <div class="prep-item"><strong>1. Allow Self-Signed HTTPS:</strong> Postman Settings → General → <code>SSL certificate verification = OFF</code> (otherwise <code>https://localhost:8443</code> is rejected).</div>
+      <div class="prep-item"><strong>2. Body Type:</strong> For every POST/PATCH JSON request, pick <code>Body → raw → JSON</code>.</div>
+      <div class="prep-item"><strong>3. Bearer JWT:</strong> For protected routes, open <code>Authorization → Bearer Token</code> and paste <code>accessToken</code> from login.</div>
+      <div class="prep-item"><strong>4. Cookie Jar:</strong> Postman saves <code>refresh_token</code> &amp; <code>oauth_state</code> automatically! Click <code>Cookies</code> (top-right) to inspect or delete them live.</div>
+    </div>
+  </div>
+
+  <div id="tests-root"></div>
+  <div id="empty-state" class="empty-state">No tests match your search. Clear the search box to see all tests.</div>
+</main>
+
+<script>
+const CATEGORIES = {
+  register: { title: '1. Registration, Validation & Password Hashing', sub: 'Prefer Postman (plus 1 Postgres hash proof)' },
+  login:    { title: '2. Login, Timing Shield, JWT, Refresh Rotation & Logout', sub: 'Postman + Chrome DevTools + Postgres' },
+  rbac:     { title: '3. Global RBAC & Anti-Lockout Guards', sub: 'All Postman (plus 1 cascade proof)' },
+  internal: { title: '4. Internal Microservice Verification (/internal/verify)', sub: 'Postman external block + Docker internal call' },
+  oauth:    { title: '5. Google OAuth 2.0 (7 Hops & Attacks)', sub: 'Chrome live flow + Postman attack tests' },
+  vault:    { title: '6. HashiCorp Vault (Secrets, 403 Hacks, Audit & Auto-Seal)', sub: 'Terminal live proofs (evaluator jaw-droppers!)' },
+  edge:     { title: '7. Nginx HTTPS, Rate Limit, ModSecurity WAF & Network Isolation', sub: 'Postman + Terminal' }
+};
+
+const TESTS = [
+  // ==================== 1. REGISTER ====================
+  {
+    cat: 'register', tool: 'postman',
+    title: 'Register a normal user account',
+    ask: 'Evaluator: "Create a new user and show me what the API returns."',
+    method: 'POST', url: 'https://localhost:8443/api/auth/register',
+    body: `{\n  "username": "alice_test",\n  "email": "alice_test@syncspace.local",\n  "password": "StrongPassword123!",\n  "displayName": "Alice Test"\n}`,
+    expect: '201 Created — returns { user: { id, username, email, displayName, globalRole: "USER", createdAt } }. ZERO password_hash in response!',
+    say: '"Strict schema validation runs first, email is lowercased, password is hashed with Argon2id, and toPublicUser + response schema guarantee password_hash never leaks."'
+  },
+  {
+    cat: 'register', tool: 'postman',
+    title: 'Register first ADMIN via ADMIN_BOOTSTRAP_EMAIL',
+    ask: 'Evaluator: "How do you create your first admin without hardcoding a password?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/register',
+    meta: 'Use the exact email configured in your <strong>.env</strong> <code>ADMIN_BOOTSTRAP_EMAIL</code> (e.g. <code>admin@syncspace.local</code>).',
+    body: `{\n  "username": "admin_main",\n  "email": "admin@syncspace.local",\n  "password": "AdminPassword123!",\n  "displayName": "Platform Admin"\n}`,
+    expect: '201 Created — globalRole is automatically "ADMIN"!',
+    say: '"ADMIN_BOOTSTRAP_EMAIL is stored inside Vault secret/data/auth. Matching that email promotes the first admin cleanly with zero hardcoded credentials in source code."'
+  },
+  {
+    cat: 'register', tool: 'postman',
+    title: 'Prove Mass-Assignment Attack is blocked (trying to register as ADMIN)',
+    ask: 'Evaluator: "What if an attacker injects globalRole: ADMIN during signup?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/register',
+    body: `{\n  "username": "hacker_eve",\n  "email": "eve@evil.com",\n  "password": "StrongPassword123!",\n  "globalRole": "ADMIN"\n}`,
+    expect: '400 Bad Request — "body must NOT have additional properties". User is NOT created!',
+    say: '"In app.js I disabled Fastify\'s silent strip with removeAdditional: false and set additionalProperties: false on the schema, so extra fields immediately fail with 400."'
+  },
+  {
+    cat: 'register', tool: 'postman',
+    title: 'Prove strict input validation (short username, bad email, weak password)',
+    ask: 'Evaluator: "Test invalid username characters, bad email, and weak password."',
+    method: 'POST', url: 'https://localhost:8443/api/auth/register',
+    meta: 'Try any bad value: username <code>"ab"</code> or <code>"bad user!"</code>, email <code>"notanemail"</code>, or password <code>"1234"</code> (&lt; 8 chars).',
+    body: `{\n  "username": "bad user!",\n  "email": "not-an-email",\n  "password": "123"\n}`,
+    expect: '400 Bad Request — rejected by AJV regex ^[a-zA-Z0-9_]+$, email format, and password minLength 8 / maxLength 128.',
+    say: '"Validation happens before Argon2id or PostgreSQL ever run, and maxLength 128 prevents DoS attacks from sending a multi-megabyte password into Argon2."'
+  },
+  {
+    cat: 'register', tool: 'postman',
+    title: 'Prove duplicate email (even UPPERCASE) and duplicate username return 409',
+    ask: 'Evaluator: "What happens if someone registers the same email in uppercase or same username?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/register',
+    body: `{\n  "username": "alice_copy",\n  "email": "ALICE_TEST@SYNCSPACE.LOCAL",\n  "password": "StrongPassword123!"\n}`,
+    expect: '409 Conflict — { "error": "Username or email already exists" }.',
+    say: '"I normalize emails with trim().toLowerCase() and rely on PostgreSQL\'s UNIQUE constraint catching error code 23505 — zero race conditions."'
+  },
+  {
+    cat: 'register', tool: 'postgres',
+    title: 'Prove passwords use Argon2id (64 MiB) + unique random salt in isolated auth schema',
+    ask: 'Evaluator: "Show me the password column in PostgreSQL — prove it\'s Argon2id and salted."',
+    cmd: `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT username, global_role, LEFT(password_hash, 55) AS hash_preview FROM auth.users ORDER BY created_at DESC LIMIT 5;"'`,
+    expect: 'Shows $argon2id$v=19$m=65536,t=3,p=4$<unique_salt>$... (Bonus: register 2 users with the exact same password and show their hashes are completely different!)',
+    say: '"Argon2id allocates 64 MiB RAM per guess with 3 passes and an automatic random salt per user, stored inside my isolated auth PostgreSQL schema."'
+  },
+
+  // ==================== 2. LOGIN, JWT & REFRESH ====================
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Login with username OR uppercase email → get 15m JWT + 7d HttpOnly Strict Cookie',
+    ask: 'Evaluator: "Log in and show me both tokens and the exact cookie flags."',
+    method: 'POST', url: 'https://localhost:8443/api/auth/login',
+    meta: 'Works with <code>identifier</code>, <code>username</code>, or <code>email</code>. After sending, click <strong>Cookies</strong> (top-right in Postman) to show the evaluator all flags!',
+    body: `{\n  "identifier": "ALICE_TEST@SYNCSPACE.LOCAL",\n  "password": "StrongPassword123!"\n}`,
+    expect: '200 OK — returns { accessToken, tokenType: "Bearer", expiresIn: 900, user }. Cookies tab shows refresh_token with HttpOnly, Secure, SameSite=Strict, Path=/api/auth!',
+    say: '"Access JWT lasts 15 minutes and stays only in React RAM; the 7-day refresh token is locked in an HttpOnly, Secure, SameSite=Strict cookie scoped strictly to /api/auth."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove missing username/email returns 400',
+    ask: 'Evaluator: "What if someone sends login with only a password?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/login',
+    body: `{\n  "password": "StrongPassword123!"\n}`,
+    expect: '400 Bad Request — { "error": "Please provide username or email" }.',
+    say: '"Because login accepts identifier, username, or email, I explicitly check for a non-empty trimmed identifier and return 400."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove Timing-Attack Shield (wrong password vs nonexistent user = SAME 401 & SAME ms!)',
+    ask: 'Evaluator: "Can an attacker guess which emails exist by error message or response time?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/login',
+    meta: 'Send ONCE with <code>"identifier": "alice_test"</code> + wrong password, then ONCE with <code>"identifier": "nobody_999@fake.com"</code>. Compare Postman\'s <strong>Time (ms)</strong> badge!',
+    body: `{\n  "identifier": "nobody_999@fake.com",\n  "password": "WrongPassword123!"\n}`,
+    expect: 'BOTH return identical 401 { "error": "Invalid credentials" } AND BOTH take ~60–150 ms (NOT 3ms vs 80ms)!',
+    say: '"In hashing.js I pre-compute dummyHashPromise once at boot and still run Argon2id verify when the user is missing OR has password_hash = NULL (Google-only accounts)."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove Google-only user cannot log in with a password (401 + timing shield)',
+    ask: 'Evaluator: "What if someone tries password login on a Google-only account?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/login',
+    meta: 'Use an email that signed up ONLY via Google OAuth (<code>password_hash IS NULL</code>).',
+    body: `{\n  "identifier": "<GOOGLE_ONLY_EMAIL>",\n  "password": "AnyPassword123!"\n}`,
+    expect: '401 Invalid credentials — same ~80ms timing as any other failed login, zero crash!',
+    say: '"Because verifyPassword checks if (!storedHash), Google-only users automatically run the dummy Argon2id shield and return generic 401."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Test GET /api/auth/me (valid JWT → 200; missing or tampered JWT → 401)',
+    ask: 'Evaluator: "Verify a protected endpoint rejects tampered or missing JWTs."',
+    method: 'GET', url: 'https://localhost:8443/api/auth/me',
+    meta: '<strong>Authorization → Bearer Token</strong>: first paste real <code>accessToken</code> (200), then change 1 character at the end of the JWT (401), then remove Authorization completely (401).',
+    expect: 'Valid JWT → 200 { user }. Tampered or missing JWT → 401 { "error": "Invalid or expired access token" }.',
+    say: '"fastify.authenticate verifies HS256 signature and 15m expiry, and /auth/me queries live auth.users so deleted accounts get 401 immediately."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove JWT "alg": "none" attack is blocked (401)',
+    ask: 'Evaluator: "Are you vulnerable to JWT alg:none unsigned tokens?"',
+    method: 'GET', url: 'https://localhost:8443/api/auth/me',
+    meta: '<strong>Authorization → Bearer Token</strong>: paste this forged unsigned alg:none JWT:',
+    body: `eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDAiLCJyb2xlIjoiQURNSU4ifQ.`,
+    expect: '401 Invalid or expired access token!',
+    say: '"In hooks/auth.js I explicitly pin verify: { algorithms: [\'HS256\'] } so alg:none and algorithm-confusion attacks are impossible."'
+  },
+  {
+    cat: 'login', tool: 'postgres',
+    title: 'Prove refresh tokens are stored ONLY as SHA-256 hashes (not raw tokens) in DB',
+    ask: 'Evaluator: "If I dump auth.refresh_tokens, can I steal user sessions?"',
+    cmd: `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT LEFT(token_hash, 24) AS sha256_hash, expires_at, revoked_at FROM auth.refresh_tokens ORDER BY created_at DESC LIMIT 5;"'`,
+    expect: 'Shows 64-char SHA-256 hex hashes — completely different from the base64url refresh_token cookie visible in Postman Cookies!',
+    say: '"Refresh tokens have 512 bits of random entropy so brute-force is impossible; storing only SHA-256(token) makes a leaked DB table useless while staying microsecond-fast."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove Refresh Token Rotation (old token burned, brand-new JWT + cookie issued)',
+    ask: 'Evaluator: "Show me refresh token rotation working."',
+    method: 'POST', url: 'https://localhost:8443/api/auth/refresh',
+    meta: 'First log in as Alice so Postman holds <code>refresh_token</code>. <strong>COPY the current <code>refresh_token</code> value from Postman Cookies</strong> before clicking Send (you need it for Test #15!). No body needed.',
+    expect: '200 OK — returns a fresh 15m accessToken AND Cookies tab shows a BRAND-NEW refresh_token! (In Postgres, the old row now has revoked_at filled.)',
+    say: '"POST /auth/refresh runs ONE atomic SQL UPDATE setting revoked_at = NOW() WHERE revoked_at IS NULL AND expires_at > NOW(), then mints a new pair."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove replaying a stolen/already-used refresh cookie fails (401)',
+    ask: 'Evaluator: "What if a hacker steals an old refresh cookie and tries to reuse it?"',
+    method: 'POST', url: 'https://localhost:8443/api/auth/refresh',
+    meta: 'In Postman <strong>Cookies</strong> tab, edit <code>refresh_token</code> back to the <strong>OLD value</strong> you copied in Test #14 (or set Header <code>Cookie: refresh_token=&lt;OLD_TOKEN&gt;</code>) and click Send!',
+    expect: '401 Unauthorized — { "error": "Invalid or expired refresh token" } AND Set-Cookie clears the cookie!',
+    say: '"Because the old hash already has revoked_at set, the atomic UPDATE matches 0 rows, wipes the cookie, and rejects the replay with 401."'
+  },
+  {
+    cat: 'login', tool: 'postman',
+    title: 'Prove Logout revokes session in DB, clears cookie, and is idempotent',
+    ask: 'Evaluator: "Log out and prove the cookie cannot refresh anymore."',
+    method: 'POST', url: 'https://localhost:8443/api/auth/logout',
+    meta: 'Step 1: Send <code>POST /api/auth/logout</code> → <strong>200</strong>. Step 2: Check Postman <strong>Cookies</strong> tab (cookie is GONE!). Step 3: Call <code>POST /api/auth/refresh</code> → <strong>401</strong>. Step 4: Call <code>/logout</code> again → still <strong>200</strong>!',
+    expect: '200 { "message": "Logged out" }, cookie deleted from /api/auth path, refresh immediately returns 401.',
+    say: '"clearCookie passes the exact same { httpOnly, secure, sameSite, path } helper as setCookie so Chrome deletes the /api/auth cookie cleanly."'
+  },
+  {
+    cat: 'login', tool: 'chrome',
+    title: 'Prove JWT is RAM-only (NOT in localStorage) and refresh_token is invisible to JS (XSS shield)',
+    ask: 'Evaluator: "Show me in Chrome that XSS cannot steal the refresh token or find a JWT in localStorage."',
+    steps: [
+      'Log in on <code>https://localhost:8443/signin</code> and land on <code>/home</code>.',
+      'Open Chrome DevTools → <strong>Console</strong> and run: <code>document.cookie</code> → returns <code>""</code> (empty! <code>refresh_token</code> is <code>HttpOnly</code>!).',
+      'Run <code>localStorage</code> → ZERO JWT token stored on disk!',
+      'Open <strong>Network</strong> tab and press <strong>F5</strong> → watch React immediately fire <code>POST /api/auth/refresh</code> (<code>200 OK</code>) and seamlessly stay logged in!'
+    ],
+    expect: 'document.cookie is empty, localStorage has no JWT, and F5 restores the session silently via HttpOnly refresh cookie.',
+    say: '"Keeping the 15m JWT only in RAM and the 7d refresh token in an HttpOnly SameSite=Strict cookie protects against both XSS and CSRF."'
+  },
+
+  // ==================== 3. RBAC & ANTI-LOCKOUT ====================
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Prove regular USER gets 403 Forbidden on Admin routes (and no token gets 401)',
+    ask: 'Evaluator: "Try accessing the admin user list as a normal user."',
+    method: 'GET', url: 'https://localhost:8443/api/rbac/admin/users',
+    meta: '<strong>Authorization → Bearer Token</strong>: paste <code>alice_test</code>\'s (role <code>USER</code>) JWT.',
+    expect: '403 Forbidden — { "error": "Admin privileges required" }. (With no token → 401.)',
+    say: '"Every /rbac/admin route chains preHandler: [fastify.authenticate, fastify.requireAdmin], which checks live global_role in PostgreSQL."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'List all users as ADMIN (200 OK)',
+    ask: 'Evaluator: "Show me the admin user list endpoint."',
+    method: 'GET', url: 'https://localhost:8443/api/rbac/admin/users',
+    meta: 'Log in as <code>admin_main</code> first and paste the Admin <code>accessToken</code> into <strong>Authorization → Bearer Token</strong>. Copy <code>alice_test</code>\'s UUID and Admin\'s UUID for the next tests!',
+    expect: '200 OK — { users: [...] } ordered newest-first, zero password_hash fields.',
+    say: '"Only verified ADMIN accounts pass requireAdmin and receive public user profiles."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Promote or partially edit a user with PATCH (COALESCE partial update)',
+    ask: 'Evaluator: "Promote Alice to ADMIN, then edit only her displayName."',
+    method: 'PATCH', url: 'https://localhost:8443/api/rbac/admin/users/<ALICE_UUID>',
+    meta: '<strong>Authorization → Bearer Token</strong>: Admin JWT. Send ONLY 1 field (e.g. <code>globalRole</code>) to prove other columns stay untouched!',
+    body: `{\n  "displayName": "Alice Super",\n  "globalRole": "ADMIN"\n}`,
+    expect: '200 OK — returns updated user with globalRole: "ADMIN" and unchanged username/email.',
+    say: '"I use SQL COALESCE($1, username) so partial PATCH requests update only the fields provided in one safe parameterized query."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Prove strict PATCH validation (bad UUID, empty {}, extra field, duplicate username, 404)',
+    ask: 'Evaluator: "Try breaking PATCH with invalid UUIDs, empty bodies, or unknown fields."',
+    method: 'PATCH', url: 'https://localhost:8443/api/rbac/admin/users/<ALICE_UUID>',
+    meta: 'Admin Bearer Token. Test each quickly:<br/>• URL <code>.../users/not-a-uuid</code> → <strong>400</strong><br/>• Body <code>{}</code> → <strong>400</strong> (<code>minProperties: 1</code>)<br/>• Body <code>{"email":"x@y.com"}</code> → <strong>400</strong> (<code>additionalProperties: false</code>)<br/>• Body <code>{"username":"admin_main"}</code> → <strong>409</strong> (duplicate)<br/>• URL <code>.../users/00000000-0000-4000-8000-000000000000</code> + <code>{"displayName":"X"}</code> → <strong>404</strong>',
+    body: `{}`,
+    expect: 'Every invalid input returns the exact clean 400, 404, or 409 — NEVER a 500 crash!',
+    say: '"UUID format, minProperties: 1, additionalProperties: false, and SQL 23505 handling cover every bad-input edge case."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Prove Anti-Lockout #1: Admin cannot demote OR delete themselves (400)',
+    ask: 'Evaluator: "Can an admin accidentally demote or delete their own account?"',
+    method: 'PATCH', url: 'https://localhost:8443/api/rbac/admin/users/<MY_ADMIN_UUID>',
+    meta: 'Admin Bearer Token. Test #1: <code>PATCH</code> your own UUID with <code>{"globalRole": "USER"}</code> → <strong>400</strong>.<br/>Test #2: <code>DELETE</code> your own UUID → <strong>400</strong>.<br/>Bonus Test #3: <code>PATCH</code> your own UUID with <code>{"displayName": "Boss"}</code> → <strong>200</strong> (still allowed!).',
+    body: `{\n  "globalRole": "USER"\n}`,
+    expect: '400 "Admins cannot demote their own account" (PATCH) and 400 "Admins cannot delete their own account" (DELETE).',
+    say: '"Anti-lockout blocks self-demotion and self-deletion while still allowing an admin to edit their own display name or username."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Prove Anti-Lockout #2: Last remaining ADMIN cannot be demoted or deleted (400)',
+    ask: 'Evaluator: "What if there is only 1 admin left — can the platform ever end up with 0 admins?"',
+    method: 'PATCH', url: 'https://localhost:8443/api/rbac/admin/users/<TARGET_ADMIN_UUID>',
+    meta: 'Checked on BOTH <code>PATCH</code> (<code>globalRole: "USER"</code>) and <code>DELETE</code> inside <code>services/auth/src/routes/rbac.js</code> via <code>countAdmins(fastify.db) &lt;= 1</code> (using <code>COUNT(*)::int</code>). Because Guard #1 also blocks self-action, Guard #2 acts as a second safety net even in race conditions!',
+    body: `{\n  "globalRole": "USER"\n}`,
+    expect: '400 "Cannot demote the last remaining admin" (PATCH) / "Cannot delete the last remaining admin" (DELETE).',
+    say: '"Even if two admins tried to demote each other at once, countAdmins(db) <= 1 guarantees SyncSpace can never end up with zero admins."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Prove Stale Admin JWT Fails in 0 Seconds After Demotion (403!)',
+    ask: 'Evaluator: "If an admin demotes another admin, can the demoted admin still use their 15m JWT?"',
+    method: 'GET', url: 'https://localhost:8443/api/rbac/admin/users',
+    meta: '1) Log in as <code>alice_test</code> (currently ADMIN from Test #20) and copy Alice\'s JWT.<br/>2) As <code>admin_main</code>, <code>PATCH /api/rbac/admin/users/&lt;ALICE_UUID&gt;</code> with <code>{"globalRole":"USER"}</code>.<br/>3) IMMEDIATELY run this GET with Alice\'s STILL-VALID 15m JWT!',
+    expect: '403 Forbidden — { "error": "Admin privileges required" } in 0 seconds (even though her JWT payload still says role: "ADMIN")!',
+    say: '"requireAdmin NEVER trusts request.user.role from the JWT — it queries live global_role from auth.users every time."'
+  },
+  {
+    cat: 'rbac', tool: 'postman',
+    title: 'Prove DELETE cascades sessions AND kills active JWT across backend in 0 seconds!',
+    ask: 'Evaluator: "Delete a user and prove they lose access everywhere immediately."',
+    method: 'DELETE', url: 'https://localhost:8443/api/rbac/admin/users/<ALICE_UUID>',
+    meta: '1) Make sure you have Alice\'s active JWT from Test #23.<br/>2) Run this <code>DELETE</code> with Admin Bearer Token → <strong>200</strong>.<br/>3) Immediately call <code>GET https://localhost:8443/api/auth/me</code> with Alice\'s JWT → <strong>401</strong>!<br/>4) Immediately call <code>GET https://localhost:8443/api/rooms</code> (Dev 3 backend!) with Alice\'s JWT → <strong>401</strong>!',
+    expect: '200 { message: "User deleted", deletedUserId }. Both /api/auth/me AND Dev 3 backend (/internal/verify) reject Alice\'s active JWT with 401 IMMEDIATELY, and Postgres ON DELETE CASCADE wipes her refresh_tokens & oauth_accounts!',
+    say: '"ON DELETE CASCADE wipes her refresh sessions and OAuth rows automatically, and our live auth.users lookup in /internal/verify kills her active JWT with zero 15-minute delay."'
+  },
+
+  // ==================== 4. INTERNAL VERIFY ====================
+  {
+    cat: 'internal', tool: 'postman',
+    title: 'Prove /internal/verify, /docs, and port 4000 are BLOCKED from outside',
+    ask: 'Evaluator: "Can an external user reach /internal/verify or Swagger /docs?"',
+    method: 'POST', url: 'https://localhost:8443/internal/verify',
+    meta: 'Try ALL three in Postman:<br/>• <code>POST https://localhost:8443/internal/verify</code> → blocked/SPA 404<br/>• <code>GET https://localhost:8443/docs</code> → NOT Swagger!<br/>• <code>GET http://localhost:4000/health</code> → <strong>Connection Refused</strong> (zero published host port!)',
+    body: `{\n  "token": "anything"\n}`,
+    expect: 'External callers can NEVER reach auth:4000 directly or reach /internal/verify or /docs through Nginx!',
+    say: '"Nginx only proxies /api/auth/ to auth:4000/auth/ and /api/rbac/ to auth:4000/rbac/, and syncspace-auth publishes zero host ports."'
+  },
+  {
+    cat: 'internal', tool: 'terminal',
+    title: 'Prove /internal/verify works from Dev 3 Backend over Docker network (live DB check)',
+    ask: 'Evaluator: "Show me how backend verifies a JWT without holding JWT_SECRET."',
+    cmd: `docker compose exec backend node -e 'fetch("http://auth:4000/internal/verify",{method:"POST",headers:{"Authorization":"Bearer PASTE_ADMIN_JWT_HERE"}}).then(async r=>console.log("HTTP:",r.status,await r.json()))'`,
+    expect: 'HTTP: 200 { valid: true, sub, userId, username, email, globalRole } (and try with a garbage token → HTTP: 401 { valid: false }). Notice ZERO JSON body was needed!',
+    say: '"Backend never holds JWT_SECRET. It calls POST http://auth:4000/internal/verify on the private backend network, which verifies HS256 AND returns live values from auth.users."'
+  },
+
+  // ==================== 5. GOOGLE OAUTH ====================
+  {
+    cat: 'oauth', tool: 'chrome',
+    title: 'Full 7-Hop Google OAuth Login (watch cookies, redirects & zero tokens in URL!)',
+    ask: 'Evaluator: "Show me Google OAuth working end-to-end and show me the network hops."',
+    steps: [
+      'Open <code>https://localhost:8443/signin</code> in Chrome → open DevTools → <strong>Network</strong> tab → tick <strong>Preserve log</strong>.',
+      'Click <strong>"Continue with Google"</strong> and sign in with your Google account.',
+      'Show the evaluator 4 requests in Network:<br/>1) <code>GET /api/auth/google</code> → <strong>302</strong> to <code>accounts.google.com</code> + <code>Set-Cookie: oauth_state=...; SameSite=Lax; HttpOnly; Secure</code> (and NO <code>client_secret</code> in URL!).<br/>2) <code>GET /api/auth/google/callback?code=...&amp;state=...</code> → <strong>302</strong> to <code>/home</code> + <code>Set-Cookie: refresh_token=...; SameSite=Strict; HttpOnly; Secure</code> (ZERO tokens in <code>/home</code> URL!).<br/>3) <code>POST /api/auth/refresh</code> → <strong>200</strong> same-site call giving React the 15m Access JWT!'
+    ],
+    expect: 'User lands logged in on /home, refresh_token is SameSite=Strict, oauth_state was SameSite=Lax and immediately cleared, and GOOGLE_CLIENT_SECRET never touched Chrome!',
+    say: '"Hops 1, 2, 3, and 7 are public Chrome redirects with zero secrets; Hops 4 and 5 happen privately inside Docker using GOOGLE_CLIENT_SECRET from Vault."'
+  },
+  {
+    cat: 'oauth', tool: 'postman',
+    title: 'Prove Login-CSRF Attack Blocked at OAuth Hop 3 (403!)',
+    ask: 'Evaluator: "What if Eve sends Alice a forged OAuth callback link with Eve\'s code and state?"',
+    method: 'GET', url: 'https://localhost:8443/api/auth/google/callback?code=eve_fake_code&state=eve_forged_state',
+    meta: 'Make sure Postman does NOT have a matching <code>oauth_state</code> cookie (click <strong>Cookies</strong> → delete <code>oauth_state</code> if present).',
+    expect: '403 Forbidden — { "error": "Invalid or missing OAuth state" }!',
+    say: '"Hop 3 compares query.state against Alice\'s HttpOnly oauth_state cookie using crypto.timingSafeEqual (after a length check so it never crashes). Eve cannot read or plant cookies in Alice\'s browser."'
+  },
+  {
+    cat: 'oauth', tool: 'postman',
+    title: 'Prove clicking "Cancel" on Google redirects cleanly to /signin?oauth_error=cancelled',
+    ask: 'Evaluator: "What happens if the user denies permission or clicks Cancel on Google?"',
+    method: 'GET', url: 'https://localhost:8443/api/auth/google/callback?error=access_denied',
+    meta: 'In Postman, open the request\'s <strong>Settings</strong> tab → turn <strong>Automatically follow redirects = OFF</strong> so you can see the exact <code>302</code> Location header!',
+    expect: '302 Found — Location: https://localhost:8443/signin?oauth_error=cancelled (and clears oauth_state cookie!).',
+    say: '"When Google returns ?error=access_denied, I burn the state cookie and redirect gracefully to /signin?oauth_error=cancelled so the UI displays a friendly message."'
+  },
+  {
+    cat: 'oauth', tool: 'postman',
+    title: 'Prove missing "code" returns 400 & fake/expired "code" safely returns 502',
+    ask: 'Evaluator: "What if someone passes a valid state with no code, or an expired/fake code?"',
+    method: 'GET', url: 'https://localhost:8443/api/auth/google',
+    meta: 'In Postman Settings tab → <strong>Automatically follow redirects = OFF</strong>.<br/>1) Send <code>GET https://localhost:8443/api/auth/google</code> → Postman automatically saves <code>oauth_state</code> cookie! Copy the <code>state=...</code> value from the <code>Location</code> response header.<br/>2) Test A (missing code): <code>GET https://localhost:8443/api/auth/google/callback?state=&lt;STATE&gt;</code> → <strong>400 Missing OAuth authorization code</strong>!<br/>3) Test B (repeat step 1 for a fresh cookie, then add <code>&amp;code=fake_expired</code>): → <strong>502 Google authentication failed</strong>!',
+    expect: 'Missing code → 400. Fake/expired code → 502 generic error (zero internal stack traces leaked to browser; full error logged in docker compose logs auth!).',
+    say: '"Missing code stops at 400 before calling Google; failed Hop 4/5 calls are caught in try/catch, logged internally with request.log.error, and returned as safe 502."'
+  },
+  {
+    cat: 'oauth', tool: 'postgres',
+    title: 'Prove Google user link in auth.oauth_accounts & password_hash = NULL',
+    ask: 'Evaluator: "Show me how Google users are stored in PostgreSQL."',
+    cmd: `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT u.username, u.email, (u.password_hash IS NULL) AS oauth_only, o.provider, o.provider_user_id FROM auth.users u JOIN auth.oauth_accounts o ON o.user_id = u.id;"'`,
+    expect: 'Shows the user linked via permanent Google sub (provider_user_id) with UNIQUE (provider, provider_user_id) and password_hash IS NULL for Google-only signups.',
+    say: '"Hop 6 checks immutable Google sub first (survives email changes!), links verified existing emails safely with ON CONFLICT DO NOTHING, or creates a Google-only user with password_hash = NULL."'
+  },
+
+  // ==================== 6. HASHICORP VAULT ====================
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'Prove ZERO secrets exist in docker inspect OR docker compose exec env!',
+    ask: 'Evaluator: "Prove to me your secrets aren\'t sitting in container environment variables!"',
+    cmd: `docker inspect syncspace-auth --format '{{json .Config.Env}}' | tr ',' '\\n'\necho "---"\ndocker compose exec auth env`,
+    expect: 'Shows ONLY non-sensitive config (NODE_ENV, PORT, VAULT_SECRET_PATH, COOKIE_PATH, CORS_ORIGIN). ZERO JWT_SECRET, ZERO DATABASE_URL, ZERO GOOGLE_CLIENT_SECRET!',
+    say: '"Secrets never enter Docker\'s container config — load-secrets.mjs fetches secret/data/auth from Vault at boot and spawns node src/server.js with secrets strictly in child RAM."'
+  },
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'Prove minishell PID 1 → child process tree, non-root UID 1000, chmod 0400 & safe logs',
+    ask: 'Evaluator: "How does auth actually receive secrets? Show me permissions and logs."',
+    cmd: `docker compose exec auth ps -o pid,ppid,user,args\ndocker compose exec auth ls -la /run/vault/token\ndocker compose logs auth | grep "\\[vault\\]" | tail -n 3`,
+    expect: 'PID 1 = node /vault/load-secrets.mjs, Child = node src/server.js, both running as non-root "node" (UID 1000). /run/vault/token is -r-------- (0400, mounted :ro). Logs print ONLY "[vault] loaded 6 secrets from secret/data/auth"!',
+    say: '"load-secrets.mjs is 32 lines of zero-dependency Node 22: reads the 0400 read-only token, pulls body.data.data, logs only the count (never values), and spawns the app with private RAM envp."'
+  },
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'LIVE HACK #1: Compromised backend tries to steal Auth\'s JWT_SECRET (403!)',
+    ask: 'Evaluator: "Prove least privilege — what if backend gets hacked and queries secret/data/auth?"',
+    cmd: `docker compose exec backend node -e 'import("node:fs").then(async({readFileSync})=>{const t=readFileSync("/run/vault/token","utf8").trim();const r=await fetch("http://vault:8200/v1/secret/data/auth",{headers:{"X-Vault-Token":t}});console.log("HTTP:",r.status,await r.json())})'`,
+    expect: 'HTTP: 403 { errors: [ "permission denied" ] }!',
+    say: '"Backend\'s Vault policy only grants read on secret/data/backend (DATABASE_URL + ORCHESTRATOR_API_TOKEN). Even if backend is hacked, it can never read JWT_SECRET or Google secrets."'
+  },
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'LIVE HACK #2: Compromised auth tries to overwrite its own Vault secrets (403!)',
+    ask: 'Evaluator: "Can auth modify or delete its own drawer in Vault?"',
+    cmd: `docker compose exec auth node -e 'import("node:fs").then(async({readFileSync})=>{const t=readFileSync("/run/vault/token","utf8").trim();const r=await fetch("http://vault:8200/v1/secret/data/auth",{method:"POST",headers:{"X-Vault-Token":t,"Content-Type":"application/json"},body:JSON.stringify({data:{JWT_SECRET:"hacked"}})});console.log("HTTP:",r.status,await r.json())})'`,
+    expect: 'HTTP: 403 { errors: [ "permission denied" ] }!',
+    say: '"Every service token policy grants ONLY capabilities = [\\"read\\"] on secret/data/<svc> — zero write, update, or delete privileges."'
+  },
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'Open Vault\'s Security Camera (/vault/logs/audit.log) showing our 403 hacks!',
+    ask: 'Evaluator: "Show me Vault\'s audit log — did it catch those unauthorized attempts?"',
+    cmd: `docker compose exec vault sh -c 'tail -n 4 /vault/logs/audit.log'`,
+    expect: 'JSON audit records showing path "secret/data/auth", display_name "backend"/"auth", error "permission denied", and HMAC-SHA256 hashed tokens (zero plaintext secrets in logs!).',
+    say: '"Vault logs every allow and every 403 denial to /vault/logs/audit.log while automatically HMAC-hashing tokens and secret values."'
+  },
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'Prove Vault is Server Mode (NOT -dev) & ZERO live containers hold Unseal Key / Root Token',
+    ask: 'Evaluator: "Prove you\'re not using Vault -dev mode and no running container holds the root token."',
+    cmd: `docker compose exec vault vault status\ndocker compose ps -a | grep vault`,
+    expect: 'Storage Type: file (NOT inmem!), Sealed: false, HA Enabled: false. Container list shows syncspace-vault Up (healthy) and vault-init Exited (0) — NO 24/7 vault-unseal daemon!',
+    say: '"Only one-shot vault-init mounts vault_init (Unseal Key + Root Token). Once it exits 0, zero running containers have access to root credentials."'
+  },
+  {
+    cat: 'vault', tool: 'terminal',
+    title: 'Prove Vault auto-seals on restart & unseals cleanly via vault-init (same JWT_SECRET!)',
+    ask: 'Evaluator: "Restart Vault and prove it locks itself, then unlock it without breaking sessions."',
+    cmd: `docker compose restart vault\nsleep 2\ndocker compose exec vault vault status || true\ndocker compose up -d vault-init\nsleep 2\ndocker compose exec vault vault status`,
+    expect: 'Right after restart: Sealed: true (exit code 2 — RAM Master Key wiped!). After vault-init: Sealed: false (exit code 0) — and your existing Admin JWT from Postman STILL works!',
+    say: '"Restarting Vault wipes its RAM Master Key so it automatically seals. Running vault-init (or make up) unseals it and preserves the exact same JWT_SECRET."'
+  },
+
+  // ==================== 7. NGINX, WAF & NETWORKS ====================
+  {
+    cat: 'edge', tool: 'postman',
+    title: 'Prove plain HTTP (:8080) permanently redirects (301) to HTTPS (:8443)',
+    ask: 'Evaluator: "Show me HTTP is forced to HTTPS."',
+    method: 'GET', url: 'http://localhost:8080/',
+    meta: 'In Postman Settings tab → <strong>Automatically follow redirects = OFF</strong>.',
+    expect: '301 Moved Permanently — Location: https://localhost:8443/.',
+    say: '"Nginx listens on 127.0.0.1:8080 only to return a 301 permanent redirect to HTTPS 8443."'
+  },
+  {
+    cat: 'edge', tool: 'postman',
+    title: 'Prove OWASP ModSecurity WAF blocks SQLi / XSS attacks (403 Forbidden)',
+    ask: 'Evaluator: "Prove your WAF actually blocks attacks in blocking mode."',
+    method: 'GET', url: `https://localhost:8443/api/auth/me?test=<script>alert(1)<\/script>`,
+    meta: 'Also try SQL injection: <code>https://localhost:8443/api/auth/me?id=1\' OR \'1\'=\'1</code>',
+    expect: '403 Forbidden — blocked immediately by Nginx ModSecurity CRS BEFORE reaching syncspace-auth!',
+    say: '"ModSecurity runs with MODSEC_RULE_ENGINE=On and MODSEC_AUDIT_LOG_PARTS=AHZ so attacks are blocked and logged without writing passwords, headers, or cookies to disk."'
+  },
+  {
+    cat: 'edge', tool: 'terminal',
+    title: 'Prove Brute-Force Rate Limiting (429) on /api/auth/login (while /me is unthrottled)',
+    ask: 'Evaluator: "Show me login rate limiting stopping brute-force guesses."',
+    cmd: `for i in $(seq 1 14); do printf "Try %02d -> HTTP " "$i"; curl -ks -o /dev/null -w "%{http_code}\\n" -X POST https://localhost:8443/api/auth/login -H "Content-Type: application/json" -d '{"identifier":"x","password":"y"}'; done`,
+    expect: 'First ~11 requests return 401; requests 12–14 return 429 Too Many Requests! (Wait ~3s or test GET /api/auth/me right away — /me is NEVER rate-limited!)',
+    say: '"Nginx rate-limits ONLY /api/auth/login and /api/auth/register to 20 req/min (burst 10) returning 429, while leaving /refresh, /logout, /me, and /google untouched."'
+  },
+  {
+    cat: 'edge', tool: 'terminal',
+    title: 'Prove ZERO exposed host ports on Auth, Vault, Postgres, Redis + check network isolation',
+    ask: 'Evaluator: "Prove Auth, Vault, and Postgres are isolated inside Docker networks."',
+    cmd: `docker compose ps --format "table {{.Name}}\\t{{.Status}}\\t{{.Ports}}"\ndocker network ls --format '{{.Name}}' | grep -E '_(vault|database)$' | xargs docker network inspect --format '{{.Name}} -> internal={{.Internal}}'`,
+    expect: 'ONLY nginx (8080/8443/3001/5601/9090) and logstash (127.0.0.1:12201/udp) publish host ports. auth, vault, postgres, redis have ZERO host ports, and both vault & database networks have internal=true!',
+    say: '"Database and Vault sit on internal:true Docker networks with zero internet route and zero host ports, and Neko room browsers sit strictly on syncspace-neko."'
+  }
+];
+
+const root = document.getElementById('tests-root');
+const searchEl = document.getElementById('search');
+const counterEl = document.getElementById('counter');
+const emptyEl = document.getElementById('empty-state');
+let activeCat = 'all';
+const checkedSet = new Set(JSON.parse(localStorage.getItem('syncspace_defense_checks') || '[]'));
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function updateCounter() {
+  counterEl.textContent = `${checkedSet.size} / ${TESTS.length} checked`;
+}
+
+function toggleCheck(idx, cb) {
+  if (cb.checked) checkedSet.add(idx); else checkedSet.delete(idx);
+  localStorage.setItem('syncspace_defense_checks', JSON.stringify([...checkedSet]));
+  cb.closest('.test-card').classList.toggle('checked', cb.checked);
+  updateCounter();
+}
+
+function copyText(btn, text) {
+  navigator.clipboard?.writeText(text);
+  const old = btn.textContent;
+  btn.textContent = 'Copied!';
+  btn.classList.add('copied');
+  setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1200);
+}
+
+const copyStore = [];
+function regCopy(text) {
+  const id = copyStore.length;
+  copyStore.push(text);
+  return id;
+}
+function doCopy(btn, id) { copyText(btn, copyStore[id]); }
+
+function render() {
+  copyStore.length = 0;
+  const q = searchEl.value.trim().toLowerCase();
+  const grouped = {};
+  let visible = 0;
+
+  TESTS.forEach((t, idx) => {
+    if (activeCat !== 'all' && t.cat !== activeCat) return;
+    const hay = `${t.title} ${t.ask} ${t.url||''} ${t.body||''} ${t.cmd||''} ${t.meta||''} ${t.expect} ${t.say} ${t.tool} ${t.cat}`.toLowerCase();
+    if (q && !hay.includes(q)) return;
+    if (!grouped[t.cat]) grouped[t.cat] = [];
+    grouped[t.cat].push({ t, idx });
+    visible++;
+  });
+
+  emptyEl.style.display = visible === 0 ? 'block' : 'none';
+  let html = '';
+
+  Object.keys(CATEGORIES).forEach(catKey => {
+    const items = grouped[catKey];
+    if (!items || !items.length) return;
+    const c = CATEGORIES[catKey];
+    html += `<div class="cat-header"><span>${c.title}</span><small>${c.sub}</small></div>`;
+
+    items.forEach(({ t, idx }) => {
+      const isDone = checkedSet.has(idx);
+      const badgeClass = `b-${t.tool}`;
+      const badgeLabel = t.tool.toUpperCase();
+
+      let actionHtml = '';
+      if (t.method && t.url) {
+        const uid = regCopy(t.url);
+        actionHtml += `
+          <div class="pm-url-row">
+            <span class="m-tag m-${t.method}">${t.method}</span>
+            <span class="url-text">${esc(t.url)}</span>
+            <button class="copy-btn" onclick="doCopy(this, ${uid})">Copy URL</button>
+          </div>`;
+      }
+      if (t.meta) {
+        actionHtml += `<div class="pm-meta">${t.meta}</div>`;
+      }
+      if (t.body) {
+        const bid = regCopy(t.body);
+        actionHtml += `
+          <div class="code-wrap">
+            <pre>${esc(t.body)}</pre>
+            <button class="copy-btn abs" onclick="doCopy(this, ${bid})">Copy Body</button>
+          </div>`;
+      }
+      if (t.cmd) {
+        const cid = regCopy(t.cmd);
+        actionHtml += `
+          <div class="code-wrap">
+            <pre>${esc(t.cmd)}</pre>
+            <button class="copy-btn abs" onclick="doCopy(this, ${cid})">Copy Cmd</button>
+          </div>`;
+      }
+      if (t.steps) {
+        actionHtml += `<ol class="steps-list">${t.steps.map(s => `<li>${s}</li>`).join('')}</ol>`;
+      }
+
+      html += `
+        <div class="test-card ${isDone ? 'checked' : ''}">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <input type="checkbox" class="chk" ${isDone ? 'checked' : ''} onchange="toggleCheck(${idx}, this)" />
+              <div>
+                <div class="t-title"><span class="t-num">#${idx + 1}</span>${esc(t.title)}</div>
+                <div class="t-ask">${esc(t.ask)}</div>
+              </div>
+            </div>
+            <span class="badge ${badgeClass}">${badgeLabel}</span>
+          </div>
+          ${actionHtml}
+          <div class="result-row">
+            <div class="expect"><strong>Expected:</strong> ${esc(t.expect)}</div>
+            <div class="say"><strong>Say out loud:</strong> ${esc(t.say)}</div>
+          </div>
+        </div>`;
+    });
+  });
+
+  root.innerHTML = html;
+  updateCounter();
+}
+
+document.querySelectorAll('#filters .f-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#filters .f-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeCat = btn.dataset.cat;
+    render();
+  });
+});
+
+searchEl.addEventListener('input', render);
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && document.activeElement !== searchEl) {
+    e.preventDefault();
+    searchEl.focus();
+  }
+});
+
+render();
+</script>
+</body>
+</html>
